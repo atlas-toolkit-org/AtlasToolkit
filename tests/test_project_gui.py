@@ -22,6 +22,12 @@ SHAPE_SVG = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+def PJ_statuses(session):
+    """The project's paths as the session holds them now, found or not."""
+    from atlas_toolkit.core import project as PJ
+    return PJ.locate(session.capture(), None, session.reg)
+
+
 class ProjectGuiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -159,6 +165,139 @@ class ProjectGuiTests(unittest.TestCase):
         self.assertTrue(page.rows)
         self.assertTrue(self.session.open(path, ask=False))
         self.assertEqual(page.rows, {})
+
+    # ------------------------------------------------------------------ which tools are in the project
+    def test_opening_a_tool_adds_nothing(self):
+        cleaner = self.win.open_tool("svg-overlap-cleaner")
+        self.win.open_tool("svg-shape-cutter")
+        cleaner.out_dir = str(self.tmp / "remembered")              # remembered, but Output is "next to each file"
+        cleaner.out_next.setChecked(True)
+        cleaner._output_changed()
+        self.settle()
+        self.assertEqual(self.session.members, [])
+        self.assertFalse(self.session.dirty)
+        pr = self.session.capture()
+        self.assertEqual(pr.tools, [])
+        self.assertEqual(PJ_statuses(self.session), [])
+        self.win.show_project()
+        self.win.project_page.fill_contents()
+        self.assertIn("Nothing yet", self.win.project_page.contents.topLevelItem(0).text(0))
+
+    def test_no_tool_joins_by_being_opened(self):
+        for tool in self.ctx.registry.ordered():
+            self.win.open_tool(tool.id)
+            self.settle(0.15)
+        self.settle(1.0)
+        self.assertEqual(self.session.members, [])
+        self.assertFalse(self.session.dirty)
+
+    def test_a_change_joins_and_undoing_it_leaves(self):
+        page = self.win.open_tool("svg-overlap-cleaner")
+        self.settle()
+        before = page.values()
+        key, value = self.changed_setting(page)
+        page.set_values({**before, key: value})
+        self.settle()
+        self.assertEqual(self.session.members, ["svg-overlap-cleaner"])
+        self.assertTrue(self.session.dirty)
+        page.set_values(before)                                      # back to how it was: it leaves by itself
+        self.settle()
+        self.assertEqual(self.session.members, [])
+        self.assertFalse(self.session.dirty)
+
+    def test_files_join_and_an_emptied_list_leaves(self):
+        from atlas_toolkit.core import samples
+        d = self.folder("join")
+        page = self.win.open_tool("svg-overlap-cleaner", [str(samples.svg(d, "j.svg"))])
+        self.wait(self.idle)
+        self.assertEqual(self.session.members, ["svg-overlap-cleaner"])
+        page.clear()
+        self.settle()
+        self.assertEqual(self.session.members, [])
+
+    def test_output_folders_count_only_when_in_use_and_list_apart(self):
+        from atlas_toolkit.core import samples
+        d = self.folder("outdir")
+        page = self.win.open_tool("svg-overlap-cleaner", [str(samples.svg(d, "o.svg"))])
+        self.wait(self.idle)
+        page.out_dir = str(d / "plots")
+        page.out_folder.setChecked(True)
+        page._output_changed()
+        statuses = PJ_statuses(self.session)
+        self.assertEqual([(s.name, s.folder, s.missing) for s in statuses], [("o.svg", False, False),
+                                                                            ("plots", True, True)])
+        self.win.show_project()
+        pp = self.win.project_page
+        pp.fill_contents()
+        rows = [(pp.files.topLevelItem(i).text(0), pp.files.topLevelItem(i).text(1))
+                for i in range(pp.files.topLevelItemCount())]
+        self.assertEqual(rows, [("found", "o.svg"), ("", "OUTPUT FOLDERS"), ("will be made", "plots")])
+        self.assertFalse(pp.btn_find.isEnabled())                    # a folder to be made is not a missing file
+        page.out_next.setChecked(True)
+        page._output_changed()
+        self.assertEqual([s.name for s in PJ_statuses(self.session)], ["o.svg"])
+
+    def test_remove_from_project_by_hand(self):
+        from atlas_toolkit.core import samples
+        d = self.folder("remove")
+        page = self.win.open_tool("svg-overlap-cleaner", [str(samples.svg(d, "r.svg"))])
+        self.wait(self.idle)
+        key, value = self.changed_setting(page)
+        page.set_values({**page.values(), key: value})
+        self.settle()
+        self.assertIn("svg-overlap-cleaner", self.session.members)
+        self.win.project_page.remove_tool("svg-overlap-cleaner", ask=False)
+        self.settle()
+        self.assertEqual(page.rows, {})
+        self.assertEqual(self.session.members, [])
+        self.assertEqual(page.values()[key], value)                  # it keeps its settings as the tool's last
+        page.set_values({**page.values(), key: self.changed_setting(page)[1]})
+        self.settle()
+        self.assertEqual(self.session.members, ["svg-overlap-cleaner"])   # a new change joins again
+
+    def test_a_projects_own_tools_stay_until_removed(self):
+        from atlas_toolkit.core import samples
+        d = self.folder("stay")
+        page = self.win.open_tool("svg-overlap-cleaner", [str(samples.svg(d, "s.svg"))])
+        self.wait(self.idle)
+        path = d / "stay.atlasproject"
+        self.session._write(path)
+        self.session.new(ask=False)
+        self.assertTrue(self.session.open(path, ask=False))
+        self.wait(self.idle)
+        page.clear()
+        self.settle()
+        self.assertEqual(self.session.members, ["svg-overlap-cleaner"])   # saved in the project: it stays
+        self.win.open_tool("svg-shape-cutter")                       # looking at another tool adds nothing
+        self.settle()
+        self.assertEqual(self.session.members, ["svg-overlap-cleaner"])
+        self.session.remove_tool("svg-overlap-cleaner")
+        self.assertEqual(self.session.members, [])
+
+    def test_a_page_lent_to_a_workflow_step_keeps_its_place(self):
+        page = self.win.open_tool("svg-overlap-cleaner")
+        self.settle()
+        self.assertEqual(self.session.members, [])
+        key, value = self.changed_setting(page)
+        page.borrowed = {"key": "x"}                                 # what Aim in tool sets while it is lent
+        try:
+            page.form.set_values({key: value})
+            self.assertEqual(self.session.members, [])
+        finally:
+            page.borrowed = None
+            page.form.set_values({key: self.ctx.tool_settings(page.tool).values()[key]})
+
+    def changed_setting(self, page):
+        """A setting of the page and another valid value for it."""
+        from atlas_toolkit.core.params import Bool, Choice
+        values = page.values()
+        for p in page.tool.param_list:
+            if isinstance(p, Bool):
+                return p.key, not values[p.key]
+            if isinstance(p, Choice) and len(p.pairs()) > 1:
+                other = next(k for k, _ in p.pairs() if k != values[p.key])
+                return p.key, other
+        self.fail("no setting to change")
 
     # ------------------------------------------------------------------ missing files
     def test_missing_files_open_as_missing_rows_that_do_not_run(self):

@@ -12,6 +12,9 @@ never published on its own.
   files and notes. **Ctrl+S**, **Ctrl+Shift+S** and **Ctrl+Shift+O** save, save as and open from any page; the
   Workflows page now saves its workflow in the library with **Ctrl+Alt+S**. The title shows the project's name and
   `*` while there are changes to save. Opening a project replaces the session, after asking about unsaved changes.
+  A tool joins the project when you use it (files, a changed setting, Output or preset), never by being opened; it
+  leaves when its list is empty and its settings are back, or by right-click › Remove from project. Output folders
+  are listed apart, and only those in use.
   Each save keeps the version before it (the last ten), and an unsaved session is offered back after a crash.
   Setup › General › Open at start can reopen the last project, and the installers register the file type.
 - **Files that moved or went missing.** A project keeps each file's full path and its path from the project's

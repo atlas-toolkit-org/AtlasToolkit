@@ -10,11 +10,17 @@ ProjectPage     the Project tab: the project's name and file, New, Open, Save, S
                 files…; notes.
 
 A project replaces the session when it opens: tool pages it does not name lose their files, the Workflows page
-shows its workflow. A tool page joins the project when it is opened. A saved project with changes asks to be saved
-before another opens or the app quits; an untitled session does not ask (the autosave covers a crash).
+shows its workflow. A saved project with changes asks to be saved before another opens or the app quits; an untitled
+session does not ask (the autosave covers a crash).
+
+Which tools are in the project: those the opened project holds (they stay until Remove from project), and any other
+tool once it holds files, or its settings or Output differ from what they were when it was first opened in this
+project (its baseline). Opening a tool, restoring it or its remembered settings never count; a tool whose list is
+emptied and whose settings are back to its baseline leaves by itself.
 """
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
@@ -45,7 +51,9 @@ class ProjectSession(QObject):
         self.reg = win.ctx.registry
         self.path: Path | None = None
         self.project = PJ.Project()         # as last opened or saved: keeps what the pages do not show
-        self.members: list[str] = []        # tool ids in the project, in the order they joined
+        self.fixed: list[str] = []          # tools the opened project holds: they stay until removed by hand
+        self.baselines: dict = {}           # tool id -> its settings and Output when first seen (or since it left)
+        self._was: set = set()              # the last members: a page lent to a workflow step keeps its place
         self.notes = ""
         self.saved_text = ""
         self.dirty = False
@@ -64,12 +72,63 @@ class ProjectSession(QObject):
     def title(self) -> str:
         return self.name + (" *" if self.dirty else "")
 
-    def touch(self, tool_id: str) -> None:
-        """A tool page was opened: it belongs to the project from now on."""
+    # ------------------------------------------------------------------ which tools are in the project
+    @staticmethod
+    def _base(ts) -> str:
+        """What a tool page's settings are, to compare with its baseline (its files aside; a remembered output folder
+        counts only while Output is "In a folder")."""
+        out = dict(ts.output)
+        if out.get("mode") != "folder":
+            out.pop("dir", None)
+        return json.dumps({"values": ts.values, "output": out}, sort_keys=True, default=str)
+
+    def page_opened(self, tool_id: str) -> None:
+        """A tool page was made: what it shows now (its remembered settings) is its baseline, not a change."""
         tool = self.reg.tools.get(tool_id)
-        if tool is not None and tool.id not in self.members:
-            self.members.append(tool.id)
-            self._poke()
+        page = self.win.pages.get(tool.id) if tool is not None else None
+        if page is None or tool.id in self.baselines or tool.id in self.fixed or page.borrowed is not None:
+            return
+        self.baselines[tool.id] = self._base(page.session_state())
+
+    def joined(self, tool_id: str) -> bool:
+        """Is this tool in the project: one the project holds, or one with files or with settings changed since
+        its baseline."""
+        if tool_id in self.fixed:
+            return True
+        page = self.win.pages.get(tool_id)
+        if page is None:
+            return False
+        if page.borrowed is not None:          # aiming a workflow step: its own state is set aside meanwhile
+            return tool_id in self._was
+        ts = page.session_state()
+        base = self.baselines.setdefault(tool_id, self._base(ts))
+        return bool(ts.inputs) or self._base(ts) != base
+
+    @property
+    def members(self) -> list[str]:
+        """The tools in the project, in order: the project's own, then the others as their pages were opened."""
+        out = list(self.fixed) + [tid for tid in self.win.pages if tid not in self.fixed and self.joined(tid)]
+        self._was = set(out)
+        return out
+
+    def _reset_baselines(self) -> None:
+        """Every page outside the project starts again from what it shows now."""
+        self.baselines = {}
+        for tid, page in self.win.pages.items():
+            if tid not in self.fixed and page.borrowed is None:
+                self.baselines[tid] = self._base(page.session_state())
+
+    def remove_tool(self, tool_id: str) -> None:
+        """Remove from project: its list empties (the files stay where they are) and it keeps its settings as the
+        tool's last ones; it joins again on the next file or change."""
+        page = self.win.pages.get(tool_id)
+        if tool_id in self.fixed:
+            self.fixed.remove(tool_id)
+        if page is not None:
+            page.clear_session()
+            self.baselines[tool_id] = self._base(page.session_state())
+        self._poke()
+        self.changed.emit()
 
     def set_notes(self, text: str) -> None:
         if text != self.notes:
@@ -197,8 +256,8 @@ class ProjectSession(QObject):
         finally:
             self._loading = False
         self.project, self.path, self.notes = PJ.Project(), None, ""
-        cur = self._page_key()
-        self.members = [cur[5:]] if cur.startswith("tool:") else []
+        self.fixed = []
+        self._reset_baselines()
         self.ctx.settings.set("last_project", "")
         self._mark_saved()
         self.ctx.toast("A new project.", "success")
@@ -299,6 +358,7 @@ class ProjectSession(QObject):
                 wanted.append(tool.id)
                 for issue in issues:
                     self.ctx.log("warning", issue, f"project · {tool.id}")
+            self.fixed = list(wanted)
             for tid, page in self.win.pages.items():
                 if tid not in states:
                     page.clear_session()
@@ -309,7 +369,7 @@ class ProjectSession(QObject):
                 problems += self.win.workflows.restore_session(pr.workflows[0], missing)
             else:
                 self.win.workflows.clear_session()
-            self.members = wanted
+            self._reset_baselines()
         finally:
             self._loading = False
         for p in problems:
@@ -566,6 +626,8 @@ class ProjectPage(QWidget):
         self.contents.setRootIsDecorated(False)
         self.contents.setUniformRowHeights(True)
         self.contents.itemActivated.connect(lambda it, _c: self._open_part(it))
+        self.contents.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.contents.customContextMenuRequested.connect(self._contents_menu)
         self.contents.header().setStretchLastSection(False)
         self.contents.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.contents.setColumnWidth(1, 70)
@@ -663,10 +725,13 @@ class ProjectPage(QWidget):
         for ts in pr.tools:
             tool = self.ctx.registry.tools.get(ts.tool)
             name = tool.name if tool is not None else f"{ts.tool} (not available)"
-            it = QTreeWidgetItem([name, str(len(ts.inputs))])
+            it = QTreeWidgetItem([name, str(len(ts.inputs)) if ts.inputs else "—"])
             it.setData(0, Qt.UserRole, f"tool:{tool.id}" if tool is not None else "")
+            it.setToolTip(1, f"{len(ts.inputs)} file{'s' if len(ts.inputs) != 1 else ''}" if ts.inputs
+                          else "No files: its settings are kept.")
             if tool is not None:
                 it.setIcon(0, icon(tool.icon, th["text-2"], 16))
+                it.setToolTip(0, "Double-click to open it; right-click to remove it from the project.")
             else:
                 it.setForeground(0, qcolor(th["text-4"]))
             self.contents.addTopLevelItem(it)
@@ -676,31 +741,74 @@ class ProjectPage(QWidget):
             it.setIcon(0, icon("pipeline", th["text-2"], 16))
             self.contents.addTopLevelItem(it)
         if not pr.tools and not pr.workflows:
-            it = QTreeWidgetItem(["Nothing yet: open a tool or a workflow and add files.", ""])
+            it = QTreeWidgetItem(["Nothing yet: add files to a tool or change its settings.", ""])
             it.setForeground(0, qcolor(th["text-3"]))
             self.contents.addTopLevelItem(it)
         self.statuses = PJ.locate(pr, None, self.ctx.registry)
         self.files.clear()
         gone = 0
-        for st in self.statuses:
-            if st.missing and st.folder:
-                state, tone = "new folder", "text-3"
-            elif st.missing:
+        inputs = [st for st in self.statuses if not st.folder]
+        folders = [st for st in self.statuses if st.folder]   # only where Output is "In a folder", or a Save's
+        for st in inputs:
+            if st.missing:
                 state, tone = "missing", "danger"
                 gone += 1
             else:
-                state, tone = ("folder" if st.folder else "found"), "success"
-            it = QTreeWidgetItem([state, st.name, ", ".join(st.users)])
-            it.setData(0, Qt.UserRole, st.path)
-            it.setForeground(0, qcolor(th[tone]))
-            it.setToolTip(0, "Made when a run needs it." if state == "new folder" else "")
-            it.setToolTip(1, st.path)
-            it.setToolTip(2, "\n".join(st.users))
+                state, tone = "found", "success"
+            self.files.addTopLevelItem(self._file_item(st, state, tone))
+        if not inputs:
+            it = QTreeWidgetItem(["", "No files yet.", ""])
+            it.setForeground(1, qcolor(th["text-3"]))
             self.files.addTopLevelItem(it)
+        if folders:
+            head = QTreeWidgetItem(["", "OUTPUT FOLDERS", ""])
+            head.setFont(1, mono(10))
+            head.setForeground(1, qcolor(th["text-3"]))
+            head.setFlags(Qt.ItemIsEnabled)
+            self.files.addTopLevelItem(head)
+            for st in folders:
+                state, tone = ("will be made", "text-3") if st.missing else ("exists", "success")
+                it = self._file_item(st, state, tone)
+                it.setToolTip(0, "Made when a run writes there." if st.missing else "")
+                self.files.addTopLevelItem(it)
         self.btn_find.setEnabled(bool(gone))
         self.btn_find.setText(f"Find missing files ({gone})…" if gone else "Find missing files…")
 
+    def _file_item(self, st, state: str, tone: str) -> QTreeWidgetItem:
+        it = QTreeWidgetItem([state, st.name, ", ".join(st.users)])
+        it.setData(0, Qt.UserRole, st.path)
+        it.setForeground(0, qcolor(self.ctx.theme[tone]))
+        it.setToolTip(1, st.path)
+        it.setToolTip(2, "\n".join(st.users))
+        return it
+
     # ------------------------------------------------------------------ actions
+    def _contents_menu(self, pos) -> None:
+        it = self.contents.itemAt(pos)
+        key = it.data(0, Qt.UserRole) if it is not None else ""
+        if not key or not key.startswith("tool:"):
+            return
+        tid = key[5:]
+        th = self.ctx.theme["text-2"]
+        m = QMenu(self)
+        m.addAction(icon("external", th, 16), "Open", lambda: self.ctx.open_tool(tid))
+        m.addSeparator()
+        m.addAction(icon("trash", th, 16), "Remove from project", lambda: self.remove_tool(tid))
+        m.exec(self.contents.viewport().mapToGlobal(pos))
+
+    def remove_tool(self, tid: str, ask: bool = True) -> None:
+        page = self.session.win.pages.get(tid)
+        name = self.ctx.registry.get(tid).name
+        n = len(page.rows) if page is not None else 0
+        if ask and n and QMessageBox.question(
+                self, "Project", f"Remove {name} from the project? Its {n} file{'s' if n != 1 else ''} leave "
+                f"{name}'s list (the files themselves stay where they are); its settings stay as the tool's last "
+                f"ones.") != QMessageBox.Yes:
+            return
+        self.session.remove_tool(tid)
+        self.fill_contents()
+        self.ctx.toast(f"{name} is no longer in the project.", "success")
+
     def _open_recent(self, it) -> None:
         if it is not None and it.data(0, Qt.UserRole):
             self.session.open(it.data(0, Qt.UserRole))

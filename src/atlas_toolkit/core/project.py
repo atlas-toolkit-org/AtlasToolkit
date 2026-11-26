@@ -508,7 +508,7 @@ def slots(project: Project, reg=None) -> Iterator[Slot]:
             if isinstance(v, str) and v and v != AUTO:
                 yield Slot(v, "setting", f"{name} · {label}", lambda x, ts=ts, key=key: ts.values.__setitem__(key, x))
         d = ts.output.get("dir")
-        if isinstance(d, str) and d:
+        if isinstance(d, str) and d and ts.output.get("mode") == "folder":   # a remembered folder not in use: none
             yield Slot(d, "folder", f"{name} · output folder", lambda x, ts=ts: ts.output.__setitem__("dir", x))
     for ws in project.workflows:
         wname = ws.workflow.get("name") or "Workflow"

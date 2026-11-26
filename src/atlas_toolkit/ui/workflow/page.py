@@ -1633,11 +1633,7 @@ class WorkflowPage(QWidget):
             values = dict(self.step_values(nid, own))      # as this file runs it
         except ParamError:
             values = dict(tool.defaults())
-        project = getattr(self.ctx, "project", None)
-        member = project is None or tool.id in project.members
-        page = self.ctx.open_tool(tool.id)
-        if project is not None and not member and tool.id in project.members:
-            project.members.remove(tool.id)              # aiming a step is not using the tool on its own
+        page = self.ctx.open_tool(tool.id)     # lent to the step: it joins no project by being aimed with
         if page is not None:
             title = W.label_of(node, self.reg) + (f" · {Path(own).name}" if own else "")
             page.borrow(path, values, title, lambda v, n=nid, f=own: self._aim_back(n, v, f))

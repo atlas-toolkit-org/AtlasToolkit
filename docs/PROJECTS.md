@@ -20,8 +20,13 @@ it captures from the pages, opening and saving). `ui/project_files.py` is the mi
 - **Opening a project replaces the session.** Tool pages the project does not name lose their files, the Workflows
   page shows the project's workflow, and the app goes to the page the project was saved on. A saved project with
   unsaved changes asks first.
-- **A tool joins the project when you open it.** New empties the tools' lists and closes the workflow; the tools
-  keep the settings they had, as when the app starts.
+- **A tool joins the project when you use it:** when you add files to it, or change one of its settings, its
+  Output or its preset. Opening a tool, looking at it or its remembered settings never count. A tool whose list you
+  empty and whose settings are back to how you found them leaves by itself; right-click › **Remove from project**
+  in "In this project" takes one out by hand (its files leave its list, the files themselves stay, and it keeps its
+  settings as the tool's last ones). Tools that came with an opened project stay until removed by hand.
+- **New** empties the tools' lists and closes the workflow; the tools keep the settings they had, as when the app
+  starts.
 - **Back-ups:** each save keeps the version before it (the last ten), in the data folder's `projects/backups`.
   Back-ups… opens one as an untitled copy; the project file is not changed until you save.
 - **Recovery:** while the session has unsaved changes, the app keeps a copy (`projects/autosave.atlasproject` in
@@ -50,7 +55,9 @@ When a project opens:
    keeps Run off until it is chosen again. A workflow whose fixed input is missing fails Check; batch files that are
    missing are skipped. Right-click › Locate… on a Missing row, or the Project page's file list, finds it later.
 
-Output folders that no longer exist are not missing files: a run makes them.
+Output folders are listed apart, under **Output folders**, and only where they are used (a tool's Output set to
+**In a folder**, a workflow Save that writes to a folder). One that does not exist is not a missing file: a run
+makes it.
 
 ## The file
 

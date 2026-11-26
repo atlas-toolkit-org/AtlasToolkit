@@ -492,6 +492,7 @@ class MainWindow(QMainWindow):
             p.set_art(self.ctx.art)
             self.pages[tool_id] = p
             self.stack.addWidget(p)
+            self.session.page_opened(tool_id)      # opening a tool is not using it (ui/project.py)
         return self.pages[tool_id]
 
     def open_tool(self, tool_id: str, paths: list | None = None, values: dict | None = None) -> ToolPage | None:
@@ -499,7 +500,6 @@ class MainWindow(QMainWindow):
             self.toast(f"Unknown tool {tool_id}.", "danger")
             return None
         p = self.page(tool_id)
-        self.session.touch(p.tool.id)
         self.stack.setCurrentWidget(p)
         self._show_nav()
         self.current_tool = tool_id

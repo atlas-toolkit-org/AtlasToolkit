@@ -783,7 +783,8 @@ Back-ups…, the recent projects (pin the ones you keep coming back to), what th
 - **Ctrl+S** saves the project, **Ctrl+Shift+S** saves it as, **Ctrl+Shift+O** opens one. The title shows the
   project's name, with `*` while there are changes to save.
 - Opening a project replaces the session: tools it does not use lose their files, and its workflow opens. A tool
-  joins the project when you open it.
+  joins the project when you use it (files, or a changed setting or Output), never by being opened, and leaves when
+  its list is empty and its settings are back; right-click › **Remove from project** takes one out.
 - Each save keeps the version before it (the last ten): **Back-ups…** opens one as a copy. If the app does not close
   properly, the next start offers to recover the unsaved session.
 - **Files that moved or are missing.** A project keeps each file's full path and its path from the project's folder,
