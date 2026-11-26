@@ -1,0 +1,487 @@
+"""
+The Library's **My assets**: the user's own 3D models, images, DEMs and SVG drawings, kept where they are (referenced,
+never copied, never deleted), with a picture, a few numbers, a name, tags, notes and a star. The other section of the
+Library, the Atlas catalogue, is core/catalogue.py. No Qt: ui/library/ shows it, the tests use it directly.
+
+    lib = Library.load()                       # data_dir()/library.json
+    res = lib.add(["D:/models", "head.stl"])   # folders are searched; res.added, res.already, res.unsupported
+    lib.status(asset)                          # ok | changed | missing | offline
+    lib.relink(asset, new_path)                # {old: new}, with the other assets that moved the same way
+    lib.remove(ids)                            # from the library only: the files stay where they are
+    lib.find("type:dem alps")                  # search words over name, file, folder, tags, notes, type
+
+The file is JSON, `format_version` 1. It only grows by optional keys: readers keep the keys they do not know (each
+asset's `extra`) and write them back. Pictures are cached in cache_dir()/library/thumbs/<thumb>.png, so clearing
+the cache only costs remaking them; the stats live in the file, so a missing asset still shows what it was.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterable
+
+from . import paths
+from .project import same_key, sibling_shift
+from .settings import _write
+
+FORMAT = "atlas-toolkit.library"
+FORMAT_VERSION = 1
+FILE = "library.json"
+THUMB_SIZE = 256
+RECENT_MAX = 12
+FOLDER_LIMIT = 20_000            # files looked at when a folder is added
+
+KINDS = {   # kind: (label, plural, extensions)
+    "mesh": ("3D model", "3D models", (".stl", ".obj", ".ply", ".glb", ".gltf", ".off")),
+    "image": ("Image", "Images", (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp")),
+    "dem": ("DEM", "DEMs", (".tif", ".tiff", ".png")),
+    "svg": ("SVG drawing", "SVG drawings", (".svg",)),
+}
+ORDER = ("mesh", "image", "dem", "svg")
+WORDS = {"mesh": ("3d", "model", "mesh"), "image": ("image", "picture", "photo"),
+         "dem": ("dem", "terrain", "elevation", "raster"), "svg": ("svg", "drawing", "vector")}
+RASTER_DEM = (".tif", ".tiff")   # rasters checked for a CRS when added (a PNG has none)
+
+
+def supported(path) -> bool:
+    ext = Path(path).suffix.lower()
+    return any(ext in v[2] for v in KINDS.values())
+
+
+def classify(path) -> str:
+    """The kind a file is, from its extension; a TIFF with a coordinate reference system is a DEM."""
+    ext = Path(path).suffix.lower()
+    if ext in KINDS["mesh"][2]:
+        return "mesh"
+    if ext == ".svg":
+        return "svg"
+    if ext in KINDS["image"][2]:
+        if ext in RASTER_DEM:
+            from ..geom.asset_preview import is_dem
+            if is_dem(path):
+                return "dem"
+        return "image"
+    return ""
+
+
+def kind_label(kind: str, plural: bool = False) -> str:
+    return KINDS.get(kind, ("File", "Files"))[1 if plural else 0]
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def volume_root(path: str) -> Path | None:
+    """The drive or mounted volume a path lives on, when that can be told apart from the system disk: D:\\, \\\\server\\
+    share, /Volumes/Disk, /media/user/Disk, /run/media/user/Disk, /mnt/disk. None for a plain local path."""
+    p = Path(path)
+    if sys.platform == "win32":
+        return Path(p.anchor) if p.anchor else None
+    parts = p.parts
+    if len(parts) >= 3 and parts[1] in ("Volumes", "mnt"):
+        return Path(*parts[:3])
+    if len(parts) >= 4 and parts[1] == "media":
+        return Path(*parts[:4])
+    if len(parts) >= 5 and parts[1] == "run" and parts[2] == "media":
+        return Path(*parts[:5])
+    return None
+
+
+# ============================================================================ an asset
+@dataclass
+class Asset:
+    id: str
+    path: str
+    kind: str
+    kind_auto: bool = True            # False once the user chose the type
+    name: str = ""                    # shown name ("" : the file's stem)
+    tags: list = field(default_factory=list)
+    notes: str = ""
+    favourite: bool = False
+    added: str = ""
+    used: str = ""                    # last used (picked or opened in a tool)
+    size: int | None = None           # when last inspected
+    mtime: float | None = None
+    stats: dict = field(default_factory=dict)
+    thumb: str = ""                   # the cached picture's name ("" : not made yet)
+    source: str = ""                  # "output:<tool-id>" for a tool's output added from its page
+    extra: dict = field(default_factory=dict)
+
+    KNOWN = ("id", "path", "kind", "kind_auto", "name", "tags", "notes", "favourite", "added", "used", "size", "mtime",
+             "stats", "thumb", "source")
+
+    @property
+    def title(self) -> str:
+        return self.name or Path(self.path).stem
+
+    @property
+    def file_name(self) -> str:
+        return Path(self.path).name
+
+    @property
+    def folder(self) -> str:
+        return str(Path(self.path).parent)
+
+    @property
+    def made_with(self) -> str:
+        return self.source.split(":", 1)[1] if self.source.startswith("output:") else ""
+
+    def to_dict(self) -> dict:
+        d = {k: getattr(self, k) for k in self.KNOWN}
+        d["tags"] = list(self.tags)
+        return {**self.extra, **d}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Asset | None":
+        if not isinstance(d, dict) or not d.get("path") or d.get("kind") not in KINDS:
+            return None
+        known = {k: d[k] for k in cls.KNOWN if k in d}
+        extra = {k: v for k, v in d.items() if k not in cls.KNOWN}
+        known["tags"] = [str(t) for t in known.get("tags") or [] if str(t).strip()]
+        known["stats"] = dict(known.get("stats") or {})
+        known.setdefault("id", uuid.uuid4().hex)
+        return cls(**known, extra=extra)
+
+    def text(self) -> str:
+        """What the search looks through."""
+        return " ".join([self.title, self.file_name, self.folder, Path(self.path).suffix.lstrip("."),
+                         " ".join(self.tags), self.notes, kind_label(self.kind), " ".join(WORDS.get(self.kind, ())),
+                         self.made_with]).lower()
+
+    def matches(self, query: str) -> bool:
+        """All words must match. `type:` (mesh, model, 3d, image, dem, svg …), `tag:` and `ext:` narrow further."""
+        for word in query.lower().split():
+            key, _, value = word.partition(":")
+            if value and key in ("type", "kind", "is"):
+                if not any(value == k or value in WORDS[k] or kind_label(k).lower().startswith(value)
+                           for k in (self.kind,)):
+                    return False
+            elif value and key == "tag":
+                if not any(value in t.lower() for t in self.tags):
+                    return False
+            elif value and key == "ext":
+                if Path(self.path).suffix.lower().lstrip(".") != value.lstrip("."):
+                    return False
+            elif word not in self.text():
+                return False
+        return True
+
+
+@dataclass
+class AddResult:
+    added: list = field(default_factory=list)          # [Asset]
+    already: list = field(default_factory=list)        # [Asset] already in the library
+    unsupported: list = field(default_factory=list)    # [path]
+
+    def text(self) -> str:
+        bits = []
+        if self.added:
+            bits.append(f"Added {len(self.added)} to My assets")
+        if self.already:
+            bits.append(f"{len(self.already)} already there")
+        if self.unsupported:
+            bits.append(f"{len(self.unsupported)} not a 3D model, image, DEM or SVG")
+        return (" · ".join(bits) or "Nothing to add") + "."
+
+
+# ============================================================================ the library
+class Library:
+    def __init__(self, file: Path | None = None, thumbs: Path | None = None):
+        self.file = Path(file) if file else paths.data_dir() / FILE
+        self.thumbs = Path(thumbs) if thumbs else paths.cache_dir() / "library" / "thumbs"
+        self.assets: list[Asset] = []
+        self.extra: dict = {}
+        self.note = ""                     # a reading problem, said in words
+
+    # ------------------------------------------------------------------ file
+    @classmethod
+    def load(cls, file: Path | None = None, thumbs: Path | None = None) -> "Library":
+        lib = cls(file, thumbs)
+        try:
+            data = json.loads(lib.file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return lib
+        except (OSError, ValueError) as e:
+            lib.note = f"My assets could not be read ({type(e).__name__}); it starts empty and the old file is kept."
+            try:
+                lib.file.replace(lib.file.with_suffix(".unreadable.json"))
+            except OSError:
+                pass
+            return lib
+        if not isinstance(data, dict):
+            return lib
+        lib.extra = {k: v for k, v in data.items() if k not in ("format", "format_version", "assets")}
+        for d in data.get("assets") or []:
+            a = Asset.from_dict(d)
+            if a is not None:
+                lib.assets.append(a)
+        return lib
+
+    def save(self) -> None:
+        _write(self.file, {**self.extra, "format": FORMAT, "format_version": FORMAT_VERSION,
+                           "assets": [a.to_dict() for a in self.assets]})
+
+    # ------------------------------------------------------------------ reading
+    def get(self, aid: str) -> Asset | None:
+        return next((a for a in self.assets if a.id == aid), None)
+
+    def by_path(self, path) -> Asset | None:
+        key = same_key(os.path.abspath(str(path)))
+        return next((a for a in self.assets if same_key(a.path) == key), None)
+
+    def find(self, query: str = "", kinds: Iterable[str] | None = None, favourites: bool = False) -> list[Asset]:
+        kinds = set(kinds) if kinds else None
+        return [a for a in self.assets if (kinds is None or a.kind in kinds) and (not favourites or a.favourite)
+                and a.matches(query)]
+
+    def recent(self, n: int = RECENT_MAX) -> list[Asset]:
+        return sorted((a for a in self.assets if a.used), key=lambda a: a.used, reverse=True)[:n]
+
+    def tags(self) -> list[str]:
+        return sorted({t for a in self.assets for t in a.tags}, key=str.lower)
+
+    def counts(self) -> dict:
+        out = {k: 0 for k in KINDS}
+        for a in self.assets:
+            out[a.kind] = out.get(a.kind, 0) + 1
+        return out
+
+    # ------------------------------------------------------------------ adding
+    def expand(self, items: Iterable, limit: int = FOLDER_LIMIT) -> tuple[list[str], list[str]]:
+        """Files to add (folders searched, sorted) and the ones that are not assets."""
+        files, other = [], []
+        for item in items:
+            p = Path(item)
+            if p.is_dir():
+                seen = 0
+                for root, dirs, names in os.walk(p):
+                    dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                    for n in sorted(names):
+                        seen += 1
+                        if supported(n) and not n.startswith("."):
+                            files.append(os.path.join(root, n))
+                        if seen >= limit:
+                            break
+                    if seen >= limit:
+                        break
+            elif p.is_file() and supported(p):
+                files.append(str(p))
+            else:
+                other.append(str(p))
+        return files, other
+
+    def add(self, items: Iterable, source: str = "", classify_fn: Callable[[str], str] = classify) -> AddResult:
+        res = AddResult()
+        files, res.unsupported = self.expand(items)
+        for f in files:
+            f = os.path.normpath(os.path.abspath(f))
+            known = self.by_path(f)
+            if known is not None:
+                if source and not known.source:
+                    known.source = source
+                res.already.append(known)
+                continue
+            kind = classify_fn(f)
+            if not kind:
+                res.unsupported.append(f)
+                continue
+            a = Asset(uuid.uuid4().hex, f, kind, added=_now(), source=source)
+            self.assets.append(a)
+            res.added.append(a)
+        return res
+
+    # ------------------------------------------------------------------ status
+    def status(self, a: Asset) -> str:
+        """ok, changed (there, but not the file last inspected), missing, or offline (its drive is not there)."""
+        try:
+            st = os.stat(a.path)
+        except OSError:
+            root = volume_root(a.path)
+            try:
+                gone = root is not None and not root.exists()
+            except OSError:
+                gone = True
+            return "offline" if gone else "missing"
+        if not os.path.isfile(a.path):
+            return "missing"
+        if a.size is None or a.size != st.st_size or a.mtime is None or abs(a.mtime - st.st_mtime) > 1e-3:
+            return "changed"
+        return "ok"
+
+    def check_all(self) -> dict[str, str]:
+        return {a.id: self.status(a) for a in self.assets}
+
+    def missing(self) -> list[Asset]:
+        return [a for a in self.assets if self.status(a) in ("missing", "offline")]
+
+    # ------------------------------------------------------------------ pictures and stats
+    def thumb_path(self, a: Asset) -> Path | None:
+        return self.thumbs / f"{a.thumb}.png" if a.thumb else None
+
+    def has_thumb(self, a: Asset) -> bool:
+        p = self.thumb_path(a)
+        return bool(p and p.is_file())
+
+    def needs_inspect(self, a: Asset) -> bool:
+        st = self.status(a)
+        return st == "changed" or (st == "ok" and (not a.stats or not self.has_thumb(a)))
+
+    def read_preview(self, path: str, kind: str, size: int = THUMB_SIZE) -> dict:
+        """Read a file's stats and write its picture into the cache (geom/asset_preview.py). Touches no asset, so a
+        worker thread may run it; `apply_preview` then stores the result. Raises for a file that cannot be read."""
+        from ..geom.asset_preview import preview
+        st = os.stat(path)
+        stats, picture = preview(path, kind, size=size)
+        key = hashlib.sha1(f"{same_key(path)}|{st.st_size}|{st.st_mtime}|{kind}|{size}".encode()).hexdigest()[:20]
+        if picture is not None:
+            self.thumbs.mkdir(parents=True, exist_ok=True)
+            tmp = self.thumbs / f"{key}.{uuid.uuid4().hex[:8]}.part"
+            picture.save(tmp, format="PNG", optimize=True)
+            os.replace(tmp, self.thumbs / f"{key}.png")
+        return {"path": path, "kind": kind, "stats": stats, "size": st.st_size, "mtime": st.st_mtime,
+                "thumb": key if picture is not None else ""}
+
+    def apply_preview(self, a: Asset, r: dict) -> bool:
+        """Store what read_preview found, unless the asset moved or changed type meanwhile."""
+        if r.get("path") != a.path or r.get("kind") != a.kind:
+            return False
+        old = self.thumb_path(a)
+        a.stats, a.size, a.mtime, a.thumb = r["stats"], r["size"], r["mtime"], r["thumb"]
+        if old and old.stem != a.thumb and not any(b.thumb == old.stem for b in self.assets if b is not a):
+            old.unlink(missing_ok=True)
+        return True
+
+    def inspect(self, a: Asset, size: int = THUMB_SIZE) -> Asset:
+        """read_preview + apply_preview, in one go."""
+        self.apply_preview(a, self.read_preview(a.path, a.kind, size))
+        return a
+
+    def thumbs_size(self) -> int:
+        try:
+            return sum(p.stat().st_size for p in self.thumbs.glob("*.png"))
+        except OSError:
+            return 0
+
+    def clear_thumbs(self) -> int:
+        n = 0
+        for p in list(self.thumbs.glob("*.png")) if self.thumbs.is_dir() else []:
+            try:
+                p.unlink()
+                n += 1
+            except OSError:
+                pass
+        return n
+
+    # ------------------------------------------------------------------ changing
+    def update(self, aid: str, **kw) -> Asset | None:
+        a = self.get(aid)
+        if a is None:
+            return None
+        for k, v in kw.items():
+            if k == "tags":
+                v = _tags(v)
+            elif k == "kind":
+                if v not in KINDS:
+                    continue
+                if v != a.kind:
+                    a.stats, a.thumb = {}, ""
+                a.kind_auto = False
+            setattr(a, k, v)
+        return a
+
+    def touch_used(self, ids: Iterable[str]) -> None:
+        now = _now()
+        for aid in ids:
+            a = self.get(aid)
+            if a is not None:
+                a.used = now
+
+    def used_paths(self, used: Iterable[str]) -> None:
+        """Assets picked by path (a tool page's queue, a workflow): mark them used."""
+        keys = {same_key(os.path.abspath(str(p))) for p in used}
+        now = _now()
+        for a in self.assets:
+            if same_key(a.path) in keys:
+                a.used = now
+
+    def remove(self, ids: Iterable[str]) -> int:
+        """Take assets out of the library. Their files are left as they are."""
+        ids = set(ids)
+        gone = [a for a in self.assets if a.id in ids]
+        self.assets = [a for a in self.assets if a.id not in ids]
+        for a in gone:
+            p = self.thumb_path(a)
+            if p and not any(b.thumb == a.thumb for b in self.assets):
+                p.unlink(missing_ok=True)
+        return len(gone)
+
+    def relink(self, a: Asset, new_path, siblings: bool = True) -> dict[str, str]:
+        """The asset's file is now at `new_path`; the other missing assets that moved the same way follow it.
+        Returns {old path: new path} for every asset moved."""
+        new = os.path.normpath(os.path.abspath(str(new_path)))
+        mapping = {a.path: new}
+        if siblings:
+            others = [b.path for b in self.assets if b is not a and self.status(b) in ("missing", "offline")]
+            mapping.update(sibling_shift(a.path, new, others))
+            mapping.update({k: v for k, v in folder_shift(a.path, new, others).items() if k not in mapping})
+        self.apply(mapping)
+        return mapping
+
+    def apply(self, mapping: dict[str, str]) -> int:
+        """{old: new} paths, as found by relink or the missing-files dialog. A path that is already another asset's
+        is not taken twice."""
+        n = 0
+        for a in self.assets:
+            new = mapping.get(a.path)
+            if not new:
+                continue
+            other = self.by_path(new)
+            if other is not None and other is not a:
+                continue
+            a.path = os.path.normpath(new)
+            n += 1
+        return n
+
+
+def folder_shift(old: str, new: str, others: list[str]) -> dict[str, str]:
+    """One file `old` was found at `new`: the folder that moved is what their paths do not share at the end
+    (<old>/art/models/a.stl -> <new>/art/models/a.stl: <old> moved to <new>). The others under it that are there
+    at the same place below the new folder moved with it."""
+    o, n = Path(old).parts, Path(new).parts
+    k = 0
+    while k < min(len(o), len(n)) - 1 and same_key(o[-1 - k]) == same_key(n[-1 - k]):
+        k += 1
+    if k == 0:                         # renamed: only its folder can tell
+        k = 1 if same_key(Path(old).name) != same_key(Path(new).name) else 0
+    old_root, new_root = Path(*o[:len(o) - max(k, 1)]), Path(*n[:len(n) - max(k, 1)])
+    out = {}
+    for p in others:
+        try:
+            rel = Path(p).relative_to(old_root)
+        except ValueError:
+            continue
+        cand = new_root / rel
+        if cand.is_file():
+            out[p] = str(cand)
+    return out
+
+
+def _tags(v) -> list[str]:
+    if isinstance(v, str):
+        v = v.replace(";", ",").split(",")
+    out = []
+    for t in v or []:
+        t = str(t).strip()
+        if t and t.lower() not in (x.lower() for x in out):
+            out.append(t)
+    return out
+
+
+__all__ = ["AddResult", "Asset", "KINDS", "Library", "classify", "kind_label", "supported", "volume_root"]
