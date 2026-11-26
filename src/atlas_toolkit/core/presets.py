@@ -40,7 +40,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable
 
-from .params import AUTO, FileRef, Params, resolve_lenient
+from .params import AUTO, FileRef, Params
 
 FORMAT = "atlas-toolkit.preset"
 PACK_FORMAT = "atlas-toolkit.pack"
@@ -207,20 +207,7 @@ def apply(tool, preset: Preset, current: dict | None = None) -> tuple[Params, li
     """The values `preset` gives `tool`, and what did not fit (problems, in words; empty when it applies cleanly).
     The preset goes on top of the tool's defaults; with `current` (the form's values), view state, second input
     files and the input settings the preset does not set keep their current values."""
-    raw = dict(preset.values)
-    if getattr(tool, "migrate", None):
-        raw = tool.resolve(tool.migrate)(dict(raw), preset.tool_version) or raw
-    base = tool.defaults()
-    merged = dict(base)
-    for p in tool.param_list:      # a key the preset holds under a former name: leave it to `lookup` to convert
-        if p.key not in raw and any(raw.get(old) is not None for old in p.former):
-            merged.pop(p.key, None)
-    merged.update(raw)
-    values, problems = resolve_lenient(tool.param_list, merged)
-    unknown = [k for k in raw if k not in base and not any(k in p.former for p in tool.param_list)]
-    problems = [p for p in problems if not p.startswith("no longer used")]
-    if unknown:
-        problems.append(f"no longer used: {', '.join(sorted(unknown))}")
+    values, problems = tool.load_values(preset.values, preset.tool_version)
     if current is not None:
         for k in _protected(tool, preset):
             if k in current:
