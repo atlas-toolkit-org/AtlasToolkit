@@ -219,7 +219,8 @@ class SetupDialog(QDialog):
 
         card, cl = _card("Start and quit")
         g = self._grid()
-        self._option(g, "Open at start", "Home, or the tool, workflow or page the app was closed on.",
+        self._option(g, "Open at start", "Home, the tool, workflow or page the app was closed on, or the last "
+                                         "project.",
                      self._combo("start_page", prefs.START_PAGES))
         self.welcome_check = self._check("show_welcome", "Show it when the app opens")
         self._option(g, "Welcome window", "Notes before you start, what's new and tips. The search box opens it at any "
@@ -736,6 +737,8 @@ class SetupDialog(QDialog):
                  "Clear cache", "trash", self.clear_cache),
                 ("History", "The Activity page's past runs and the recent files list. Your outputs stay.",
                  "Clear history", "trash", self.clear_history),
+                ("Project back-ups", "The earlier versions each project save keeps (the last ten of each). Your "
+                                     "project files stay.", "Clear back-ups", "trash", self.clear_backups),
                 ("Settings", "Options, every tool's last settings and your own presets, as one file: to keep or "
                              "to move to another computer (preset packs are not included).", "Export…", "save",
                  self.export_settings),
@@ -874,6 +877,14 @@ class SetupDialog(QDialog):
         self.ctx.settings.save()
         self.ctx.history_changed.emit()
         self.ctx.toast("History cleared.", "success")
+        return True
+
+    def clear_backups(self, ask: bool = True) -> bool:
+        from ..core.project import backups_root
+        if not self._confirm("Delete every project's earlier versions (back-ups)? Your project files stay.", ask):
+            return False
+        shutil.rmtree(backups_root(), ignore_errors=True)
+        self.ctx.toast("Project back-ups cleared.", "success")
         return True
 
     def export_settings(self, path: str | None = None) -> bool:

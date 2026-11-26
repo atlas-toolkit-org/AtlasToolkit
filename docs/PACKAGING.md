@@ -36,7 +36,7 @@ Use a clone inside the Linux file system, never a mount of a Windows folder, bec
 ## What every installer must do
 
 - Install without touching anything outside its own places, and start from the system's menu.
-- Open `.atlasflow` workflows, `.atlaspreset` presets and `.atlaspack` preset packs, where the format can register
+- Open `.atlasproject` projects, `.atlasflow` workflows, `.atlaspreset` presets and `.atlaspack` preset packs, where the format can register
   them. An AppImage cannot. A preset file or pack opened this way loads into the preset library after asking.
 - Upgrade in place, so that no file of an older version stays mixed in with the new one.
 - Uninstall completely, and leave the user's settings alone.

@@ -39,16 +39,16 @@ class LinuxPackages(unittest.TestCase):
 
     def test_the_file_types_the_entry_claims_are_the_ones_defined(self):
         claimed = [t for t in self.desktop["MimeType"].split(";") if t]
-        self.assertEqual(len(claimed), 3)
+        self.assertEqual(len(claimed), 4)
         for mime in claimed:
             self.assertIn(f'mime-type type="{mime}"', self.mime)
-        for ext in ("atlasflow", "atlaspreset", "atlaspack"):
+        for ext in ("atlasproject", "atlasflow", "atlaspreset", "atlaspack"):
             self.assertIn(f'glob pattern="*.{ext}"', self.mime)
 
     def test_every_installer_opens_presets_and_packs(self):
         iss = (ROOT / "packaging" / "windows" / "atlas_toolkit.iss").read_text(encoding="utf-8")
         spec = (ROOT / "packaging" / "atlas_toolkit.spec").read_text(encoding="utf-8")
-        for ext in ("atlasflow", "atlaspreset", "atlaspack"):
+        for ext in ("atlasproject", "atlasflow", "atlaspreset", "atlaspack"):
             self.assertIn(f'Subkey: "Software\Classes\.{ext}"', iss)
             self.assertIn(f'["{ext}"]', spec)
 

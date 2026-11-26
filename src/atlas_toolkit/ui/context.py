@@ -19,6 +19,7 @@ class AppContext(QObject):
     history_changed = Signal()
     runtimes_changed = Signal()       # a required program was found or lost: lists and pages update
     prefs_changed = Signal(str)       # an option of the Setup window changed (its key)
+    session_changed = Signal()        # a page's files or settings changed: the project may need saving (ui/project.py)
 
     def __init__(self, registry: Registry, settings: AppSettings, bridge: JobBridge, history: History,
                  theme: str | None = None, art: str | None = None):
@@ -43,6 +44,7 @@ class AppContext(QObject):
         self.toast = lambda text, tone="", action_text="", on_action=None, ms=3200: None
         self.open_tool = lambda tool_id, paths=None, values=None: None
         self.open_workflow = lambda path=None, paths=None: None
+        self.show_project = lambda: None
         self.status = lambda text: None
         self.log = lambda level, msg, source="": None
         self.show_help = lambda tab="about": None

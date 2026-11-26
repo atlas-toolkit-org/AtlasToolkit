@@ -54,7 +54,8 @@ class MenuBarTests(unittest.TestCase):
     def test_about_setup_and_quit_carry_the_roles_macos_moves_to_its_app_menu(self):
         application()
         win = QObject()         # the window only parents the actions and receives their calls
-        for name in ("show_help", "show_setup", "close", "_page_call", "show_home", "show_activity", "open_workflow"):
+        for name in ("show_help", "show_setup", "close", "_page_call", "show_home", "show_activity", "open_workflow",
+                     "show_project"):
             setattr(win, name, MagicMock())
         bar = QMenuBar()
         self.addCleanup(bar.deleteLater)

@@ -41,7 +41,7 @@ sudo dnf install ./atlas-toolkit-2.5.2-1.x86_64.rpm
 
 Keep the `./`: it tells the package manager this is a file and not a package to search for. The package manager also installs the system libraries the app needs.
 
-Atlas Toolkit then appears in your applications menu, and `atlas-toolkit` works in a terminal. Double-clicking an `.atlasflow` workflow opens it in the app.
+Atlas Toolkit then appears in your applications menu, and `atlas-toolkit` works in a terminal. Double-clicking an `.atlasproject` project or an `.atlasflow` workflow opens it in the app.
 
 ## Or: the AppImage, with nothing to install
 
@@ -101,7 +101,7 @@ If you set `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `XDG_CACHE_HOME`, the app uses 
 | `/opt/atlas-toolkit/` | The app, with `LICENSE` and `THIRD_PARTY_NOTICES.md`, and the helpers' licences and the GPL helper's source in `_internal/atlas_toolkit/licenses/` |
 | `/usr/bin/atlas-toolkit` | The command, a link into `/opt` |
 | `/usr/share/applications/atlas-toolkit.desktop` | The menu entry |
-| `/usr/share/mime/packages/atlas-toolkit.xml` | The `.atlasflow` file type |
+| `/usr/share/mime/packages/atlas-toolkit.xml` | The `.atlasproject` and `.atlasflow` file types |
 | `/usr/share/icons/hicolor/*/apps/atlas-toolkit.png` | The icon |
 
 ## The command line

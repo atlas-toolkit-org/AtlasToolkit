@@ -762,6 +762,8 @@ everyone with the environment variable `ATLAS_TOOLKIT_NO_UPDATE_CHECK=1`.
 | Key | Action |
 |---|---|
 | `/` or `Ctrl+K` | Search tools and actions |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save the project / save it as |
+| `Ctrl+Shift+O` | Open a project |
 | `Ctrl+O` | Add files |
 | `Ctrl+Enter` | Run |
 | `Esc` | Cancel |
@@ -770,6 +772,27 @@ everyone with the environment variable `ATLAS_TOOLKIT_NO_UPDATE_CHECK=1`.
 | `Ctrl+L` | Log |
 | `Ctrl+,` | Setup |
 | `Alt+1…9` | Tools |
+
+## Projects
+
+A **project** (`.atlasproject`) saves the whole session in one file: the tools you are using with their files, their
+settings, each file's own view and the output settings, and the open workflow with its files. The files themselves
+are not copied: the project says where they are. The **Project** tab (left of Home) has New, Open…, Save, Save as…,
+Back-ups…, the recent projects (pin the ones you keep coming back to), what the project holds, its files and notes.
+
+- **Ctrl+S** saves the project, **Ctrl+Shift+S** saves it as, **Ctrl+Shift+O** opens one. The title shows the
+  project's name, with `*` while there are changes to save.
+- Opening a project replaces the session: tools it does not use lose their files, and its workflow opens. A tool
+  joins the project when you open it.
+- Each save keeps the version before it (the last ten): **Back-ups…** opens one as a copy. If the app does not close
+  properly, the next start offers to recover the unsaved session.
+- **Files that moved or are missing.** A project keeps each file's full path and its path from the project's folder,
+  so a folder moved or copied with its project opens as it is. Files still not found are listed: **Locate…** one and
+  the others that moved with it are found too, or **Search a folder…** for all of them. A file still missing stays in
+  the list as **Missing** and is not run (Run says so), and a file setting that names a missing file keeps Run off
+  until it is chosen again. Right-click › Locate… finds it later, as does the Project tab.
+
+[Projects](PROJECTS.md) has the details and the file format.
 
 ## Workflows
 
@@ -800,7 +823,8 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
   the chain (`head_shattered_25pcs_hatch--nooverlap.svg`), or by a template: `{name}`, `{stem}`, `{workflow}`,
   `{node}`.
 - Workflows are `.atlasflow` files (JSON) in the settings folder's `workflows`. Open them from the list, Home or the
-  command palette. Undo with Ctrl+Z, save with Ctrl+S. The workflow you are editing survives a restart.
+  command palette. Undo with Ctrl+Z, save in the library with Ctrl+Alt+S (Ctrl+S saves the project, workflow
+  included). The workflow you are editing survives a restart.
 
 ## Command line
 
@@ -815,6 +839,7 @@ atlas-toolkit run voxelizer head.stl --across 80 --shape sphere --out-dir out
 atlas-toolkit self-test
 atlas-toolkit catalogue list shapes
 atlas-toolkit run contour-lines "$(atlas-toolkit catalogue get venus-de-milo-bust)"
+atlas-toolkit project check winter-show.atlasproject
 ```
 
 The output streams as it comes, and the exit code comes back: 0 done, 1 a file failed, 2 a mistake in the command. An output that exists is skipped unless you add `--force` (overwrite it) or `--suffix` (keep it; the new one gets a date-time suffix). `--out-name` names the outputs as File name does in the app (`--out-dir plots --out-name "series"` writes series-1.svg, series-2.svg …). About › Command line lists the commands.
@@ -831,6 +856,8 @@ The app keeps these in its settings folder:
 - installed preset packs (`packs/*.atlaspack`, in the data folder);
 - plug-ins (`plugins/`);
 - workflows (`workflows/*.atlasflow`);
+- the projects' back-ups and the unsaved session's copy (`projects/`, in the data folder; your `.atlasproject` files
+  stay where you save them);
 - the run history (`history.jsonl`), which on Linux is in the data folder.
 
 Models from the model catalogue go to `Documents/Atlas Toolkit/Catalogue` (Setup › Storage changes it).

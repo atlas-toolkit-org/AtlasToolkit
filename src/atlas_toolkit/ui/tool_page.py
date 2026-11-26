@@ -16,6 +16,10 @@ Extra turn, a plane, a painted area): the form shows the selected file's, and ai
 A new file starts from the selected one's (a stage set keeps one view), or from what it had when last aimed here.
 Every result remembers the values it was made with (a signature), so a preview stays until that file's own values
 change, previews of other files go on running, and going back to earlier settings brings their preview back.
+
+Projects (core/project.py, ui/project.py) save and restore a page through session_state / restore_session. A file a
+project names that cannot be found stays in the list as Missing: it is never inspected or run, Locate… in its menu
+points the row at the file, and a file setting (FileRef) that names a missing file keeps Run and Preview off.
 """
 from __future__ import annotations
 
@@ -36,7 +40,7 @@ from ..core.history import RunRecord
 from ..core.io import (DEFAULT_NAME, NAME_FIELDS, PER_FILE, expand_inputs, is_default_name, name_error, name_fields,
                        plan_outputs)
 from ..core.job import Job
-from ..core.params import AUTO, resolve_auto
+from ..core.params import AUTO, FileRef, resolve_auto
 from ..core import prefs
 from ..core.paths import cache_dir, open_file, reveal
 from ..core.tool import KINDS, InputInfo, Result
@@ -76,6 +80,7 @@ class Row:
     draft_sig: str = ""
     draft_prefer_result: bool = True
     run_values: dict = field(default_factory=dict)  # the values its last Run was submitted with
+    missing: bool = False         # named by a project but not found: never inspected or run until located
 
 
 class ToolPage(QWidget):
@@ -724,6 +729,7 @@ class ToolPage(QWidget):
         self._sync_preset()
         self.note = ""
         self.debounce.start()
+        self.ctx.session_changed.emit()
 
     def _apply_settings(self) -> None:
         self.debounce.stop()
@@ -798,6 +804,7 @@ class ToolPage(QWidget):
             self.ctx.log("warning", f"could not save settings: {e}", self.tool.id)
 
     def _output_changed(self, *_):
+        self.ctx.session_changed.emit()
         if hasattr(self, 'format_note'):
             ext = self.fmt_combo.currentData() if self.fmt_combo is not None else self.tool.output.ext
             self.format_note.setText(self.tool.output.format_notes.get(ext, ''))
@@ -1007,15 +1014,25 @@ class ToolPage(QWidget):
         self.note = ""
         self._refresh_name()
         self._update_controls()
+        if added:
+            self.ctx.session_changed.emit()
         return len(added)
 
-    def _add_row(self, key: str) -> Row:
+    def _add_row(self, key: str, missing: bool = False) -> Row:
         it = self.queue.add_row(key, Path(key).name)
-        row = self.rows[key] = Row(key, it)
+        row = self.rows[key] = Row(key, it, missing=missing)
         row.view, row.view_set = self._initial_view(key)
-        self.queue.set_status(it, "Reading…", "dim")
-        self.inspect(key)
+        if missing:
+            self._mark_missing(row)
+        else:
+            self.queue.set_status(it, "Reading…", "dim")
+            self.inspect(key)
         return self.rows[key]
+
+    def _mark_missing(self, row: Row) -> None:
+        self.queue.set_status(row.item, "Missing", "danger",
+                              f"{row.key}\nThis file was not found. Right-click › Locate… to point to it, or remove "
+                              f"it from the list. It is not run while it is missing.")
 
     def _offer_restore(self, keys: list) -> None:
         """An output of this tool was added: offer to restore the settings it was made with."""
@@ -1056,6 +1073,7 @@ class ToolPage(QWidget):
         self.show_selected()
         self._refresh_name()
         self._update_controls()
+        self.ctx.session_changed.emit()
 
     # ================================================================== jobs
     def _lane(self, mode: str) -> str:
@@ -1075,11 +1093,13 @@ class ToolPage(QWidget):
         return jid
 
     def inspect(self, key: str) -> None:
+        if self.rows[key].missing:
+            return
         self._submit(self.rows[key], "inspect")
 
     def analyse(self, key: str) -> None:
         row = self.rows[key]
-        if row.info is None and row.info_error:
+        if row.missing or (row.info is None and row.info_error):
             return
         self.queue.set_status(row.item, "Analysing…", "dim")
         self._submit(row, "analyse", self.values_for(key))
@@ -1136,6 +1156,14 @@ class ToolPage(QWidget):
             self.ctx.toast(f"File name: {problem}", "warning")
             self.name_edit.setFocus()
             return
+        refs = self.missing_refs()
+        if refs:
+            self.ctx.toast(f"{refs[0]}: the file is missing. Choose it again before running.", "warning")
+            return
+        gone = self.missing_keys()
+        if gone:
+            self.ctx.status(f"{self.tool.name}: {len(gone)} missing file{'s are' if len(gone) != 1 else ' is'} "
+                            f"left out of this run.")
         values = {k: self.values_for(k) for k in keys}  # each input with its own view
         policy = self.ctx.pref("on_existing")         # Setup › Outputs › "When an output file exists"
         outputs = self.planned_outputs(values)        # the whole list: a file's number is its place in it
@@ -1412,6 +1440,15 @@ class ToolPage(QWidget):
             return
         name = Path(row.key).name
         self.form.set_info(row.info)
+        if row.missing:
+            self.info_line.setText(f"{name}  ·  missing")
+            self.stage.clear("This file was not found.\nRight-click it in the list › Locate…")
+            self.report.setPlainText(f"{row.key}\n\nThis file was not found where the project last saw it. Locate "
+                                     f"it (right-click › Locate…), or remove it from the list. It is not run while "
+                                     f"it is missing.")
+            self._show_tiles(None)
+            self.fix_bar.hide()
+            return
         if row.info_error:
             self.info_line.setText(f"{name}  ·  unreadable")
             self.stage.clear("This file could not be read.")
@@ -1523,7 +1560,11 @@ class ToolPage(QWidget):
         row = self.rows[key]
         th = self.theme["text-2"]
         m = QMenu(self)
-        m.addAction(icon("folder", th, 16), "Show input in folder", lambda: reveal(Path(key)))
+        if row.missing:
+            m.addAction(icon("search", th, 16), "Locate…", lambda: self.locate_row(key)).setEnabled(not self.busy())
+            m.addSeparator()
+        m.addAction(icon("folder", th, 16), "Show input in folder", lambda: reveal(Path(key))).setEnabled(
+            not row.missing)
         out = m.addAction(icon("folder", th, 16), "Show output in folder",
                           lambda: reveal(Path(row.saved[0])) if row.saved else None)
         out.setEnabled(bool(row.saved))
@@ -1579,15 +1620,23 @@ class ToolPage(QWidget):
         placement_error=self._placement_error(self._current_row().key) if self._current_row() else ''
         preview_error=self._placement_error(self._current_row().key,mode='draft') if self._current_row() else ''
         name_problem = self.name_problem()
+        refs = self.missing_refs()
+        ref_problem = f"{refs[0]}: the file is missing. Choose it again." if refs else ""
+        gone = len(self.missing_keys())
+        gone_note = (f"{gone} missing file{'s are' if gone != 1 else ' is'} left out: locate "
+                     f"{'them' if gone != 1 else 'it'} (right-click › Locate…)." if gone else "")
         self.btn_run.setEnabled(ready > 0 and not busy and not placement_error and not (self.tool.live and analysing)
-                                and self.borrowed is None and not self.lacking and not name_problem)
+                                and self.borrowed is None and not self.lacking and not name_problem
+                                and not ref_problem)
         self.btn_run.setToolTip("Off while a workflow step is being set up here: use Back to workflow."
-                                if self.borrowed is not None else placement_error
-                                or (f"File name: {name_problem}" if name_problem else ""))
+                                if self.borrowed is not None else placement_error or ref_problem
+                                or (f"File name: {name_problem}" if name_problem else "") or gone_note)
         self.btn_cancel.setVisible(busy or self.previewing())
-        self.btn_preview.setEnabled(not busy and self._current_row() is not None and self.draft_job is None
-                                    and not self.lacking and not preview_error)
-        self.btn_preview.setToolTip(preview_error)
+        current = self._current_row()
+        self.btn_preview.setEnabled(not busy and current is not None and not current.missing
+                                    and self.draft_job is None and not self.lacking and not preview_error
+                                    and not ref_problem)
+        self.btn_preview.setToolTip(preview_error or ref_problem)
         self.btn_remove.setEnabled(n > 0 and not busy)
         self.btn_clear.setEnabled(n > 0 and not busy)
         for w in (self.btn_add, self.btn_add_dir, self.btn_choose, self.out_next, self.out_folder, self.name_edit,
@@ -1610,7 +1659,145 @@ class ToolPage(QWidget):
         if not self.rows:
             return f"{self.tool.name}: add files to start."
         ready = len(self.runnable())
-        return f"{self.tool.name}: {len(self.rows)} file(s), {ready} ready."
+        gone = len(self.missing_keys())
+        return f"{self.tool.name}: {len(self.rows)} file(s), {ready} ready" + (f", {gone} missing." if gone else ".")
+
+    # ================================================================== projects (core/project.py)
+    def missing_keys(self) -> list[str]:
+        return [k for k, r in self.rows.items() if r.missing]
+
+    def missing_refs(self) -> list[str]:
+        """The file settings (FileRef) in use that name a file that is not there, by label."""
+        values = self.values()
+        out = []
+        for p in self.tool.param_list:
+            v = values.get(p.key)
+            if isinstance(p, FileRef) and isinstance(v, str) and v and v != AUTO and p.visible(values):
+                try:
+                    if not Path(v).is_file():
+                        out.append(p.label)
+                except OSError:
+                    out.append(p.label)
+        return out
+
+    def session_state(self):
+        """What a project keeps of this page: the settings, the files in the list's order with their own values,
+        the selected file and the output settings."""
+        from ..core.project import InputState, ToolState, json_values
+        self._capture_view()
+        own_keys = set(self.input_keys)
+        inputs = []
+        for k in self._list_keys():
+            row = self.rows[k]
+            inputs.append(InputState(k, json_values(self.tool, row.view, own_keys) if row.view_set else {}))
+        cur = self._current_row()
+        return ToolState(self.tool.id, self.tool.version, json_values(self.tool, self.values()), inputs,
+                         cur.key if cur is not None else "",
+                         {"mode": "folder" if self.out_folder.isChecked() else "next", "dir": self.out_dir,
+                          "name": self.name_template(), "format": self._out_fmt()})
+
+    def restore_session(self, ts, values: dict, missing=()) -> None:
+        """Show a project's state of this page: `values` (checked, core/project.tool_values) and its files; the
+        files in `missing` come as Missing rows."""
+        from ..core.project import input_values
+        missing = set(missing)
+        if self.borrowed is not None:
+            self.end_borrow(keep=False, notify=False)
+        self._drop_rows()
+        self.form.set_values(values)
+        out = ts.output or {}
+        mode, self.out_dir = out.get("mode", "next"), str(out.get("dir") or "")
+        for w in (self.out_next, self.out_folder, self.name_edit):
+            w.blockSignals(True)
+        (self.out_folder if mode == "folder" and self.out_dir else self.out_next).setChecked(True)
+        self.folder_label.setText(self.out_dir)
+        self.name_edit.setText(str(out.get("name") or DEFAULT_NAME))
+        for w in (self.out_next, self.out_folder, self.name_edit):
+            w.blockSignals(False)
+        if self.fmt_combo is not None:
+            self.fmt_combo.blockSignals(True)
+            i = self.fmt_combo.findData(out.get("format") or self.tool.output.ext)
+            self.fmt_combo.setCurrentIndex(max(i, 0))
+            self.fmt_combo.blockSignals(False)
+        for inp in ts.inputs:
+            key = inp.path
+            if not key or key in self.rows:
+                continue
+            row = self._add_row(key, missing=key in missing or not Path(key).is_file())
+            own = input_values(self.tool, inp, ts.tool_version)
+            if own:
+                row.view, row.view_set = {**row.view, **own}, True
+        sel = self.rows.get(ts.selected) or next(iter(self.rows.values()), None)
+        if sel is not None:
+            self.queue.setCurrentItem(sel.item)
+        self._output_changed()
+        self._list_changed()
+        self._apply_settings()
+
+    def clear_session(self) -> None:
+        """A new project: the list empties (the settings stay as they are, like a tool opened anew)."""
+        if self.borrowed is not None:
+            self.end_borrow(keep=False, notify=False)
+        self._drop_rows()
+        self._list_changed()
+
+    def _drop_rows(self) -> None:
+        self._capture_view()
+        self._remember_views()
+        for key in list(self.rows):
+            self._forget(key)
+        self.batch = None
+        self._view_key = None
+
+    def locate_row(self, key: str, path: str | None = None) -> bool:
+        """Point the missing row `key` at a file (asked for when `path` is None). Other missing rows that moved the
+        same way are found too."""
+        row = self.rows.get(key)
+        if row is None or self.busy():
+            return False
+        if path is None:
+            exts = " ".join(f"*{x}" for x in self.tool.inputs.exts)
+            kind = KINDS[self.tool.inputs.kind][1]
+            path, _ = QFileDialog.getOpenFileName(self, f"Locate {Path(key).name}", self.store.get("last_dir", ""),
+                                                  f"{kind} files ({exts});;All files (*.*)")
+            if not path:
+                return False
+        from ..core.project import sibling_shift
+        mapping = {key: str(Path(path).resolve())}
+        mapping.update(sibling_shift(key, path, [k for k in self.missing_keys() if k != key]))
+        n = self.relocate(mapping)
+        if n > 1:
+            self.ctx.toast(f"{n - 1} more missing file{'s' if n > 2 else ''} found beside it.", "success")
+        return n > 0
+
+    def relocate(self, mapping: dict) -> int:
+        """Rows renamed {old key: new path} (a file found elsewhere), keeping their place, own values and the
+        selection. How many rows changed."""
+        if not any(k in self.rows for k in mapping):
+            return 0
+        order = self._list_keys()
+        cur = self._current_row()
+        cur_key = cur.key if cur is not None else None
+        self._capture_view()
+        saved = {k: (self.rows[k].view, self.rows[k].view_set) for k in order}
+        for k in order:
+            self._forget(k)
+        self._view_key = None
+        n = 0
+        for k in order:
+            new = mapping.get(k)
+            key = str(new) if new else k
+            n += bool(new)
+            if key in self.rows:
+                continue
+            row = self._add_row(key, missing=not Path(key).is_file())
+            row.view, row.view_set = saved[k]
+            if k == cur_key:
+                cur_key = key
+        if cur_key in self.rows:
+            self.queue.setCurrentItem(self.rows[cur_key].item)
+        self._list_changed()
+        return n
 
     # ================================================================== appearance
     def retheme(self, theme) -> None:

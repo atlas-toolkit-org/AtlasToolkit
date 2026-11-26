@@ -1,0 +1,390 @@
+"""
+Atlas projects in the app (ui/project.py), offscreen: a session saved and opened again (tools, files, each file's
+own values, output settings, the workflow), New, the unsaved mark, missing files (the dialog, Missing rows that do
+not run, Locate, a missing file setting), the shortcuts, drops, recent projects and the recovery offer. Everything
+is written to temporary folders.
+"""
+import _isolate  # first: settings and caches stay in a temporary folder
+import os
+import shutil
+import tempfile
+import time
+import unittest
+import unittest.mock
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+SHAPE_SVG = """<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+  <rect x="10" y="10" width="50" height="50" style="fill:none;stroke:#000"/>
+</svg>
+"""
+
+
+class ProjectGuiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="atlas_project_gui_"))
+        cls.leave_home = _isolate.fresh_home()
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+        from atlas_toolkit.core.history import History
+        from atlas_toolkit.core.registry import registry
+        from atlas_toolkit.core.settings import AppSettings
+        from atlas_toolkit.ui.bridge import JobBridge
+        from atlas_toolkit.ui.context import AppContext
+        from atlas_toolkit.ui.shell import MainWindow
+        from atlas_toolkit.ui.theme import load_fonts
+        load_fonts()
+        cls.ctx = AppContext(registry(), AppSettings(cls.tmp / "cfg"), JobBridge(), History(cls.tmp / "h.jsonl"))
+        cls.win = MainWindow(cls.ctx)
+        cls.win.quiet_close = True
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.win.close()
+        cls.ctx.bridge.shutdown()
+        cls.leave_home()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        self.session = self.win.session
+        self.session.new(ask=False)
+        self.settle()
+
+    def wait(self, cond, timeout=180.0):
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            self.app.processEvents()
+            if cond():
+                return
+            time.sleep(0.02)
+        self.fail("timed out")
+
+    def settle(self, ms=0.6):
+        """Let the debounced checks run (settings, the unsaved mark)."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < ms:
+            self.app.processEvents()
+            time.sleep(0.02)
+
+    def folder(self, name: str) -> Path:
+        d = self.tmp / name
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+        return d
+
+    def idle(self):
+        return all(p.idle() for p in self.win.pages.values()) and self.win.workflows.idle()
+
+    def build_session(self, d: Path):
+        """Two tools with files, a file with its own plane, output settings, a file setting, and a workflow."""
+        from atlas_toolkit.core import samples
+        from atlas_toolkit.core import workflow as W
+        from atlas_toolkit.core.project import WorkflowState
+        (d / "in" / "sub").mkdir(parents=True)
+        a = samples.svg(d / "in", "a.svg")
+        b = samples.svg(d / "in" / "sub", "b.svg")
+        shape = d / "shapes" / "shape.svg"
+        shape.parent.mkdir(parents=True)
+        shape.write_text(SHAPE_SVG, encoding="utf-8")
+        mesh = samples.mesh(d / "in", "m.stl")
+        cutter = self.win.open_tool("svg-shape-cutter", [str(a), str(b)])
+        cutter.set_values(cutter.tool.values({**cutter.values(), "shape_source": "file", "shape_file": str(shape)}))
+        cutter.out_dir = str(d / "out")
+        cutter.out_folder.setChecked(True)
+        cutter.name_edit.setText("cut-{stem}")
+        cutter._output_changed()
+        mirror = self.win.open_tool("mesh-mirror", [str(mesh)])
+        self.wait(self.idle)
+        mirror.set_values(mirror.tool.values({**mirror.values(), "rotation": (0.0, 45.0, 0.0)}))
+        wf = W.Workflow(name="Clean")
+        src = wf.add(W.input_node("svg"))
+        clean = wf.add(W.tool_node(self.ctx.registry.get("svg-overlap-cleaner")))
+        wf.connect(src.id, clean.id)
+        self.win.workflows.restore_session(WorkflowState(wf.to_dict(), "", [str(a)]))
+        self.wait(self.idle)
+        self.settle()
+        return a.resolve(), b.resolve(), shape, mesh.resolve()
+
+    # ------------------------------------------------------------------ round trip
+    def test_save_new_and_open_bring_the_session_back(self):
+        d = self.folder("round")
+        a, b, shape, mesh = self.build_session(d)
+        self.assertTrue(self.session.dirty)
+        self.assertIn("*", self.win.windowTitle())
+        path = d / "show.atlasproject"
+        self.assertTrue(self.session._write(path))
+        self.assertFalse(self.session.dirty)
+        self.assertEqual(self.win.windowTitle(), "show — Atlas Toolkit")
+
+        self.assertTrue(self.session.new(ask=False))
+        self.settle()
+        self.assertEqual(self.win.page("svg-shape-cutter").rows, {})
+        self.assertEqual(self.win.page("mesh-mirror").rows, {})
+        self.assertEqual(self.win.workflows.wf.nodes, {})
+        self.assertFalse(self.session.dirty)
+
+        self.assertTrue(self.session.open(path, ask=False))
+        self.wait(self.idle)
+        self.settle()
+        cutter = self.win.page("svg-shape-cutter")
+        self.assertEqual(list(cutter.rows), [str(a), str(b)])
+        self.assertEqual(cutter.values()["shape_file"], str(shape))
+        self.assertTrue(cutter.out_folder.isChecked())
+        self.assertEqual(cutter.out_dir, str(d / "out"))
+        self.assertEqual(cutter.name_template(), "cut-{stem}")
+        mirror = self.win.page("mesh-mirror")
+        self.assertEqual(tuple(mirror.values_for(str(mesh))["rotation"]), (0.0, 45.0, 0.0))
+        self.assertEqual([n.type for n in self.win.workflows.wf.nodes.values()], ["input", "tool"])
+        self.assertEqual(list(self.win.workflows.files), [str(a)])
+        self.assertFalse(self.session.dirty, "a project that was just opened has nothing to save")
+        self.assertEqual(set(self.session.members), {"svg-shape-cutter", "mesh-mirror"})
+        recent = [Path(r["path"]) for r in self.session.recent() if not r["pinned"]]
+        self.assertEqual(recent[0], path)
+
+        cutter.set_values({**cutter.values(), "shape_file": ""})
+        self.settle()
+        self.assertTrue(self.session.dirty)
+
+    def test_a_tool_not_in_the_project_loses_its_files(self):
+        from atlas_toolkit.core import samples
+        d = self.folder("replace")
+        src = samples.svg(d, "x.svg")
+        path = d / "empty.atlasproject"
+        self.assertTrue(self.session._write(path))
+        page = self.win.open_tool("svg-overlap-cleaner", [str(src)])
+        self.wait(self.idle)
+        self.assertTrue(page.rows)
+        self.assertTrue(self.session.open(path, ask=False))
+        self.assertEqual(page.rows, {})
+
+    # ------------------------------------------------------------------ missing files
+    def test_missing_files_open_as_missing_rows_that_do_not_run(self):
+        d = self.folder("missing")
+        a, b, shape, mesh = self.build_session(d)
+        path = d / "show.atlasproject"
+        self.session._write(path)
+        self.session.new(ask=False)
+        b.unlink()
+        shape.unlink()
+        seen = {}
+
+        def none_found(gone, sizes):
+            seen["names"] = sorted(s.name for s in gone)
+            return {}
+        with unittest.mock.patch.object(self.session, "resolve_missing", side_effect=none_found):
+            self.assertTrue(self.session.open(path, ask=False))
+        self.wait(self.idle)
+        self.assertEqual(seen["names"], ["b.svg", "shape.svg"])
+        cutter = self.win.page("svg-shape-cutter")
+        self.assertTrue(cutter.rows[str(b)].missing)
+        self.assertEqual(cutter.missing_keys(), [str(b)])
+        self.assertNotIn(str(b), cutter.runnable())
+        self.assertEqual(cutter.missing_refs(), ["Shape file"])
+        cutter._update_controls()
+        self.assertFalse(cutter.btn_run.isEnabled())
+        self.assertIn("missing", cutter.btn_run.toolTip())
+        self.assertEqual(cutter.queue.topLevelItem(1).text(1), "Missing")
+        self.assertTrue(self.session._relinked is False)
+
+        # the file setting chosen again: Run comes back, for the files that are there
+        again = d / "shapes" / "shape-again.svg"
+        again.write_text(SHAPE_SVG, encoding="utf-8")
+        cutter.set_values({**cutter.values(), "shape_file": str(again)})
+        self.wait(lambda: cutter.runnable() == [str(a)] and not cutter.missing_refs() and cutter.btn_run.isEnabled())
+        self.assertTrue(cutter.btn_run.isEnabled())
+        self.assertIn("left out", cutter.btn_run.toolTip())
+
+        # Locate: the row points at the moved file, in its place, and is read
+        moved = d / "moved" / "b.svg"
+        moved.parent.mkdir()
+        shutil.copy(a, moved)
+        self.assertTrue(cutter.locate_row(str(b), str(moved)))
+        self.assertEqual(list(cutter.rows), [str(a), str(moved.resolve())])
+        self.assertFalse(cutter.rows[str(moved.resolve())].missing)
+        self.wait(lambda: len(cutter.runnable()) == 2)
+
+    def test_the_dialog_finds_files_that_moved_together(self):
+        from atlas_toolkit.ui.project_files import MissingFilesDialog
+        d = self.folder("moved")
+        a, b, shape, mesh = self.build_session(d)
+        path = d / "show.atlasproject"
+        self.session._write(path)
+        self.session.new(ask=False)
+        shutil.move(str(d / "in"), str(d / "elsewhere"))         # the inputs moved; the project did not
+        from atlas_toolkit.core import project as PJ
+        pr = PJ.read(path)
+        gone = PJ.missing(PJ.locate(pr, path, self.ctx.registry))
+        self.assertEqual(sorted(s.name for s in gone), ["a.svg", "b.svg", "m.stl"])
+        dlg = MissingFilesDialog(self.win, gone, {k: e.size for k, e in pr.files.items()}, self.ctx.theme)
+        self.addCleanup(dlg.close)
+        self.assertEqual(dlg.btn_ok.text(), "Open without them")
+        n = dlg.locate(str(a), str(d / "elsewhere" / "a.svg"))
+        self.assertEqual(n, 3)                                    # the other two moved the same way
+        self.assertEqual(dlg.remaining(), [])
+        self.assertEqual(dlg.btn_ok.text(), "Open")
+        dlg2 = MissingFilesDialog(self.win, gone, {k: e.size for k, e in pr.files.items()}, self.ctx.theme)
+        self.addCleanup(dlg2.close)
+        self.assertEqual(dlg2.search(d / "elsewhere"), 3)
+
+        with unittest.mock.patch.object(self.session, "resolve_missing", return_value=dict(dlg.mapping)):
+            self.assertTrue(self.session.open(path, ask=False))
+        self.wait(self.idle)
+        cutter = self.win.page("svg-shape-cutter")
+        self.assertEqual(cutter.missing_keys(), [])
+        self.assertTrue(all(Path(k).is_file() for k in cutter.rows))
+        self.assertTrue(self.session.dirty, "found files are new paths to save")
+
+    def test_cancelling_the_dialog_keeps_the_session(self):
+        d = self.folder("cancel")
+        a, b, shape, mesh = self.build_session(d)
+        path = d / "show.atlasproject"
+        self.session._write(path)
+        cutter = self.win.page("svg-shape-cutter")
+        cutter.remove_selected()
+        before = list(cutter.rows)
+        b.unlink()
+        with unittest.mock.patch.object(self.session, "resolve_missing", return_value=None):
+            self.assertFalse(self.session.open(path, ask=False))
+        self.assertEqual(list(cutter.rows), before)
+
+    def test_a_missing_workflow_file_is_not_run(self):
+        from atlas_toolkit.core import project as PJ
+        from atlas_toolkit.core import samples
+        from atlas_toolkit.core import workflow as W
+        d = self.folder("flow")
+        a = samples.svg(d, "a.svg")
+        gone = str(d / "gone.svg")
+        wf = W.Workflow(name="Clean")
+        src = wf.add(W.input_node("svg"))
+        clean = wf.add(W.tool_node(self.ctx.registry.get("svg-overlap-cleaner")))
+        wf.connect(src.id, clean.id)
+        page = self.win.workflows
+        page.restore_session(PJ.WorkflowState(wf.to_dict(), "", [str(a), gone]), {gone})
+        self.assertEqual(page.queue.topLevelItem(1).text(1), "Missing")
+        self.assertEqual(page.run_files(), [str(a)])
+
+    # ------------------------------------------------------------------ the page, shortcuts, files
+    def test_project_page_lists_contents_files_and_recent(self):
+        d = self.folder("page")
+        a, b, shape, mesh = self.build_session(d)
+        path = d / "show.atlasproject"
+        self.session._write(path)
+        b.unlink()
+        self.win.show_project()
+        pp = self.win.project_page
+        pp.fill_contents()
+        parts = [pp.contents.topLevelItem(i).text(0) for i in range(pp.contents.topLevelItemCount())]
+        self.assertEqual(sorted(parts), ["Mirror", "Shape Cutter", "Workflow · Clean"])
+        states = {pp.files.topLevelItem(i).text(1): pp.files.topLevelItem(i).text(0)
+                  for i in range(pp.files.topLevelItemCount())}
+        self.assertEqual(states["b.svg"], "missing")
+        self.assertEqual(states["a.svg"], "found")
+        self.assertIn("(1)", pp.btn_find.text())
+        self.assertEqual(Path(pp.recent.topLevelItem(0).data(0, 0x0100)), path)
+        self.session.pin_recent(path, True)
+        self.assertTrue(pp.recent.topLevelItem(0).text(0).startswith("★"))
+        pp.notes.setPlainText("for the show")
+        self.settle()
+        self.assertEqual(self.session.notes, "for the show")
+        self.assertTrue(self.session.dirty)
+
+    def test_relink_reaches_rows_file_settings_and_the_workflow(self):
+        d = self.folder("relink")
+        a, b, shape, mesh = self.build_session(d)
+        new_dir = d / "new"
+        new_dir.mkdir()
+        new_a, new_shape = new_dir / "a.svg", new_dir / "shape.svg"
+        shutil.copy(a, new_a)
+        shutil.copy(shape, new_shape)
+        n = self.session.relink({str(a): str(new_a), str(shape): str(new_shape)})
+        self.assertEqual(n, 3)                     # a row, the shape setting, the workflow's batch
+        cutter = self.win.page("svg-shape-cutter")
+        self.assertIn(str(new_a), cutter.rows)
+        self.assertEqual(cutter.values()["shape_file"], str(new_shape))
+        self.assertEqual(list(self.win.workflows.files), [str(new_a)])
+
+    def test_shortcuts_are_the_projects_and_not_ambiguous(self):
+        from PySide6.QtGui import QKeySequence, QShortcut
+        seqs = {}
+        for sc in self.win.findChildren(QShortcut):
+            if sc.context() == 1 or sc.parent() is self.win:      # window-wide ones
+                seqs.setdefault(sc.key().toString(), []).append(sc)
+        for key in ("Ctrl+S", "Ctrl+Shift+S", "Ctrl+Shift+O"):
+            self.assertEqual(len(seqs.get(QKeySequence(key).toString(), [])), 1, key)
+        wf_keys = {sc.key().toString() for sc in self.win.workflows.findChildren(QShortcut)}
+        self.assertIn(QKeySequence("Ctrl+Alt+S").toString(), wf_keys)
+        self.assertNotIn(QKeySequence("Ctrl+S").toString(), wf_keys)
+        d = self.folder("keys")
+        with unittest.mock.patch("PySide6.QtWidgets.QFileDialog.getSaveFileName",
+                                 return_value=(str(d / "via-key"), "")):
+            [sc for sc in seqs[QKeySequence("Ctrl+S").toString()]][0].activated.emit()
+        self.assertTrue((d / "via-key.atlasproject").is_file())
+        self.assertEqual(self.session.path, d / "via-key.atlasproject")
+
+    def test_a_dropped_project_opens(self):
+        from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+        from PySide6.QtGui import QDropEvent
+        d = self.folder("drop")
+        path = d / "dropped.atlasproject"
+        self.session._write(path)
+        self.session.new(ask=False)
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(path))])
+        ev = QDropEvent(QPointF(5, 5), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+        self.win.dropEvent(ev)
+        self.assertEqual(self.session.path, path)
+
+    def test_an_unreadable_project_says_why_and_is_not_opened(self):
+        d = self.folder("bad")
+        bad = d / "bad.atlasproject"
+        bad.write_text("{nope", encoding="utf-8")
+        with unittest.mock.patch("PySide6.QtWidgets.QMessageBox.warning") as warn:
+            self.assertFalse(self.session.open(bad, ask=False))
+        self.assertIn("damaged", warn.call_args[0][2])
+        self.assertIsNone(self.session.path)
+
+    def test_a_saved_project_with_changes_asks_before_quitting(self):
+        from PySide6.QtWidgets import QMessageBox
+        from atlas_toolkit.core import samples
+        d = self.folder("quit")
+        self.session._write(d / "q.atlasproject")
+        self.win.open_tool("svg-overlap-cleaner", [str(samples.svg(d, "x.svg"))])
+        self.settle()
+        self.assertTrue(self.session.dirty)
+        self.win.quiet_close = False
+        self.addCleanup(setattr, self.win, "quiet_close", True)
+        with unittest.mock.patch("PySide6.QtWidgets.QMessageBox.question", return_value=QMessageBox.Cancel) as q:
+            self.assertFalse(self.session.close_ok())
+        self.assertTrue(q.called)
+        self.session.new(ask=False)
+        with unittest.mock.patch("PySide6.QtWidgets.QMessageBox.question") as q:     # untitled: no question
+            self.win.open_tool("svg-overlap-cleaner", [str(d / "x.svg")])
+            self.settle()
+            self.assertTrue(self.session.close_ok())
+        self.assertFalse(q.called)
+
+    def test_an_unsaved_session_is_recovered_after_a_crash(self):
+        from atlas_toolkit.core import project as PJ
+        from atlas_toolkit.core import samples
+        d = self.folder("crash")
+        src = samples.svg(d, "x.svg")
+        self.win.open_tool("svg-overlap-cleaner", [str(src)])
+        self.settle()
+        self.session.autosave()
+        self.assertTrue(PJ.autosave_path().is_file())
+        left = PJ.autosave_path().read_bytes()        # what a crash leaves behind
+        self.session.new(ask=False)                    # as if the app had started again
+        PJ.autosave_path().write_bytes(left)
+        self.assertTrue(self.session.find_recovery())
+        self.assertTrue(self.win.project_page.recover_box.isVisibleTo(self.win.project_page))
+        self.assertTrue(self.session.recover())
+        self.assertIn(str(src.resolve()), self.win.page("svg-overlap-cleaner").rows)
+        self.assertTrue(self.session.dirty)
+        self.assertIsNone(self.session.recovery)
+
+
+if __name__ == "__main__":
+    unittest.main()

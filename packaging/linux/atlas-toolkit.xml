@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-atlas-project">
+    <comment>Atlas Toolkit project</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.atlasproject"/>
+    <icon name="atlas-toolkit"/>
+  </mime-type>
   <mime-type type="application/x-atlas-workflow">
     <comment>Atlas Toolkit workflow</comment>
     <sub-class-of type="application/json"/>

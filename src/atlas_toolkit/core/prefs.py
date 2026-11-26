@@ -6,7 +6,7 @@ outputs that already exist. No Qt: the CLI and the tests use it too.
     theme_start        last | dark | light | system            the theme the app opens in
     art_start          last | paper | blueprint
     tool_nav           side | top                              the tool list: a side bar or a bar along the top
-    start_page         home | last                             reopen the last tool or workflow
+    start_page         home | last | project                   reopen the last tool or workflow, or the last project
     show_welcome       the welcome window when the app opens (ui/welcome.py)
     default_out_mode   next | folder                           for tools that have no output setting saved yet
     default_out_dir    the folder for "folder"
@@ -35,7 +35,7 @@ ON_EXISTING = {"overwrite": "Overwrite, without asking",
 THEMES = {"last": "The last one used", "dark": "Dark", "light": "Light", "system": "Follow the system"}
 ARTS = {"last": "The last one used", "paper": "Paper", "blueprint": "Blueprint"}
 TOOL_NAVS = {"side": "Side bar", "top": "Top bar"}
-START_PAGES = {"home": "Home", "last": "The last tool or workflow"}
+START_PAGES = {"home": "Home", "last": "The last tool or workflow", "project": "The last project"}
 UPDATE_CHECKS = {"ask": "Ask me", "daily": "Check once a day", "never": "Never check"}
 UI_SCALES = (0.85, 1.0, 1.1, 1.25, 1.5)
 MAX_WORKERS = 4
@@ -67,7 +67,7 @@ RANGES = {"workers": (1, MAX_WORKERS), "preview_delay_ms": (100, 3000), "ui_scal
 STATE_KEYS = ("theme", "art", "geometry", "sidebar_on", "last_tool", "last_page", "last_workflow", "recent",
               "workflow_dir", "library_collapsed", "library_folded", "sidebar_folded", "home_folded",
               "update_last", "update_latest", "update_skip",
-              "catalogue_recent", "catalogue_view", "welcome_tip")
+              "catalogue_recent", "catalogue_view", "welcome_tip", "recent_projects", "last_project")
 
 
 def max_workers() -> int:
@@ -127,7 +127,7 @@ def plan(paths: dict, policy: str, mark: str | None = None) -> tuple[dict, list]
 BUNDLE = "atlas-toolkit-settings"
 # app.json keys that belong to this computer or this session: never exported, never imported
 LOCAL_KEYS = ("geometry", "recent", "last_workflow", "workflow_dir", "update_last", "update_latest", "update_skip",
-              "catalogue_dir", "catalogue_recent", "catalogue_view", "welcome_tip")
+              "catalogue_dir", "catalogue_recent", "catalogue_view", "welcome_tip", "recent_projects", "last_project")
 
 
 def _local_keys() -> set:

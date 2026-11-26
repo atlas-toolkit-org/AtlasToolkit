@@ -2,7 +2,7 @@
 
 One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the front page, `docs/TOOLS.md` the user guide, `docs/BUILDING.md` covers building it,
 `docs/PACKAGING.md` the installers, `docs/PLATFORMS.md` what each OS has proven, `docs/ARCHITECTURE.md` how it fits together,
-`docs/ADDING_A_TOOL.md` adding a tool, `docs/PRESETS.md` presets and preset packs, `docs/CATALOGUE.md` the model catalogue, and `native/README.md` the C++ helpers. `AGENTS.md` holds the same rules for other coding agents (Codex): keep the two in sync.
+`docs/ADDING_A_TOOL.md` adding a tool, `docs/PRESETS.md` presets and preset packs, `docs/PROJECTS.md` Atlas projects, `docs/CATALOGUE.md` the model catalogue, and `native/README.md` the C++ helpers. `AGENTS.md` holds the same rules for other coding agents (Codex): keep the two in sync.
 
 ## Rules
 
@@ -53,6 +53,11 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
 - **Every tool has its own icon.** Never reuse another tool's `icon`: draw a new glyph in `EXTRA_ICONS`
   (`src/atlas_toolkit/ui/theme/__init__.py`; 24x24 grid, stroke 1.5, round caps) and name it in the spec.
   `test_contract` fails on duplicates. Check this for tools written by other assistants too.
+- **Projects** (`core/project.py`, `ui/project.py`, `docs/PROJECTS.md`) save a session through the contract alone:
+  `ToolPage.session_state` / `restore_session`, no tool special cases. A setting that holds a path must be a `FileRef`,
+  so projects can find and relink it. The format only grows by optional keys (readers keep unknown ones); a change
+  older readers would get wrong bumps `format_version` and adds a `MIGRATIONS` step. Missing files never run.
+  Tests: `tests/test_project.py`, `tests/test_project_gui.py`.
 - **Workflows** (`core/workflow.py`, `ui/workflow/`) reuse tools through the contract alone: a tool needs nothing
   extra to be a step. A `FileRef` parameter becomes a side port, and an engine that writes nothing in run mode passes
   its input on. Tests: `tests/test_workflow.py`.

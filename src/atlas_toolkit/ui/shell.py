@@ -1,11 +1,12 @@
 """
 The main window, laid out like the Atlas gallery:
 
-    top bar   brand · Home / Tools / Activity tabs · search & command palette · jobs badge · art mode · theme · setup
-              · help
+    top bar   brand · Project / Home / Tools / Workflows / Activity tabs · search & command palette · jobs badge · art
+              mode · theme · setup · help
+    title     the project's name, * while it has unsaved changes (ui/project.py)
     sidebar   tools by category (cyan bar on the active one), groups fold; full or icons only (]), hidden with [
     tool bar  the same list along the top instead (Setup › General › Tool list; ui/toolbar.py)
-    page      Home | a tool page | Activity
+    page      Project | Home | a tool page | Workflows | Activity
     footer    status · progress · log drawer toggle
 """
 from __future__ import annotations
@@ -27,6 +28,7 @@ from .about import AboutDialog
 from .activity import ActivityPage
 from .home import HomePage
 from .palette import Palette
+from .project import ProjectPage, ProjectSession
 from .setup import SetupDialog
 from .sidebar import Sidebar
 from .keys import shown
@@ -41,6 +43,8 @@ from .widgets.common import Toaster, apply_icon, badge, icon_button, label, set_
 
 SHORTCUTS = [
     ("/  or  Ctrl+K", "Search tools and actions"),
+    ("Ctrl+S · Ctrl+Shift+S", "Save the project · save it as"),
+    ("Ctrl+Shift+O", "Open a project"),
     ("Ctrl+O", "Add files to the current tool"),
     ("Ctrl+Enter", "Run the current tool"),
     ("Esc", "Cancel the current run / close the palette"),
@@ -51,7 +55,7 @@ SHORTCUTS = [
     ("Up / Down  or  the triangles", "Number field: step  (Shift × 10, Ctrl ÷ 10)"),
     ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Home / Activity / Workflows"),
     ("Tab · Del · P · L · F", "Workflows: add a step · delete · preview · lay out · fit"),
-    ("Ctrl+S · Ctrl+Z / Ctrl+Y", "Workflows: save · undo / redo"),
+    ("Ctrl+Alt+S · Ctrl+Z / Ctrl+Y", "Workflows: save the workflow · undo / redo"),
     ("Alt+1 … Alt+9", "Open the n-th tool"),
     ("0  or double-click", "Fit the preview"),
     ("Wheel / drag", "Zoom / pan the preview"),
@@ -74,9 +78,15 @@ def build_menu_bar(win, bar) -> None:
     action(app_menu, f"About {APP_NAME}", lambda: win.show_help("about"), QAction.MenuRole.AboutRole)
     action(app_menu, "Setup…", win.show_setup, QAction.MenuRole.PreferencesRole, "Ctrl+,")
     action(app_menu, f"Quit {APP_NAME}", win.close, QAction.MenuRole.QuitRole, QKeySequence.StandardKey.Quit)
+    action(app_menu, "New Project", lambda: win.session.new())
+    action(app_menu, "Open Project…", lambda: win.session.open_dialog(), shortcut="Ctrl+Shift+O")
+    action(app_menu, "Save Project", lambda: win.session.save(), shortcut="Ctrl+S")
+    action(app_menu, "Save Project As…", lambda: win.session.save_as(), shortcut="Ctrl+Shift+S")
+    app_menu.addSeparator()
     action(app_menu, "Add Files…", lambda: win._page_call("pick_files"))
     action(app_menu, "Close Window", win.close, shortcut=QKeySequence.StandardKey.Close)
     view = bar.addMenu("View")
+    action(view, "Project", win.show_project)
     action(view, "Home", win.show_home)
     action(view, "Activity", win.show_activity)
     action(view, "Workflows", win.open_workflow)
@@ -105,6 +115,7 @@ class MainWindow(QMainWindow):
         ctx.toast = self.toast
         ctx.open_tool = self.open_tool
         ctx.open_workflow = self.open_workflow
+        ctx.show_project = self.show_project
         ctx.show_help = self.show_help
         ctx.show_setup = self.show_setup
         from . import catalogue as _catalogue
@@ -113,6 +124,10 @@ class MainWindow(QMainWindow):
         ctx.status = self.set_status
         ctx.log = self.log
         self.toaster = None
+        self.quiet_close = False                  # a snapshot closes without asking about the project
+        self.unattended = False                   # a snapshot: nothing waits for an answer (missing files)
+        self.session = ProjectSession(self)      # the project the window holds (ui/project.py)
+        ctx.project = self.session
         self._build()
         self.toaster = Toaster(self.centralWidget())
         ctx.bridge.activity.connect(self._activity)
@@ -165,6 +180,10 @@ class MainWindow(QMainWindow):
         self.workflows = WorkflowPage(self.ctx)
         self.workflows.saved_changed.connect(self._palette_entries)
         self.workflows.saved_changed.connect(self.home.refresh_workflows)
+        self.project_page = ProjectPage(self.ctx, self.session)
+        self.session.changed.connect(self._update_title)
+        self.session.recent_changed.connect(self._palette_entries)
+        self.stack.addWidget(self.project_page)
         self.stack.addWidget(self.home)
         self.stack.addWidget(self.activity)
         self.stack.addWidget(self.workflows)
@@ -213,7 +232,7 @@ class MainWindow(QMainWindow):
         hl.addSpacing(22)
         self.tabs = {}
         grp = QButtonGroup(self)
-        for key, text, ic in (("home", "Home", "grid"), ("tools", "Tools", "process"),
+        for key, text, ic in (("project", "Project", "project"), ("home", "Home", "grid"), ("tools", "Tools", "process"),
                               ("workflows", "Workflows", "pipeline"), ("activity", "Activity", "activity")):
             b = QPushButton(text, checkable=True)
             b.setProperty("tab", "true")
@@ -223,6 +242,8 @@ class MainWindow(QMainWindow):
             grp.addButton(b)
             hl.addWidget(b)
             self.tabs[key] = b
+        self.tabs["project"].clicked.connect(self.show_project)
+        self.tabs["project"].setToolTip("Save and open projects: the tools, their files and settings, the workflow")
         self.tabs["home"].clicked.connect(self.show_home)
         self.tabs["tools"].clicked.connect(lambda: self.open_tool(self.current_tool or self.ctx.registry.ordered()[0].id))
         self.tabs["activity"].clicked.connect(self.show_activity)
@@ -287,6 +308,15 @@ class MainWindow(QMainWindow):
             e.append((t.name, f"{t.place} · {t.io_badge}" + (f" · ⚠ {needs} (not found)" if needs else ""),
                       t.icon, lambda tid=t.id: self.open_tool(tid)))
         e += [
+            ("Project", "save and open projects, recent projects, missing files", "project", self.show_project),
+            ("New project", "an empty session: tools' lists empty, the workflow closes", "plus",
+             lambda: self.session.new()),
+            ("Open project…", ".atlasproject  (Ctrl+Shift+O)", "folder", lambda: self.session.open_dialog()),
+            ("Save project", "the tools, their files and settings, the workflow  (Ctrl+S)", "save",
+             lambda: self.session.save()),
+            ("Save project as…", "under another name  (Ctrl+Shift+S)", "save", lambda: self.session.save_as()),
+            ("Find missing files", "files the project names that are not there", "search",
+             lambda: self.session.find_missing()),
             ("Home", "overview and drop zone", "grid", self.show_home),
             ("Workflows", "chain tools into a pipeline", "pipeline", lambda: self.open_workflow()),
             ("New workflow", "an empty pipeline", "plus", lambda: self.open_workflow().new_workflow()),
@@ -326,6 +356,8 @@ class MainWindow(QMainWindow):
         ]
         e += [(p.stem, "open workflow", "pipeline", lambda p=p: self.open_workflow(p))
               for p in self.workflows.saved_workflows()[:20]]
+        e += [(Path(r["path"]).stem, "open project", "project", lambda p=r["path"]: self.session.open(p))
+              for r in self.session.recent() if Path(r["path"]).is_file()]
         self.palette.set_entries(e)
 
     def _shortcuts(self) -> None:
@@ -347,6 +379,10 @@ class MainWindow(QMainWindow):
         sc("Ctrl+2", self.show_activity)
         sc("Ctrl+3", lambda: self.open_workflow())
         sc("Ctrl+O", lambda: self._page_call("pick_files"))
+        if sys.platform != "darwin":              # the File menu has them there
+            sc("Ctrl+S", lambda: self.session.save())
+            sc("Ctrl+Shift+S", lambda: self.session.save_as())
+            sc("Ctrl+Shift+O", lambda: self.session.open_dialog())
         sc("Ctrl+Return", lambda: self._page_call("run_all"))
         sc("Ctrl+Enter", lambda: self._page_call("run_all"))
         sc("Escape", lambda: self.palette.close_palette() if self.palette.isVisible() else self._page_call("cancel"))
@@ -420,6 +456,19 @@ class MainWindow(QMainWindow):
         for k, b in self.tabs.items():
             b.setChecked(k == key)
 
+    def show_project(self) -> None:
+        self.stack.setCurrentWidget(self.project_page)
+        self._show_nav()
+        self._select_tab("project")
+        self._mark_current(None)
+        self.ctx.settings.set("last_page", "project")
+        self.set_status(f"Project: {self.session.name}.")
+
+    def _update_title(self) -> None:
+        s = self.session
+        self.setWindowTitle(f"{s.title()} — {APP_NAME}" if (s.path or s.dirty) else APP_NAME)
+        self.tabs["project"].setText("Project *" if s.dirty else "Project")
+
     def show_home(self) -> None:
         self.stack.setCurrentWidget(self.home)
         self._show_nav()
@@ -450,6 +499,7 @@ class MainWindow(QMainWindow):
             self.toast(f"Unknown tool {tool_id}.", "danger")
             return None
         p = self.page(tool_id)
+        self.session.touch(p.tool.id)
         self.stack.setCurrentWidget(p)
         self._show_nav()
         self.current_tool = tool_id
@@ -488,6 +538,8 @@ class MainWindow(QMainWindow):
             self.open_workflow()              # the page reopens its last workflow by itself
         elif page == "activity":
             self.show_activity()
+        elif page == "project":
+            self.show_project()
 
     # ================================================================== drops
     def dragEnterEvent(self, e):
@@ -511,8 +563,11 @@ class MainWindow(QMainWindow):
             paths = [p for p in paths if p not in preset_files]
             if not paths:
                 return
+        projects = [p for p in paths if p.lower().endswith(".atlasproject")]
         flows = [p for p in paths if p.lower().endswith(".atlasflow")]
-        if flows:
+        if projects:
+            self.session.open(projects[0])
+        elif flows:
             self.open_workflow(flows[0])
         elif page is self.workflows:
             page.add_paths(paths)
@@ -697,6 +752,7 @@ class MainWindow(QMainWindow):
             self._open_welcome(page)
             self.welcome.setGeometry(geo)
         self.home.retheme(theme)
+        self.project_page.retheme(theme)
         self.activity.retheme(theme)
         for p in self.pages.values():
             p.retheme(theme)
@@ -719,6 +775,9 @@ class MainWindow(QMainWindow):
             if QMessageBox.question(self, APP_NAME, "A run is still going. Stop it and quit?") != QMessageBox.Yes:
                 e.ignore()
                 return
+        if not self.session.close_ok():
+            e.ignore()
+            return
         self.ctx.settings.set("geometry", bytes(self.saveGeometry()).hex())
         try:
             self.ctx.settings.save()

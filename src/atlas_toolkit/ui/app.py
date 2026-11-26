@@ -2,7 +2,7 @@
 Start the desktop app.
 
     atlas-toolkit [files ...] [--tool ID] [--theme dark|light] [--art paper|blueprint]
-                  [--snapshot out.png] [--page home|activity|workflows] [--workflow flow.atlasflow]
+                  [--snapshot out.png] [--page home|activity|workflows|project] [--workflow flow.atlasflow]
 
 --snapshot waits until every job has finished, saves a screenshot of the window and quits (used by tests and to
 check the look of a tool page).
@@ -40,8 +40,9 @@ def _parse(argv: list) -> argparse.Namespace:
     ap.add_argument("--theme", choices=["dark", "light"])
     ap.add_argument("--art", choices=["paper", "blueprint"])
     ap.add_argument("--snapshot")
-    ap.add_argument("--page", choices=["home", "activity", "workflows"])
+    ap.add_argument("--page", choices=["home", "activity", "workflows", "project"])
     ap.add_argument("--workflow", help="a .atlasflow to open in the Workflows page (files are its inputs)")
+    ap.add_argument("--project", help="an .atlasproject to open")
     ap.add_argument("--select", type=int, default=0, help="row to select (snapshot)")
     ap.add_argument("--view", help="preview tab to show (snapshot)")
     ap.add_argument("--draft", action="store_true", help="run Preview on the selected file first (snapshot)")
@@ -51,7 +52,7 @@ def _parse(argv: list) -> argparse.Namespace:
 
 def welcomes(args) -> bool:
     """The app was opened on its own, not to open something or to take a screenshot: the welcome window may show."""
-    return not (args.snapshot or args.files or args.tool or args.page or args.workflow)
+    return not (args.snapshot or args.files or args.tool or args.page or args.workflow or args.project)
 
 
 def is_preset_file(path) -> bool:
@@ -72,8 +73,11 @@ def open_paths(win, files: list) -> None:
             win.raise_()
             win.activateWindow()
             return
+    projects = [f for f in files if f.lower().endswith(".atlasproject")]
     flows = [f for f in files if f.lower().endswith(".atlasflow")]
-    if flows:
+    if projects:
+        win.session.open(projects[0])
+    elif flows:
         win.open_workflow(flows[0], [f for f in files if f not in flows] or None)
     else:
         win.home.route(files)
@@ -242,7 +246,14 @@ def run_app(argv: list) -> int:
     if preset_files:                   # double-clicked preset files or packs: load them, then carry on as usual
         QTimer.singleShot(0, lambda: win.import_preset_files(preset_files))
         files = [f for f in files if f not in preset_files]
+    projects = [f for f in files if f.lower().endswith(".atlasproject")]
+    project = args.project or (projects[0] if projects else None)
+    files = [f for f in files if f not in projects]
     flows = [f for f in files if f.lower().endswith(".atlasflow")]
+    if project:
+        win.quiet_close = win.unattended = bool(args.snapshot)
+        QTimer.singleShot(0, lambda: win.session.open(project, ask=False))
+        files, tool = [], None
     if args.workflow or flows or args.page == "workflows":
         page = win.open_workflow(args.workflow or (flows[0] if flows else None),
                                  [f for f in files if f not in flows] or None)
@@ -261,9 +272,18 @@ def run_app(argv: list) -> int:
             page.queue.setCurrentItem(page.queue.topLevelItem(args.select))
     elif args.page == "activity":
         win.show_activity()
+    elif args.page == "project":
+        win.show_project()
     elif ctx.pref("start_page") == "last" and not (args.files or args.tool or args.page or args.workflow
-                                                   or args.snapshot):
+                                                   or args.snapshot or project):
         win.restore_last_page()
+    elif ctx.pref("start_page") == "project" and not (args.files or args.tool or args.page or args.workflow
+                                                      or args.snapshot or project):
+        last = ctx.settings.get("last_project")
+        if last and Path(last).is_file():
+            QTimer.singleShot(0, lambda: win.session.open(last, ask=False))
+    if not args.snapshot:                # a session the last run left unsaved (it did not close properly)
+        QTimer.singleShot(WELCOME_DELAY_MS + 250, win.session.find_recovery)
 
     if welcomes(args) and ctx.pref("show_welcome"):
         # a file the system hands over meanwhile (macOS) is what the person wants to see instead
@@ -278,6 +298,7 @@ def run_app(argv: list) -> int:
 
 def _arm_snapshot(app, win, ctx, out: Path, view: str | None, draft: bool = False) -> None:
     state = {"quiet": 0, "ticks": 0, "draft": draft}
+    win.quiet_close = win.unattended = True
 
     def tick():
         state["ticks"] += 1

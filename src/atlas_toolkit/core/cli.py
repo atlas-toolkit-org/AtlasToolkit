@@ -12,6 +12,7 @@ Command line, generated from the tool specs (no tool writes its own parser):
     atlas-toolkit self-test
     atlas-toolkit components [list | install KEY | check KEY | remove KEY]   the optional components (core/components)
     atlas-toolkit catalogue [list [CATEGORY] | get ID... | remove [ID...]]   the model catalogue (core/catalogue)
+    atlas-toolkit project check FILE           a project's tools and files, and which files are missing (core/project)
 
 Runs happen in this process, one input after the other, with progress on stderr.
 """
@@ -63,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_components(sub)
     from .catalogue import add_parser as add_catalogue
     add_catalogue(sub)
+    from .project import add_parser as add_project
+    add_project(sub)
     run = sub.add_parser("run", help="run a tool on files")
     tools = run.add_subparsers(dest="tool", required=True, metavar="TOOL")
     for t in reg.ordered():
@@ -124,6 +127,9 @@ def main(argv: list | None = None) -> int:
     if args.command == "catalogue":
         from .catalogue import command as catalogue_command
         return catalogue_command(args)
+    if args.command == "project":
+        from .project import command as project_command
+        return project_command(args, reg)
     if args.command == "self-test":
         from .selftest import run_all
         return run_all(keep=args.keep, tools=args.tools, report=args.report, strict=args.strict)

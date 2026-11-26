@@ -36,7 +36,7 @@ The result must match the line for that file in `SHA256SUMS.txt` (PowerShell pri
    | All users | `C:\Program Files\Atlas Toolkit` | Yes |
 3. Choose the options you want:
    - **Desktop shortcut:** off by default.
-   - **Open `.atlasflow` workflows with Atlas Toolkit:** on by default.
+   - **Open `.atlasproject` projects and `.atlasflow` workflows with Atlas Toolkit:** on by default.
    - **Add `atlas-toolkit` to PATH,** for the command line: off by default.
 
 Atlas Toolkit then appears in the Start Menu.

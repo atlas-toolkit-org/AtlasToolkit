@@ -50,6 +50,13 @@ INSPECTOR_W = 340
 DRAFT = ".draft" + W.EXT
 
 
+def _content(wf: W.Workflow) -> dict:
+    """A workflow's own content, without the version that saved it: equal ones need no saving."""
+    d = wf.to_dict()
+    d.pop("toolkit", None)
+    return d
+
+
 class Snapshot(QUndoCommand):
     """One edit: the workflow before and after. Edits with the same merge key (one field typed into) merge."""
 
@@ -94,6 +101,7 @@ class WorkflowPage(QWidget):
         self.selected: str | None = None
         self.states: dict[str, dict] = {}      # input file ("" without one) -> node id -> state dict
         self.files: dict[str, object] = {}      # batch files -> queue item
+        self._missing: set = set()                # batch files a project named that were not found (never run)
         self.saved: dict[str, list] = {}        # batch file -> files saved by its last run
         self.reports: dict[str, str] = {}
         self.jobs: dict[int, dict] = {}         # job id -> {"file", "action", "target"}
@@ -240,8 +248,9 @@ class WorkflowPage(QWidget):
         for key, text, tip, fn in (
                 ("new", "New", "Start an empty workflow (Ctrl+N)", self.new_workflow),
                 ("open", "Open…", "Open a saved workflow", self.open_dialog),
-                ("save", "Save", "Save the workflow (Ctrl+S)", self.save),
-                ("saveas", "Save as…", "Save under another name (Ctrl+Shift+S)", self.save_as),
+                ("save", "Save", "Save the workflow in the library (Ctrl+Alt+S; Ctrl+S saves the project)",
+                 self.save),
+                ("saveas", "Save as…", "Save under another name (Ctrl+Alt+Shift+S)", self.save_as),
                 ("undo", "Undo", "Undo (Ctrl+Z)", self.undo.undo),
                 ("redo", "Redo", "Redo (Ctrl+Y)", self.undo.redo),
                 ("layout", "Lay out", "Arrange the steps left to right (L)", self.layout_graph),
@@ -593,8 +602,8 @@ class WorkflowPage(QWidget):
             s = QShortcut(QKeySequence(seq), self)
             s.setContext(Qt.WidgetWithChildrenShortcut)
             s.activated.connect(fn)
-        sc("Ctrl+S", self.save)
-        sc("Ctrl+Shift+S", self.save_as)
+        sc("Ctrl+Alt+S", self.save)                 # Ctrl+S and Ctrl+Shift+S save the project (ui/shell.py)
+        sc("Ctrl+Alt+Shift+S", self.save_as)
         sc("Ctrl+N", self.new_workflow)
         sc("Ctrl+Z", self.undo.undo)
         sc("Ctrl+Y", self.undo.redo)
@@ -637,6 +646,7 @@ class WorkflowPage(QWidget):
         self.library.set_saved(self.saved_workflows())
 
     def _set_workflow(self, wf: W.Workflow, path: Path | None, dirty: bool = False) -> None:
+        self.ctx.session_changed.emit()
         self.wf, self.path, self.dirty = wf, path, dirty
         self.issues, self.checked, self.selected = [], False, None
         self.states, self.auto_previewed = {}, set()
@@ -728,6 +738,7 @@ class WorkflowPage(QWidget):
         self.library.set_saved(self.saved_workflows())
         self.saved_changed.emit()
         self._update_head()
+        self.ctx.session_changed.emit()
         self.ctx.toast(f"Saved {path.name}.", "success", "Show", lambda: reveal(path))
         return True
 
@@ -769,6 +780,7 @@ class WorkflowPage(QWidget):
         self.checked = False
         self.issues = []
         self.problems.clear()
+        self.ctx.session_changed.emit()
         if structural:
             self._rebuild()
         else:
@@ -1203,6 +1215,8 @@ class WorkflowPage(QWidget):
         if n and not self.queue.selectedItems():
             self.queue.setCurrentItem(self.queue.topLevelItem(0))
         self._update_controls()
+        if n:
+            self.ctx.session_changed.emit()
         return n
 
     def pick_files(self) -> None:
@@ -1238,10 +1252,70 @@ class WorkflowPage(QWidget):
         for key in self.queue.selected_keys():
             it = self.files.pop(key, None)
             self._wrong.discard(key)
+            self._missing.discard(key)
             if it is not None:
                 self.queue.takeTopLevelItem(self.queue.indexOfTopLevelItem(it))
         self._update_controls()
         self._file_selected()
+        self.ctx.session_changed.emit()
+
+    # ================================================================== projects (core/project.py)
+    def session_state(self):
+        """What a project keeps of this page: the workflow as it is now, the file it was opened from, and the
+        files of its batch in order."""
+        from ...core.project import WorkflowState
+        return WorkflowState(self.wf.to_dict(), str(self.path or ""), list(self.queue.keys()))
+
+    def _clear_files(self) -> None:
+        for it in self.files.values():
+            self.queue.takeTopLevelItem(self.queue.indexOfTopLevelItem(it))
+        self.files.clear()
+        self._wrong.clear()
+        self._missing.clear()
+        self.states, self.saved, self.reports = {}, {}, {}
+
+    def restore_session(self, ws, missing=()) -> list[str]:
+        """Show a project's workflow (no question about unsaved changes: the project decided) and its batch, the
+        files in `missing` as Missing rows. What could not be shown, in words."""
+        problems = []
+        try:
+            wf = W.Workflow.from_dict(ws.workflow) if ws.workflow else W.Workflow()
+        except (W.WorkflowError, ValueError, TypeError, KeyError) as e:
+            problems.append(f"the workflow could not be read ({e}); an empty one is open instead")
+            wf = W.Workflow()
+        path = Path(ws.source) if ws.source else None
+        dirty = bool(wf.nodes)
+        if path is not None:
+            try:
+                dirty = _content(W.load(path)) != _content(wf)
+            except (W.WorkflowError, OSError):
+                path = None                  # its file is gone: the project's copy is the workflow
+        self._clear_files()
+        self._set_workflow(wf, path, dirty=dirty)
+        self._add_batch(ws.batch, set(missing))
+        self._save_draft()
+        return problems
+
+    def _add_batch(self, keys, missing: set) -> None:
+        for key in keys:
+            if not key or key in self.files:
+                continue
+            it = self.files[key] = self.queue.add_row(key, W.saved_path(key).name)
+            if key in missing or not Path(key).is_file():
+                self._missing.add(key)
+                self.queue.set_status(it, "Missing", "danger", f"{key}\nThis file was not found: runs skip it. "
+                                      "Locate it on the Project page, or remove it from the list.")
+            else:
+                self.queue.set_status(it, "Ready", "accent")
+        if self.files and not self.queue.selectedItems():
+            self.queue.setCurrentItem(self.queue.topLevelItem(0))
+        self._update_controls()
+
+    def clear_session(self) -> None:
+        """A new project: an empty workflow and no files."""
+        self._clear_files()
+        self._set_workflow(W.Workflow(), None)
+        self._save_draft()
 
     def current_file(self) -> str:
         it = self.queue.currentItem()
@@ -1301,7 +1375,8 @@ class WorkflowPage(QWidget):
 
     def run_files(self) -> list[str]:
         """The files a run goes through: those the input takes (others stay listed, marked, and are skipped)."""
-        return [f for f in self.files if self.fits(f)] if self.wf.batch_inputs() else [""]
+        return ([f for f in self.files if self.fits(f) and f not in self._missing] if self.wf.batch_inputs()
+                else [""])
 
     def _wrong_kind(self, file: str) -> bool:
         """Say so when the selected file is not one this workflow takes (preview and aim use it)."""
@@ -1316,6 +1391,8 @@ class WorkflowPage(QWidget):
         """Mark the listed files this workflow cannot take, and clear the mark when it can again."""
         kind = self.batch_kind()
         for key, it in self.files.items():
+            if key in self._missing:
+                continue
             wrong = not self.fits(key)
             if wrong and key not in self._wrong:
                 self._wrong.add(key)

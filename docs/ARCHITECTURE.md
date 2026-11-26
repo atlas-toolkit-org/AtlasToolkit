@@ -26,6 +26,9 @@ src/atlas_toolkit/
     cli.py         command line generated from the specs
     selftest.py    run every tool on a sample (in the worker for heavy tools), used after every build
     workflow.py    workflows: graph of steps, Check, chain names, content-addressed cache, run_workflow (a Job)
+    project.py     Atlas projects (.atlasproject): the session as JSON that keeps what it does not know, finding
+                   moved and missing files (absolute, relative, search, relink), back-ups, autosave, recent list
+                   (docs/PROJECTS.md)
     paths.py       per-platform folders, portable mode, reveal/open files
     errors.py      ToolError: an expected problem the user can fix (message, hint, a tool to open): no traceback
   geom/      shared geometry, no Qt
@@ -66,6 +69,7 @@ src/atlas_toolkit/
                    Workflows library mirrors it)
     toolbar.py     the same list along the top (preference tool_nav): a button per category, panels of subgroups
     tool_page.py   the generic tool page
+    project.py     the Project tab and the session it saves and opens; project_files.py: the missing-files dialog
     home.py  activity.py  palette.py  bridge.py (runner events → Qt signals)  context.py
     workflow/      the Workflows page: canvas (steps, ports, arrows; left to right or top to bottom), step library,
                    inspector, page (check, run; stacked or side-by-side layout, foldable tabs)
