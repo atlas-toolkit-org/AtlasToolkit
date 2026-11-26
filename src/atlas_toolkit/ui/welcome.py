@@ -43,7 +43,8 @@ NOTICE = (   # (bold lead, the rest)
     ("Your feedback is essential.", "Tell us on GitHub what broke, what is missing and what you made."),
 )
 
-TIPS = (   # (icon, title, text, link's label, link: an address, or "setup:tab", "help:tab" or "workflows" in the app)
+TIPS = (   # (icon, title, text, link's label, link: an address, or "setup:tab", "help:tab", "workflows" or "project"
+           # in the app)
     ("catalogue", "Start with a light model",
      "The model catalogue's Light & quick models keep most tools quick. Open it from Home or beside a mesh tool's "
      "inputs.", "", ""),
@@ -54,6 +55,14 @@ TIPS = (   # (icon, title, text, link's label, link: an address, or "setup:tab",
     ("pipeline", "Chain tools in a workflow",
      "Reshape a model, draw it and clean the drawing in one go, on as many files as you like.",
      "Open Workflows", "workflows"),
+    ("project", "Keep the session in a project",
+     "Ctrl+S saves the tools in use, their files and settings, and the workflow in one project file.",
+     "Open Project", "project"),
+    ("search", "Find files that moved",
+     "When a project's files have moved, locate one and the others that moved with it are found too.", "", ""),
+    ("archive", "Go back to an earlier save",
+     "Each project save keeps the one before it: Back-ups… on the Project tab opens an earlier version as a copy.",
+     "", ""),
     ("search", "Find anything", "Press Ctrl+K and type: every tool and action, by name.", "", ""),
     ("reset", "Get the settings back",
      "Drop an SVG made by a tool back on that tool to restore the settings that made it.", "", ""),
@@ -468,3 +477,5 @@ class WelcomeDialog(QDialog):
             self.ctx.show_help(tab)
         elif place == "workflows":
             self.ctx.open_workflow()
+        elif place == "project":
+            self.ctx.show_project()

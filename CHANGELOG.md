@@ -1,6 +1,39 @@
 # Changelog
 
-## 2.5.3 (unreleased)
+## 2.6.0 (unreleased)
+
+**Projects.** This version also brings what was made as 2.5.3 (the welcome window, file names of your own), which was
+never published on its own.
+
+- **Save the whole session as a project, and open it again.** An Atlas project (`.atlasproject`) keeps the tools in
+  use with their files, settings, each file's own view (Aim, plane, painted area) and output settings, and the open
+  workflow with its files. The files are referenced, not copied. The new **Project** tab (left of Home) has New,
+  Open…, Save, Save as… and Back-ups…, the recent projects (ten, plus the ones you pin), what the project holds, its
+  files and notes. **Ctrl+S**, **Ctrl+Shift+S** and **Ctrl+Shift+O** save, save as and open from any page; the
+  Workflows page now saves its workflow in the library with **Ctrl+Alt+S**. The title shows the project's name and
+  `*` while there are changes to save. Opening a project replaces the session, after asking about unsaved changes.
+  Each save keeps the version before it (the last ten), and an unsaved session is offered back after a crash.
+  Setup › General › Open at start can reopen the last project, and the installers register the file type.
+- **Files that moved or went missing.** A project keeps each file's full path and its path from the project's
+  folder, so a folder moved or copied with its project opens as it is. Files still not found are listed before the
+  project opens: **Locate…** one and those that moved with it are found too, or **Search a folder…** for all of them.
+  A file still missing stays in its list as **Missing** and is never run (Run says so); a file setting that names a
+  missing file keeps Run off until it is chosen again; a workflow's missing batch files are skipped. Right-click ›
+  Locate… or the Project tab finds them later.
+- **In a workflow, each file keeps its own settings.** A step used to hold one set of settings for every file of a
+  run, so aiming one model in **Aim in tool…** moved every other model's view too. Now the step shows and takes the
+  selected file's settings: its view (Aim, Up / Front, plane, painted area) is always that file's own, and
+  right-click › **This file only** makes any other setting its own (spacing, seed, density …). Its own settings are
+  marked; **Back to the step's value** and **Use this value for every file** undo or share them. Back to workflow
+  returns the view to the file that was aimed. Runs, previews, the step cache and Check use each file's settings; a
+  new file starts from the step's; a file removed from the list takes its own along. They are kept in the workflow's
+  draft and in projects, not in the library's `.atlasflow`, which stays a recipe with no file paths
+  (`core/workflow.py`: `Workflow.per_file`, `for_file`).
+- **Made to grow.** The format keeps what it does not know, loads each tool's values through the tool's own
+  migration and renamed settings (a value that no longer fits gets the default, and the log says so), keeps tools
+  this version does not have, and refuses a file only when a newer version says it must. `atlas-toolkit project
+  check` lists a project's files and which are missing. The specification is `docs/PROJECTS.md`
+  (`core/project.py`, `ui/project.py`; `Tool.load_values`, which presets now use too).
 
 - **A welcome window opens with the app.** It says that Atlas is still under development and what that means (unexpected
   issues, your own risk, tools that can be slow or give strange results), with buttons for feedback on GitHub and support

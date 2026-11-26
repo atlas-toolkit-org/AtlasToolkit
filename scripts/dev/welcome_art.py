@@ -37,14 +37,14 @@ TARGET = REPO / "src" / "atlas_toolkit" / "ui" / "theme" / "welcome.svg"
 FREE = ("CC0-1.0", "LicenseRef-public-domain")
 
 RECIPE = {
-    "series": "2.5",                       # the X.Y it was drawn for
-    "model": "nefertiti",                  # a catalogue id
+    "series": "2.6",                       # the X.Y it was drawn for (2.6: projects keep the whole session)
+    "model": "doryphoros",                 # a catalogue id
     "steps": [                             # (tool, settings), each run on the previous step's output
-        ("contour-lines", ["--theta", "78", "--psi", "145", "--radius", "195", "--spacing-mm", "2.2",
+        ("contour-lines", ["--theta", "80", "--psi=-120", "--radius", "195", "--spacing-mm", "2.0",
                            "--min-len", "2", "--orientation", "portrait"]),
     ],
-    "title": "Bust of Nefertiti",
-    "caption": "Mesh, drawn in contour lines",
+    "title": "Doryphoros",
+    "caption": "Mesh, drawn in contour lines, kept whole in a project",
 }
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 

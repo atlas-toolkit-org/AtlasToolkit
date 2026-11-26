@@ -181,7 +181,7 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(bool(link), bool(target), title)
             place, _, tab = target.partition(":")
             if target and not target.startswith("https://"):
-                self.assertIn((place, tab), {("workflows", "")} | {("setup", t) for t in SetupDialog.TABS}
+                self.assertIn((place, tab), {("workflows", ""), ("project", "")} | {("setup", t) for t in SetupDialog.TABS}
                               | {("help", t) for t in AboutDialog.TABS}, title)
 
     def test_the_tips_turn_and_each_opening_shows_the_next(self):
