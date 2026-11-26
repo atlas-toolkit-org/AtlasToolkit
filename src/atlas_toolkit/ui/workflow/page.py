@@ -518,8 +518,9 @@ class WorkflowPage(QWidget):
         self.btn_add_dir = QPushButton("Add folder…")
         self.btn_add_dir.clicked.connect(self.pick_folder)
         from ..catalogue import catalogue_button
-        self.btn_catalogue = catalogue_button(self.theme, tip="Run the workflow on ready-made models: busts, "
-                                                              "statues, animals, shapes and more.")
+        self.btn_catalogue = catalogue_button(self.theme, tip="Run the workflow on files from the Library: your own, "
+                                                              "or ready-made models (busts, statues, animals, shapes "
+                                                              "and more).")
         self.btn_catalogue.clicked.connect(self.pick_catalogue)
         self.btn_remove = QPushButton("Remove")
         self.btn_remove.clicked.connect(self.remove_selected)
@@ -1312,13 +1313,11 @@ class WorkflowPage(QWidget):
             self.add_paths(files)
 
     def pick_catalogue(self) -> None:
-        """Ready-made models from the model catalogue (ui/catalogue.py) as files of the run."""
-        if self.batch_kind() not in (None, "mesh"):
-            self.ctx.toast("This workflow runs on " + KINDS[self.batch_kind()][1] + " files; the catalogue has 3D "
-                           "models.", "warning")
-            return
-        from ..catalogue import pick_models
-        paths = pick_models(self, multiple=True, ctx=self.ctx, title="Model catalogue · workflow inputs")
+        """Files from the Library (ui/library/): the user's own, or catalogue models for a 3D workflow."""
+        from ..library import pick_assets
+        kind = self.batch_kind()
+        paths = pick_assets(self, KINDS[kind][0] if kind in KINDS else None, multiple=True, ctx=self.ctx,
+                            title="Library · workflow inputs")
         if paths:
             self.add_paths(paths)
 

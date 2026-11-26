@@ -166,9 +166,11 @@ class ToolPage(QWidget):
         self.btn_clear = QPushButton("Clear")
         self.btn_clear.clicked.connect(self.clear)
         self.btn_catalogue = None
-        if self.tool.inputs.kind == "mesh" and ".ply" in self.tool.inputs.exts:
+        if self.tool.inputs.assets:                  # the Library: the user's own files, and ready-made models
             from .catalogue import catalogue_button
-            self.btn_catalogue = catalogue_button(self.theme)
+            self.btn_catalogue = catalogue_button(
+                self.theme, tip=None if ".ply" in self.tool.inputs.exts else
+                "Pick from the Library: your own files in My assets")
             self.btn_catalogue.clicked.connect(self.pick_catalogue)
         for b in (self.btn_add, self.btn_add_dir, self.btn_catalogue, self.btn_remove, self.btn_clear):
             if b is not None:
@@ -186,10 +188,11 @@ class ToolPage(QWidget):
         exts = " ".join(self.tool.inputs.exts)
         cols = [(k, k.replace("_", " ").capitalize()) for k in self.tool.columns]
         drop = f"Drop {kind} files or folders here\n{exts}\n\nor use  Add files…"
-        if self.btn_catalogue is not None:          # rich text, so the catalogue is a link
-            drop = (f"Drop {kind} files or folders here<br>{exts}<br><br>or use&nbsp; Add files…<br><br>No model at "
-                    f"hand? Try one from the <a href='catalogue' style='color:{self.theme['accent-text']}'>model "
-                    "catalogue</a>")
+        if self.btn_catalogue is not None:          # rich text, so the Library is a link
+            link = f"<a href='library' style='color:{self.theme['accent-text']}'>Library</a>"
+            drop = (f"Drop {kind} files or folders here<br>{exts}<br><br>or use&nbsp; Add files…<br><br>"
+                    + (f"No model at hand? Try one from the {link}'s catalogue" if ".ply" in self.tool.inputs.exts
+                       else f"or pick from your {link}"))
         self.queue = FileQueue(self.theme, cols, drop)
         if self.btn_catalogue is not None:
             self.queue.drop.linkActivated.connect(lambda _href: self.pick_catalogue())
@@ -966,10 +969,10 @@ class ToolPage(QWidget):
         self.add_paths(files)
 
     def pick_catalogue(self) -> None:
-        """Ready-made models from the model catalogue (ui/catalogue.py), added like any file."""
-        from .catalogue import pick_models
-        paths = pick_models(self, multiple=self.tool.inputs.multiple, ctx=self.ctx,
-                            title=f"Model catalogue · {self.tool.name}")
+        """Files from the Library (ui/library/): the user's own, or ready-made models; added like any file."""
+        from .library import pick_assets
+        paths = pick_assets(self, self.tool.inputs, multiple=self.tool.inputs.multiple, ctx=self.ctx,
+                            title=f"Library · {self.tool.name}")
         if paths:
             self.add_paths(paths)
 
@@ -1570,6 +1573,11 @@ class ToolPage(QWidget):
         out.setEnabled(bool(row.saved))
         op = m.addAction(icon("external", th, 16), "Open output", lambda: open_file(Path(row.saved[0])))
         op.setEnabled(bool(row.saved))
+        m.addSeparator()
+        m.addAction(icon("catalogue", th, 16), "Add input to Library",
+                    lambda: self._to_library([key])).setEnabled(not row.missing)
+        m.addAction(icon("catalogue", th, 16), "Add output to Library",
+                    lambda: self._to_library(list(row.saved), f"output:{self.tool.id}")).setEnabled(bool(row.saved))
         targets = [t for t in self.ctx.registry.ordered() if t.inputs.kind == self.tool.output.kind]
         if targets:
             sm = m.addMenu(icon("send", th, 16), "Send output to")
@@ -1593,6 +1601,13 @@ class ToolPage(QWidget):
         rm = m.addAction("Remove from list", self.remove_selected)
         rm.setEnabled(not self.busy())
         m.exec(self.queue.viewport().mapToGlobal(pos))
+
+    def _to_library(self, paths: list, source: str = "") -> None:
+        """Into the Library's My assets (kept where they are), with the tool that made them for outputs."""
+        from .library import hub
+        res = hub(self.ctx).add(paths, source=source)
+        show = getattr(self.ctx, "show_library", None)
+        self.ctx.toast(res.text(), "success" if res.added else "", "Show" if show else "", show)
 
     def open_output_folder(self) -> None:
         if self.out_folder.isChecked() and self.out_dir:

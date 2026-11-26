@@ -1,7 +1,7 @@
 """
-The model catalogue window (ui/catalogue.py) offscreen: categories, search, picking a model, and every
-place it opens from (a mesh tool's Inputs, a mesh file setting, a workflow's inputs and fixed input, Home, Setup ›
-Storage). Settings and models go to temporary folders.
+The Atlas catalogue's section of the Library (ui/library/, ui/catalogue.py) offscreen: categories, search, picking a
+model, and every place the Library opens from (a tool's Inputs, a file setting, a workflow's inputs and fixed input,
+Home, Setup › Storage). Settings and models go to temporary folders.
 """
 import _isolate  # first: settings and caches stay in a temporary folder
 import os
@@ -48,10 +48,13 @@ class CatalogueUiTests(unittest.TestCase):
         self.fail("timed out")
 
     def dialog(self, multiple=True):
-        from atlas_toolkit.ui.catalogue import CatalogueDialog
-        d = CatalogueDialog(self.ctx, multiple=multiple)
+        """The Library picker as a 3D tool opens it; its browser is what the tests look at."""
+        from atlas_toolkit.ui.catalogue import MESH_EXTS
+        from atlas_toolkit.ui.library import LibraryDialog
+        d = LibraryDialog(self.ctx, accept=MESH_EXTS, multiple=multiple)
         self.addCleanup(d.deleteLater)
-        return d
+        d.browser.dlg = d
+        return d.browser
 
     def pick_category(self, d, key):
         for i in range(d.rail.count()):
@@ -103,8 +106,8 @@ class CatalogueUiTests(unittest.TestCase):
             d = self.dialog(multiple=False)
             self.pick_category(d, "shapes")
             d.grid.setCurrentIndex(d.proxy.index(0, 0))
-            d._use()
-            self.wait(lambda: d.result() != 0 or d.paths)
+            d.use()
+            self.wait(lambda: d.dlg.result() != 0 or d.dlg.paths)
             self.assertEqual(len(d.paths), 1)
             p = Path(d.paths[0])
             self.assertTrue(p.is_file())
@@ -115,12 +118,13 @@ class CatalogueUiTests(unittest.TestCase):
             self.assertEqual(self.visible_ids(d2), ["ball"])
             self.assertEqual(d2.list_model.state["ball"], "local")
 
-    def test_mesh_tools_offer_the_catalogue_and_svg_tools_do_not(self):
+    def test_every_tool_offers_the_library_and_mesh_tools_the_catalogue(self):
         page = self.win.open_tool("contour-lines")
         self.assertIsNotNone(page.btn_catalogue)
-        self.assertIn("catalogue</a>", page.queue.drop.text())
+        self.assertIn("Library</a>'s catalogue", page.queue.drop.text())
         svg = self.win.open_tool("svg-overlap-cleaner")
-        self.assertIsNone(svg.btn_catalogue)
+        self.assertIsNotNone(svg.btn_catalogue)                   # its own SVGs, from My assets
+        self.assertNotIn("catalogue", svg.queue.drop.text())
 
     def test_picked_models_reach_the_tool_queue(self):
         from unittest import mock
@@ -131,7 +135,7 @@ class CatalogueUiTests(unittest.TestCase):
         ball = trimesh.creation.icosphere(subdivisions=2)
         path = str(core.write_ply(self.tmp / "picked.ply", ball.vertices, ball.faces))
         page = self.win.open_tool("contour-lines")
-        with mock.patch("atlas_toolkit.ui.catalogue.pick_models", return_value=[path]):
+        with mock.patch("atlas_toolkit.ui.library.pick_assets", return_value=[path]):
             page.pick_catalogue()
         # the queue keys files by their resolved path (macOS: /var/folders is /private/var/folders)
         self.assertIn(str(Path(path).resolve()), page.rows)

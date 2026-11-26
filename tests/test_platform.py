@@ -55,7 +55,7 @@ class MenuBarTests(unittest.TestCase):
         application()
         win = QObject()         # the window only parents the actions and receives their calls
         for name in ("show_help", "show_setup", "close", "_page_call", "show_home", "show_activity", "open_workflow",
-                     "show_project"):
+                     "show_project", "show_library"):
             setattr(win, name, MagicMock())
         bar = QMenuBar()
         self.addCleanup(bar.deleteLater)

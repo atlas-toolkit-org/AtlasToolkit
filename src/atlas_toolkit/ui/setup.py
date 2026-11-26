@@ -729,6 +729,7 @@ class SetupDialog(QDialog):
         cl.addLayout(grid)
         lay.addWidget(card)
         lay.addWidget(self._catalogue_card())
+        lay.addWidget(self._library_card())
 
         card, cl = _card("Housekeeping")
         g = self._grid()
@@ -788,6 +789,39 @@ class SetupDialog(QDialog):
         self._catalogue = lambda: catalogue.Catalogue.load(settings=self.ctx.settings)
         self._refresh_catalogue_card()
         return card
+
+    def _library_card(self) -> QWidget:
+        """My assets in the Library: how many, and the pictures cached for them."""
+        from .library import hub
+        card, cl = _card("Library · My assets")
+        cl.addWidget(hint("Your own files in the Library stay where they are: the Library keeps a link to each, with "
+                          "its name, tags and notes, and a picture made once and kept in the cache."))
+        g = self._grid()
+        self.lib_size = _text("", "mono", wrap=False)
+        b = QPushButton("Clear pictures")
+        b.setIcon(icon("trash", self.theme["text-2"], 14))
+        b.setMinimumWidth(150)
+        b.clicked.connect(lambda: self.clear_library_pictures())
+        self._option(g, "Pictures", "They are made again when the Library shows them. Your assets, names, tags "
+                                    "and notes stay.", b)
+        cl.addWidget(self.lib_size)
+        cl.addLayout(g)
+        self._hub = lambda: hub(self.ctx)
+        self._refresh_library_card()
+        return card
+
+    def _refresh_library_card(self) -> None:
+        lib = self._hub().lib
+        n = len(lib.assets)
+        self.lib_size.setText(f"{n} asset{'s' if n != 1 else ''} · pictures {human_size(lib.thumbs_size())}")
+
+    def clear_library_pictures(self) -> int:
+        h = self._hub()
+        n = h.lib.clear_thumbs()
+        h.check()
+        self._refresh_library_card()
+        self.ctx.toast(f"Cleared {n} picture{'s' if n != 1 else ''}; they are made again when needed.", "success")
+        return n
 
     def _refresh_catalogue_card(self) -> None:
         try:

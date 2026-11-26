@@ -126,8 +126,10 @@ class Field(QWidget):
             self.widgets = [le]
             self.lay.addWidget(le, 1)
             self.lay.addWidget(pick)
-            if ".ply" in p.exts:                      # a mesh: the model catalogue offers ready-made ones
-                cat = icon_button("catalogue", "Pick a model from the catalogue", self.theme, size=16)
+            if p.exts:                                # the Library: your own files, and ready-made models
+                tip = ("Pick from the Library: your own files, or a model from the Atlas catalogue" if ".ply" in p.exts
+                       else "Pick from the Library: your own files")
+                cat = icon_button("catalogue", tip, self.theme, size=16)
                 cat.clicked.connect(self._pick_catalogue)
                 self.lay.addWidget(cat)
         if getattr(p, "suggest", None) is not None:
@@ -151,8 +153,8 @@ class Field(QWidget):
             self._on_edit()
 
     def _pick_catalogue(self) -> None:
-        from ..catalogue import pick_models
-        paths = pick_models(self, multiple=False, title=f"Model catalogue · {self.param.label}")
+        from ..library import pick_assets
+        paths = pick_assets(self, tuple(self.param.exts), multiple=False, title=f"Library · {self.param.label}")
         if paths:
             self.widgets[0].setText(paths[0])
             self._on_edit()

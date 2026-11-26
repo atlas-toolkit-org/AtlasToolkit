@@ -269,9 +269,9 @@ class NodeInspector(QWidget):
             pick.clicked.connect(self._pick_fixed)
             row.addWidget(self.path, 1)
             row.addWidget(pick)
-            if n.kind == "mesh":                       # a ready-made model from the catalogue
+            if n.kind in KINDS:                        # from the Library: your own files, or ready-made models
                 from ..catalogue import catalogue_button
-                cat = catalogue_button(self.theme, "Catalogue…")
+                cat = catalogue_button(self.theme, "Library…")
                 cat.clicked.connect(self._pick_fixed_catalogue)
                 row.addWidget(cat)
             self.lay.addLayout(row)
@@ -293,8 +293,9 @@ class NodeInspector(QWidget):
             self.page.set_node_attrs(self.node.id, "path", path=f)
 
     def _pick_fixed_catalogue(self) -> None:
-        from ..catalogue import pick_models
-        paths = pick_models(self, multiple=False, ctx=self.ctx, title="Model catalogue · fixed input")
+        from ..library import pick_assets
+        paths = pick_assets(self, KINDS[self.node.kind][0], multiple=False, ctx=self.ctx,
+                            title="Library · fixed input")
         if paths:
             self.path.setText(paths[0])
             self.page.set_node_attrs(self.node.id, "path", path=paths[0])
