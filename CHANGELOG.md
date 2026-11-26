@@ -7,6 +7,14 @@
   on Ko-fi; then what's new in the latest versions, and tips, three at a time, the next three at each start. **Don't show
   this window at start** turns it off, as does Setup › General › Welcome window; the search box (Help on macOS) opens
   it at any time. Opening the app with a file, a tool or a page goes straight there.
+- **Outputs can have a name of your own.** Under Output, beside Next to each file and In a folder, a tool now has
+  **File name**: the tool's own name (`{name}`) until you type yours, with the fields `{name}`, `{stem}` (the input's
+  name), `{index}` (its number in the list), `{date}` and any setting's key; **Save as…** picks the folder and the name
+  at once. One name for several files numbers them in the list's order (plot-1.svg, plot-2.svg …; padded from ten
+  files on). The line under it shows the selected file's name or what is wrong with the name, and Run waits for a
+  valid one. Two inputs with the same name from different folders saved into one folder used to write one file, the
+  second over the first; each now gets its number. Setup's rule for files that exist applies as before. The command
+  line has the same option: `--out-name` (`core/io.py`: `plan_outputs`).
 - **The repair messages say where Repair Mesh is now.** A tool that needs a closed solid pointed to "Mesh · Prepare and
   cut", the list's name before 2.5.2; it now says Mesh → Mesh › Prepare and cut.
 - **Motion Sculpture 0.6.3 sweeps models with hollows.** A closed hollow within one layer (a bubble in a sphere, the

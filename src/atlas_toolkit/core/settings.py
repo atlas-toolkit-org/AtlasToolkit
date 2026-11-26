@@ -125,6 +125,16 @@ class ToolSettings:
         self.data["out_dir"] = v
 
     @property
+    def out_name(self) -> str:
+        """A file name of the user's own (core/io.py: fields, numbering); "{name}" is the tool's."""
+        v = self.data.get("out_name", "{name}")
+        return v if isinstance(v, str) and v.strip() else "{name}"
+
+    @out_name.setter
+    def out_name(self, v: str) -> None:
+        self.data["out_name"] = (v or "").strip() or "{name}"
+
+    @property
     def out_format(self) -> str:
         return self.data.get("out_format", "")       # alternative extension (meshes), "" = template's
 

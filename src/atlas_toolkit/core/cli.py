@@ -25,7 +25,7 @@ from pathlib import Path
 
 from ..version import __version__
 from .history import History, RunRecord
-from .io import expand_inputs, output_path
+from .io import expand_inputs, name_error, plan_outputs
 from .job import Job, execute
 from . import prefs, runtimes
 from .params import ParamError, Section, resolve
@@ -71,6 +71,9 @@ def build_parser() -> argparse.ArgumentParser:
         tp.add_argument("inputs", nargs="+", help="input files or folders (globs allowed)")
         tp.add_argument("-o", "--output", help="output file (single input only)")
         tp.add_argument("--out-dir", help="write outputs into this folder (default: next to each input)")
+        tp.add_argument("--out-name", help="name the outputs: {name} the tool's name, {stem} the input's, {index} its "
+                                           "number, {date}, or a setting's key; one name for several inputs numbers "
+                                           "them (name-1, name-2 …). The extension is the tool's")
         tp.add_argument("--format", help="output format for mesh tools: " + " ".join(t.output.formats)
                         if t.output.formats else argparse.SUPPRESS)
         tp.add_argument("--preset", help="start from a preset: its name, 'source:name' (source: mine or a "
@@ -286,13 +289,18 @@ def run(t, args) -> int:
         print(f"no {t.inputs.kind} inputs found", file=sys.stderr)
         return 2
     if args.output and len(inputs) > 1:
-        print("-o/--output needs a single input; use --out-dir", file=sys.stderr)
+        print("-o/--output needs a single input; use --out-dir and --out-name", file=sys.stderr)
         return 2
+    bad_name = name_error(t, args.out_name)
+    if bad_name:
+        print(f"error: --out-name: {bad_name}", file=sys.stderr)
+        return 2
+    planned = plan_outputs(t, [(src, values) for src in inputs], "folder" if args.out_dir else "next",
+                           args.out_dir or "", getattr(args, "format", "") or "", args.out_name or "")
     hist, failures = History(), 0
     mark = prefs.stamp()                   # one --suffix stamp for the whole run
-    for src in inputs:
-        dst = Path(args.output) if args.output else output_path(
-            t, src, values, "folder" if args.out_dir else "next", args.out_dir or "", getattr(args, "format", "") or "")
+    for src, planned_dst in zip(inputs, planned):
+        dst = Path(args.output) if args.output else planned_dst
         if not args.dry_run and dst.exists() and not args.force:
             if not args.suffix:
                 print(f"skip {src.name}: {dst.name} exists (use --force or --suffix)", file=sys.stderr)

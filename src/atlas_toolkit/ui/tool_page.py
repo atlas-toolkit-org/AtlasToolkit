@@ -26,14 +26,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
-                               QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSplitter,
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSplitter,
                                QTabWidget, QToolButton, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import runtimes
 from ..geom.repair import REPAIR_TOOL
 from ..core.history import RunRecord
-from ..core.io import expand_inputs, output_path
+from ..core.io import (DEFAULT_NAME, NAME_FIELDS, PER_FILE, expand_inputs, is_default_name, name_error, name_fields,
+                       plan_outputs)
 from ..core.job import Job
 from ..core.params import AUTO, resolve_auto
 from ..core import prefs
@@ -189,6 +190,7 @@ class ToolPage(QWidget):
             self.queue.drop.linkActivated.connect(lambda _href: self.pick_catalogue())
         self.queue.itemSelectionChanged.connect(self.show_selected)
         self.queue.itemSelectionChanged.connect(self._sync_picker)
+        self.queue.itemSelectionChanged.connect(self._refresh_name)
         self.queue.itemDoubleClicked.connect(lambda it, _c: self._open_row(it.data(0, Qt.UserRole)))
         self.queue.customContextMenuRequested.connect(self._context_menu)
         left.addWidget(self.queue)
@@ -419,6 +421,31 @@ class ToolPage(QWidget):
         self.folder_label.setTextFormat(Qt.PlainText)
         sl.addWidget(self.folder_label)
         self.out_next.toggled.connect(self._output_changed)
+        # the file name: the tool's own ({name}) or the user's, with fields; Save as… picks a folder and a name at once
+        nr = QHBoxLayout()
+        nr.setSpacing(6)
+        nl = QLabel("File name")
+        nl.setProperty("class", "muted")
+        nr.addWidget(nl)
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText(DEFAULT_NAME)
+        self.name_edit.setToolTip(
+            "The outputs' file name, without the extension. Fields: "
+            + " · ".join(f"{{{k}}} {v}" for k, v in NAME_FIELDS.items())
+            + ", or a setting's key. Several files with one name are numbered: plot-1, plot-2 …\n"
+              "Empty or {name}: the tool's own name.")
+        self.name_edit.textChanged.connect(lambda _t: self._refresh_name())
+        self.name_edit.editingFinished.connect(self._output_changed)
+        nr.addWidget(self.name_edit, 1)
+        self.btn_save_as = QPushButton("Save as…")
+        self.btn_save_as.setToolTip("Choose the folder and the file name at once.")
+        self.btn_save_as.clicked.connect(self.pick_out_file)
+        nr.addWidget(self.btn_save_as)
+        sl.addLayout(nr)
+        self.name_example = hint("")
+        self.name_example.setTextFormat(Qt.PlainText)
+        self.name_example.setWordWrap(True)
+        sl.addWidget(self.name_example)
         self.fmt_combo = None
         if self.tool.output.formats:
             fr = QHBoxLayout()
@@ -433,8 +460,9 @@ class ToolPage(QWidget):
             sl.addLayout(fr)
         stem_example = re.sub(r"\{(\w+)\}", lambda m: f"<i>{'name' if m.group(1) == 'stem' else m.group(1)}</i>",
                               self.tool.output.template)
-        sig = "signed so Atlas links them to this tool" if self.tool.signature else ""
-        self.out_hint = hint(f"Saved as {stem_example}{', ' + sig if sig else ''}. Originals are never changed.")
+        sig = ", signed so Atlas links them to this tool" if self.tool.signature else ""
+        self.out_hint = hint(f"The tool's own name is {stem_example}{sig}. Originals are never changed; a file that "
+                             "exists is overwritten or kept as Setup › Outputs says.")
         sl.addWidget(self.out_hint)
         self.format_note = hint(self.tool.output.format_notes.get(self.store.out_format or self.tool.output.ext, ''))
         self.format_note.setVisible(bool(self.tool.output.format_notes))
@@ -568,10 +596,14 @@ class ToolPage(QWidget):
             mode, self.out_dir = self.ctx.pref("default_out_mode"), self.ctx.pref("default_out_dir")
         (self.out_folder if mode == "folder" and self.out_dir else self.out_next).setChecked(True)
         self.folder_label.setText(self.out_dir)
+        self.name_edit.blockSignals(True)
+        self.name_edit.setText(self.store.out_name)
+        self.name_edit.blockSignals(False)
         if self.fmt_combo is not None:
             i = self.fmt_combo.findData(self.store.out_format or self.tool.output.ext)
             self.fmt_combo.setCurrentIndex(max(i, 0))
         self._sync_preset()
+        self._refresh_name()
 
     def values(self) -> dict:
         """The form's values: the shared settings and the selected input's own (per-input) ones."""
@@ -709,6 +741,7 @@ class ToolPage(QWidget):
                 self._refresh_result(row)
         if not self.tool.live:
             self.show_selected()
+        self._refresh_name()
         self._update_controls()
 
     def _refresh_result(self, row: Row) -> None:
@@ -756,6 +789,7 @@ class ToolPage(QWidget):
         self._remember_views()
         self.store.out_mode = "folder" if self.out_folder.isChecked() else "next"
         self.store.out_dir = self.out_dir
+        self.store.out_name = self.name_template()
         if self.fmt_combo is not None:
             self.store.out_format = self.fmt_combo.currentData()
         try:
@@ -769,7 +803,85 @@ class ToolPage(QWidget):
             self.format_note.setText(self.tool.output.format_notes.get(ext, ''))
         self._save_settings()
         self.show_selected()
+        self._refresh_name()
         self._update_controls()
+
+    # ------------------------------------------------------------------ the outputs' file name
+    def name_template(self) -> str:
+        """The file name the outputs get: the user's own, or "{name}" (the tool's)."""
+        return self.name_edit.text().strip() or DEFAULT_NAME
+
+    def name_problem(self) -> str:
+        return name_error(self.tool, self.name_template())
+
+    def _out_fmt(self) -> str:
+        return self.fmt_combo.currentData() if self.fmt_combo is not None else ""
+
+    def _refresh_name(self) -> None:
+        """The example under File name: the selected file's output (the first and last of a numbered batch), or
+        what is wrong with the name."""
+        if not hasattr(self, "name_example"):
+            return
+        problem = self.name_problem()
+        self.name_edit.setProperty("invalid", bool(problem))
+        repolish(self.name_edit)
+        self.name_example.setProperty("class", "error" if problem else "hint")
+        repolish(self.name_example)
+        if problem:
+            self.name_example.setText(problem)
+            self._update_controls()
+            return
+        keys = self._list_keys()
+        if not keys:
+            sample = Path(f"name{self.tool.inputs.exts[0] if self.tool.inputs.exts else ''}")
+            dst = plan_outputs(self.tool, [(sample, self.values())], "next", "", self._out_fmt(),
+                               self.name_template())[0]
+            self.name_example.setText(f"→ {dst.name}")
+        else:
+            plan = self.planned_outputs()
+            cur = self._current_row()
+            first = plan[cur.key if cur is not None and cur.key in plan else keys[0]]
+            text = f"→ {first.name}"
+            if len(keys) > 1 and not is_default_name(self.name_template()):
+                text = f"→ {plan[keys[0]].name} … {plan[keys[-1]].name}  ({len(keys)} files)"
+            self.name_example.setText(text)
+        self._update_controls()
+
+    def pick_out_file(self) -> None:
+        """Save as…: the folder and the file name at once. A format the tool writes, typed as the extension,
+        becomes the format."""
+        ext = self._out_fmt() or self.tool.output.ext
+        exts = [ext] + [e for e in (self.tool.output.formats or ()) if e != ext]
+        cur = self._current_row() or (self.rows[self._list_keys()[0]] if self.rows else None)
+        start_dir = (self.out_dir if self.out_folder.isChecked() and self.out_dir else
+                     str(Path(cur.key).parent) if cur is not None else self.out_dir or self.store.get("last_dir", ""))
+        start = (self.output_for(cur.key).name if cur is not None and not self.name_problem()
+                 else (self.name_template() if not is_default_name(self.name_template()) else "") + ext)
+        filters = ";;".join(f"{e.lstrip('.').upper()} files (*{e})" for e in exts)
+        path, _flt = QFileDialog.getSaveFileName(self, "Save outputs as", str(Path(start_dir) / start) if start_dir
+                                                 else start, filters, options=QFileDialog.DontConfirmOverwrite)
+        if not path:
+            return
+        p = Path(path)
+        suffix = p.suffix.lower()
+        if suffix in exts:
+            if self.fmt_combo is not None and suffix != self._out_fmt():
+                self.fmt_combo.blockSignals(True)
+                self.fmt_combo.setCurrentIndex(max(self.fmt_combo.findData(suffix), 0))
+                self.fmt_combo.blockSignals(False)
+            stem = p.name[: -len(suffix)]
+        else:
+            stem = p.name
+        self.out_dir = str(p.parent)
+        self.folder_label.setText(self.out_dir)
+        self.out_folder.blockSignals(True)
+        self.out_folder.setChecked(True)
+        self.out_folder.blockSignals(False)
+        self.name_edit.setText(stem)
+        if len(self.rows) > 1 and not set(name_fields(stem)) & set(PER_FILE):
+            self.ctx.status(f"{self.tool.name}: {len(self.rows)} files share this name, so each gets its number "
+                            f"({stem}-1, {stem}-2 …).")
+        self._output_changed()
 
     def apply_preset(self, ref: str) -> None:
         """Pick a preset by uid or name, as the drop-down does."""
@@ -893,6 +1005,7 @@ class ToolPage(QWidget):
         if added and not self.queue.selectedItems():
             self.queue.setCurrentItem(self.rows[added[0]].item)
         self.note = ""
+        self._refresh_name()
         self._update_controls()
         return len(added)
 
@@ -941,6 +1054,7 @@ class ToolPage(QWidget):
     def _list_changed(self) -> None:
         self.note = ""
         self.show_selected()
+        self._refresh_name()
         self._update_controls()
 
     # ================================================================== jobs
@@ -1017,9 +1131,15 @@ class ToolPage(QWidget):
             self.pick_out_folder()
             if not self.out_dir:
                 return
+        problem = self.name_problem()
+        if problem:
+            self.ctx.toast(f"File name: {problem}", "warning")
+            self.name_edit.setFocus()
+            return
         values = {k: self.values_for(k) for k in keys}  # each input with its own view
         policy = self.ctx.pref("on_existing")         # Setup › Outputs › "When an output file exists"
-        plan, exists = prefs.plan({k: self.output_for(k, values[k]) for k in keys}, policy)
+        outputs = self.planned_outputs(values)        # the whole list: a file's number is its place in it
+        plan, exists = prefs.plan({k: outputs[k] for k in keys}, policy)
         if exists and policy == "ask":
             names = "\n".join(p.name for p in exists[:8]) + ("\n…" if len(exists) > 8 else "")
             if QMessageBox.question(self, self.tool.name, f"{len(exists)} output file(s) already exist:\n\n{names}"
@@ -1057,14 +1177,31 @@ class ToolPage(QWidget):
                 out.append(k)
         return out
 
-    def output_for(self, key: str, values: dict | None = None) -> Path:
+    def _list_keys(self) -> list[str]:
+        """The inputs in the list's order (a name of the user's own numbers them so)."""
+        keys = [k for k in self.queue.keys() if k in self.rows]
+        return keys + [k for k in self.rows if k not in keys]
+
+    def _name_values(self, key: str, values: dict | None = None) -> dict:
         values = values if values is not None else self.values_for(key)
         row = self.rows.get(key)
         if row is not None and row.info is not None and any(v == AUTO for v in values.values()):
             values = resolve_auto(self.tool.param_list, values, row.info)
-        fmt = self.fmt_combo.currentData() if self.fmt_combo is not None else ""
-        return output_path(self.tool, Path(key), values, "folder" if self.out_folder.isChecked() else "next",
-                           self.out_dir, fmt)
+        return values
+
+    def planned_outputs(self, values: dict | None = None) -> dict[str, Path]:
+        """Where each input in the list goes ({key: path}), before Setup's rule for files that exist. `values` holds
+        the values of some inputs ({key: values}); the others use their current ones."""
+        keys = self._list_keys()
+        values = values or {}
+        items = [(Path(k), self._name_values(k, values.get(k))) for k in keys]
+        dsts = plan_outputs(self.tool, items, "folder" if self.out_folder.isChecked() else "next", self.out_dir,
+                            self._out_fmt(), self.name_template())
+        return dict(zip(keys, dsts))
+
+    def output_for(self, key: str, values: dict | None = None) -> Path:
+        """Where the input `key` goes (its place in the list counts when the outputs have a name of their own)."""
+        return self.planned_outputs({key: values} if values is not None else None)[key]
 
     def busy(self) -> bool:
         return self.batch is not None
@@ -1441,17 +1578,20 @@ class ToolPage(QWidget):
         analysing = self.tool.live and any(r.info is not None and r.sig != self._row_sig(r) for r in self.rows.values())
         placement_error=self._placement_error(self._current_row().key) if self._current_row() else ''
         preview_error=self._placement_error(self._current_row().key,mode='draft') if self._current_row() else ''
+        name_problem = self.name_problem()
         self.btn_run.setEnabled(ready > 0 and not busy and not placement_error and not (self.tool.live and analysing)
-                                and self.borrowed is None and not self.lacking)
+                                and self.borrowed is None and not self.lacking and not name_problem)
         self.btn_run.setToolTip("Off while a workflow step is being set up here: use Back to workflow."
-                                if self.borrowed is not None else placement_error)
+                                if self.borrowed is not None else placement_error
+                                or (f"File name: {name_problem}" if name_problem else ""))
         self.btn_cancel.setVisible(busy or self.previewing())
         self.btn_preview.setEnabled(not busy and self._current_row() is not None and self.draft_job is None
                                     and not self.lacking and not preview_error)
         self.btn_preview.setToolTip(preview_error)
         self.btn_remove.setEnabled(n > 0 and not busy)
         self.btn_clear.setEnabled(n > 0 and not busy)
-        for w in (self.btn_add, self.btn_add_dir, self.btn_choose, self.out_next, self.out_folder):
+        for w in (self.btn_add, self.btn_add_dir, self.btn_choose, self.out_next, self.out_folder, self.name_edit,
+                  self.btn_save_as):
             w.setEnabled(not busy)
         self.presets.set_enabled(not busy)
         if self.fmt_combo is not None:

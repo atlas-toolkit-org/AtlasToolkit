@@ -136,6 +136,7 @@ QDoubleSpinBox:hover, QSpinBox:hover, QLineEdit:hover, QComboBox:hover {{ border
 QDoubleSpinBox:focus, QSpinBox:focus, QLineEdit:focus, QComboBox:focus {{ border-color: {c['focus']}; }}
 QDoubleSpinBox:disabled, QSpinBox:disabled, QLineEdit:disabled, QComboBox:disabled {{ color: {c['text-4']};
     background: {c['bg-1']}; border-color: {c['line']}; }}
+QLineEdit[invalid="true"], QLineEdit[invalid="true"]:focus {{ border-color: {c['danger']}; }}
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button, QSpinBox::up-button, QSpinBox::down-button {{
     subcontrol-origin: border; width: 18px; border: none; border-left: 1px solid {c['line']}; background: transparent; }}
 QDoubleSpinBox::up-button, QSpinBox::up-button {{ subcontrol-position: top right; border-top-right-radius: 6px; }}

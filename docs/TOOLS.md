@@ -634,6 +634,16 @@ Mosaic.
   - **SVG tools** analyse every file again as you change a setting.
   - **Mesh tools** have **Preview**, a dry run of the selected file. **Run** (or Clean, Cut, Draw…) writes every
     file. An output that exists is overwritten, or kept, as Setup says (below); originals are never changed.
+  - **Output** says where the files go (next to each input, or in a folder) and what they are called. **File name**
+    is the tool's own name (`{name}`, such as *head*_contours) until you type one of yours: `plot`, `{stem}_A3`,
+    `{name}_{date}`. Fields: `{name}` the tool's name for the file, `{stem}` the input's name, `{index}` its number in
+    the list, `{date}` today (2026-11-26), or a setting's key (`{seed}`). The extension is always the tool's or the
+    chosen format's, so `plot.svg` is `plot`. **Save as…** picks the folder and the name at once. One name for several
+    files numbers them in the list's order: `plot-1.svg`, `plot-2.svg` (`plot-01` … `plot-12` from ten files on); a
+    name with `{name}`, `{stem}` or `{index}` already differs per file. Two inputs that would still meet on one
+    file (the same name from two folders into one folder) are numbered too, and an output never lands on an input.
+    The line under the name shows what the selected file will be called, or what is wrong with the name (Run
+    waits until it is fixed). Setup's rule for files that exist applies to these names as well.
   - **Each file keeps its preview.** Preview one file, then another: both stay, and a preview still running goes
     on while you select or aim another file. A preview shows while its file's settings are the ones it was made
     with; after a change the file says *Outdated*, and going back to those settings (a preset, the same
@@ -807,7 +817,7 @@ atlas-toolkit catalogue list shapes
 atlas-toolkit run contour-lines "$(atlas-toolkit catalogue get venus-de-milo-bust)"
 ```
 
-The output streams as it comes, and the exit code comes back: 0 done, 1 a file failed, 2 a mistake in the command. An output that exists is skipped unless you add `--force` (overwrite it) or `--suffix` (keep it; the new one gets a date-time suffix). About › Command line lists the commands.
+The output streams as it comes, and the exit code comes back: 0 done, 1 a file failed, 2 a mistake in the command. An output that exists is skipped unless you add `--force` (overwrite it) or `--suffix` (keep it; the new one gets a date-time suffix). `--out-name` names the outputs as File name does in the app (`--out-dir plots --out-name "series"` writes series-1.svg, series-2.svg …). About › Command line lists the commands.
 
 - **Windows:** `atlas-toolkit.exe` is the console companion next to `Atlas Toolkit.exe`. The installer can add it to PATH. Otherwise, in PowerShell, type `.\atlas-toolkit …` in its folder. `Atlas Toolkit.exe` takes the same commands, but the terminal does not wait for it.
 - **Linux:** the deb and rpm put `atlas-toolkit` on PATH, and it needs no display, so it also works on a server. An AppImage file takes the same commands.

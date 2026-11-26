@@ -111,6 +111,44 @@ class GuiFlowTests(unittest.TestCase):
             page.set_inputs_folded(False)
             page.clear()
 
+    def test_outputs_take_a_file_name_of_ones_own(self):
+        from atlas_toolkit.core import samples
+        d = self.folder("named")
+        a = samples.svg(d)
+        b = a.with_name("second.svg")
+        shutil.copy(a, b)
+        out = self.folder("named-out")
+        page = self.win.open_tool("svg-overlap-cleaner", [str(a), str(b)])
+        self.wait(lambda: len(page.runnable()) == 2 and page.idle())
+        try:
+            self.assertEqual(page.name_edit.text(), "{name}")
+            self.assertIn("--nooverlap.svg", page.name_example.text())
+            page.out_dir = str(out)
+            page.out_folder.setChecked(True)
+            page.name_edit.setText("plots/a")                    # a folder is not a name: Run waits
+            self.app.processEvents()
+            self.assertIn("cannot hold", page.name_example.text())
+            self.assertFalse(page.btn_run.isEnabled())
+            page.name_edit.setText("series.svg")                 # the extension is the tool's: dropped
+            page.name_edit.editingFinished.emit()
+            self.app.processEvents()
+            self.assertTrue(page.btn_run.isEnabled())
+            keys = page.queue.keys()
+            self.assertEqual([page.output_for(k).name for k in keys], ["series-1.svg", "series-2.svg"])
+            self.assertIn("series-1.svg … series-2.svg", page.name_example.text())
+            self.assertEqual(page.store.out_name, "series.svg")
+            page.run_all()
+            self.wait(lambda: not page.busy() and page.idle())
+            self.assertEqual(sorted(p.name for p in out.glob("*.svg")), ["series-1.svg", "series-2.svg"])
+            page.remove_selected()                               # one file left: no number
+            self.assertEqual(page.output_for(page.queue.keys()[0]).name, "series.svg")
+        finally:
+            page.name_edit.setText("")
+            page.out_next.setChecked(True)
+            page._output_changed()
+            page.clear()
+        self.assertEqual(page.store.out_name, "{name}")
+
     def test_mesh_tool_runs_in_the_worker_process(self):
         from atlas_toolkit.core import samples
         src = samples.mesh(self.folder("mesh"))

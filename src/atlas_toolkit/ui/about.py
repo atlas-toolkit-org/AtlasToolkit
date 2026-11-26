@@ -165,6 +165,8 @@ CLI_COMMANDS = [   # (command, what it does), after core/cli.build_parser
 
 CLI_OPTIONS = [   # (option, what it does) for run
     ("--out-dir DIR", "write the outputs into this folder (default: next to each input)"),
+    ("--out-name NAME", "name the outputs: {name} the tool's name, {stem} the input's, {index} its number, {date}; "
+                        "one name for several inputs numbers them (plot-1, plot-2 …)"),
     ("-o, --output FILE", "the output file, for a single input"),
     ("--preset NAME", "start from one of the tool's presets; any --setting given as well wins over it"),
     ("--SETTING VALUE", "any setting that describe lists, e.g. --spacing 2; a value that starts with a minus "
