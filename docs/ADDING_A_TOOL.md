@@ -152,7 +152,8 @@ the wording. A hosted viewer with a `stage_note() -> (a few words, tooltip) | No
 - `paper_params(..., custom=True)` adds Custom width/height controls. Pass `(paper_width, paper_height)` as
   `custom` to `geom.paper.sheet/fit` or `geom.camera.frame_for`; existing tools keep their current defaults.
 - The `image2mesh` category is **Image → Mesh**. Numeric raster tools can use restricted `Inputs("image", exts=...)`
-  with a tool-owned inspector, preserving ordinary photo inspection elsewhere.
+  with a tool-owned inspector, preserving ordinary photo inspection elsewhere. `assets=("dem",)` tells the Library's
+  picker which of My assets' types to show first (default from the kind: mesh, image + dem, svg).
 - `geom.mesh_export.publish_meshes(..., validator=fn)` optionally checks each staged output path before publication.
   Mesh surfaces with a zero-rotation frame embed compact up/front axes in STL as well as OBJ/PLY frame metadata.
 - `test_values={...}` keeps that run quick.

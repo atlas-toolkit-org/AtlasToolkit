@@ -21,7 +21,7 @@ TOOL = Tool(
         'to paper or custom dimensions, and build faithful, smooth, faceted or terraced relief. '
         'Printable solids are validated before export. Terrain-only surfaces are open and intended for drawing. '
         'A CRS is required in the file or override. Non-geographic images use Image to Mesh. The complete supplied extent is processed.',
-    inputs=Inputs('image', exts=('.tif', '.tiff', '.png')),
+    inputs=Inputs('image', exts=('.tif', '.tiff', '.png'), assets=('dem',)),
     output=Output('{stem}_dem_{geometry}.stl', 'mesh', formats=('.stl', '.obj', '.ply')),
     signature='atlas-toolkit:raster-dem-to-mesh', engine='.engine:run', inspect='.engine:inspect',
     input_dependencies='.engine:input_dependencies', viewer='.viewer:PlacementView',

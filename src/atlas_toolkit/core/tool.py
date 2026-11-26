@@ -50,6 +50,7 @@ KINDS = {   # input/output kinds: extensions and badge text
     "mesh": ((".stl", ".obj", ".ply", ".glb", ".gltf", ".off"), "MESH"),
     "image": ((".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"), "IMAGE"),
 }
+ASSET_KINDS = {"mesh": ("mesh",), "image": ("image", "dem"), "svg": ("svg",)}   # input kind: Library asset types
 
 
 @dataclass
@@ -58,10 +59,13 @@ class Inputs:
     exts: tuple = ()
     multiple: bool = True
     exclude: tuple = ()          # name patterns to skip when a folder is added (earlier outputs)
+    assets: tuple = ()           # the Library's asset types it takes (mesh, image, dem, svg); default from `kind`
 
     def __post_init__(self):
         if not self.exts:
             self.exts = KINDS[self.kind][0]
+        if not self.assets:
+            self.assets = ASSET_KINDS.get(self.kind, ())
 
     def accepts(self, path: Path) -> bool:
         return path.suffix.lower() in self.exts and not any(re.search(x, path.name) for x in self.exclude)
