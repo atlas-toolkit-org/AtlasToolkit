@@ -25,7 +25,8 @@ src/atlas_toolkit/
     history.py     history.jsonl of finished runs
     cli.py         command line generated from the specs
     selftest.py    run every tool on a sample (in the worker for heavy tools), used after every build
-    workflow.py    workflows: graph of steps, Check, chain names, content-addressed cache, run_workflow (a Job)
+    workflow.py    workflows: graph of steps, Check, chain names, content-addressed cache, run_workflow (a Job);
+                   each batch file's own step settings (per_file, for_file)
     project.py     Atlas projects (.atlasproject): the session as JSON that keeps what it does not know, finding
                    moved and missing files (absolute, relative, search, relink), back-ups, autosave, recent list
                    (docs/PROJECTS.md)

@@ -803,6 +803,12 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
   already connected. Drag from a step's output dot to another step's input to connect them. Tab adds a step at the
   cursor. One output can feed several steps. A tool's file settings (Shape Cutter's shape, Photo Hatching's depth)
   are extra input dots another step can feed.
+- **Each file keeps its own settings.** A step that works on the files of a run shows them as the selected file
+  (Inputs tab) has them. Its view settings (Aim, Up / Front, plane, painted area) are always that file's own, so
+  every model gets its own framing; right-click any other setting's name › **This file only** to give that file its
+  own value too. Its own settings are marked; **Back to the step's value** and **Use this value for every file**
+  undo or share them. A new file starts from the step's settings. They are kept with the session (the draft and
+  projects), not in the saved `.atlasflow`.
 - **Set up each step** with the same presets and settings as on the tool's page. **Aim in tool…** opens the step's
   input in the tool's page (Hatch Maker's view, Plotter Vision's camera); **Back to workflow** brings the settings
   back. Right-click a setting's name to show it on the workflow's own panel, which appears when no step is selected.

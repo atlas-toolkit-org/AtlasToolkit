@@ -51,8 +51,9 @@ DRAFT = ".draft" + W.EXT
 
 
 def _content(wf: W.Workflow) -> dict:
-    """A workflow's own content, without the version that saved it: equal ones need no saving."""
-    d = wf.to_dict()
+    """A workflow's own content as the library keeps it (no version, no file's own settings): equal ones need no
+    saving there."""
+    d = wf.to_dict(per_file=False)
     d.pop("toolkit", None)
     return d
 
@@ -906,27 +907,105 @@ class WorkflowPage(QWidget):
     def view_fit(self) -> None:
         self.view.fit()
 
-    def set_node_values(self, nid: str, values: dict, partial: bool = False) -> None:
+    # ------------------------------------------------------------------ each file's own settings
+    def own_file(self, nid: str | None) -> str | None:
+        """The batch file whose own settings the step `nid` shows and takes: the selected file, when the step works
+        on the files of a run; None otherwise (a step fed by fixed inputs has the same settings for every file)."""
+        f = self.current_file()
+        if not nid or not f or f not in self.files or not self.fits(f) or nid not in self.wf.batch_steps():
+            return None
+        return f
+
+    def step_values(self, nid: str, file: str | None = None) -> dict:
+        """A step's checked values as `file` runs it: the step's with that file's own on top (raises ParamError)."""
+        node = self.wf.nodes[nid]
+        tool = self.reg.get(node.tool)
+        own = self.wf.own(file, nid) if file else {}
+        return tool.values({**node.values, **own})
+
+    def own_keys(self, nid: str, file: str | None) -> set:
+        """The settings `file` has of its own for the step (its view settings once set, and the ones made its own)."""
+        return set(self.wf.own(file, nid)) if file else set()
+
+    def set_node_values(self, nid: str, values: dict, partial: bool = False, file=...) -> None:
+        """A step's settings changed (`values`, the form's). With a batch file selected (or `file`, when given), the
+        settings that belong to each file (the tool's per-input ones: Aim, Up / Front, plane, painted area) and the
+        ones that file made its own go to that file alone; the others to the step, for every file."""
         node = self.wf.nodes.get(nid)
         tool = self.reg.tools.get(node.tool) if node is not None else None
         if tool is None:
             return
+        f = self.own_file(nid) if file is ... else (file if file and nid in self.wf.batch_steps() else None)
         try:
-            base = dict(W.node_values(node, tool)) if partial else {}
+            current = dict(self.step_values(nid, f))
         except ParamError:
-            base = dict(tool.defaults())
+            current = dict(tool.defaults())
+        base = dict(current) if (partial or f) else {}
         base.update(values)
         try:
             new = W.jsonable(tool, tool.values(base))
         except ParamError as e:
             self.ctx.toast(str(e), "warning")
             return
+        own_new, shared_new = {}, new
+        if f:
+            mine = set(tool.input_keys) | self.own_keys(nid, f)
+            was = W.jsonable(tool, current)
+            changed = {k: v for k, v in new.items() if v != was.get(k)}
+            own_new = {k: v for k, v in changed.items() if k in mine}
+            shared_new = {**node.values, **{k: v for k, v in changed.items() if k not in mine}}
+            if not changed:
+                return
 
         def fn():
-            node.values = new
+            node.values = shared_new
+            if own_new:
+                self.wf.set_own(f, nid, own_new)
             node.tool_version = tool.version
-        self.edit(f"Change {W.label_of(node, self.reg)}", fn, merge=f"values:{nid}", structural=False,
-                  inspector=partial and self.selected == nid)
+        self.edit(f"Change {W.label_of(node, self.reg)}" + (f" for {Path(f).name}" if own_new else ""), fn,
+                  merge=f"values:{nid}:{f or ''}", structural=False, inspector=partial and self.selected == nid)
+
+    def make_own(self, nid: str, keys, file: str | None = None) -> None:
+        """These settings of the step become the selected file's own (at their current value)."""
+        f = file or self.own_file(nid)
+        node = self.wf.nodes.get(nid)
+        tool = self.reg.tools.get(node.tool) if node is not None else None
+        if f is None or tool is None:
+            return
+        try:
+            vals = W.jsonable(tool, self.step_values(nid, f))
+        except ParamError:
+            return
+        own = {k: vals[k] for k in keys if k in vals}
+        self.edit(f"{Path(f).name}: its own {', '.join(own)}", lambda: self.wf.set_own(f, nid, own),
+                  structural=False, inspector=self.selected == nid)
+
+    def drop_own(self, nid: str, keys, file: str | None = None) -> None:
+        """The selected file's own settings go back to the step's."""
+        f = file or self.own_file(nid)
+        if f is None:
+            return
+        self.edit(f"{Path(f).name}: back to the step's settings", lambda: self.wf.drop_own(f, nid, list(keys)),
+                  structural=False, inspector=self.selected == nid)
+
+    def own_for_every_file(self, nid: str, keys, file: str | None = None) -> None:
+        """The selected file's value of these settings becomes the step's, for every file (their own ones go)."""
+        f = file or self.own_file(nid)
+        node = self.wf.nodes.get(nid)
+        tool = self.reg.tools.get(node.tool) if node is not None else None
+        if f is None or tool is None:
+            return
+        try:
+            vals = W.jsonable(tool, self.step_values(nid, f))
+        except ParamError:
+            return
+        keys = [k for k in keys if k in vals]
+
+        def fn():
+            node.values = {**node.values, **{k: vals[k] for k in keys}}
+            self.wf.drop_own(None, nid, keys)
+        self.edit(f"Every file: {', '.join(keys)} of {Path(f).name}", fn, structural=False,
+                  inspector=self.selected == nid)
 
     def set_node_attrs(self, nid: str, merge: str, **attrs) -> None:
         node = self.wf.nodes.get(nid)
@@ -965,19 +1044,22 @@ class WorkflowPage(QWidget):
 
     def example_save_name(self, nid: str) -> str:
         f = self.current_file()
-        return W.planned_names(self.wf, self.reg, Path(f).name if f else "input").get(nid, "")
+        return W.planned_names(W.for_file(self.wf, f), self.reg, Path(f).name if f else "input").get(nid, "")
 
     # ================================================================== canvas
     def _out_kind(self, nid: str | None) -> str | None:
         node = self.wf.nodes.get(nid) if nid else None
         return W.output_kind(node, self.reg) if node is not None else None
 
-    def _sig(self, nid: str) -> str:
-        """What a node's result depends on: itself and everything upstream (positions and names aside)."""
-        ids = sorted(self.wf.ancestors([nid]) | {nid})
+    def _sig(self, nid: str, file: str | None = None) -> str:
+        """What a node's result depends on for a file (the selected one by default): itself and everything upstream
+        with that file's own settings (positions and names aside)."""
+        f = self.current_file() if file is None else file
+        wf = W.for_file(self.wf, f) if f else self.wf
+        ids = sorted(wf.ancestors([nid]) | {nid})
         parts = []
         for i in ids:
-            d = self.wf.nodes[i].to_dict()
+            d = wf.nodes[i].to_dict()
             d.pop("pos", None)
             d.pop("label", None)
             parts.append(d)
@@ -987,7 +1069,7 @@ class WorkflowPage(QWidget):
     def _state(self, nid: str, file: str | None = None) -> dict | None:
         f = self.current_file() if file is None else file
         st = self.states.get(f or "", {}).get(nid)
-        if st is None or st.get("sig") != self._sig(nid):
+        if st is None or st.get("sig") != self._sig(nid, f or ""):
             return None
         return st
 
@@ -1020,7 +1102,7 @@ class WorkflowPage(QWidget):
                 return Card(node.id, W.label_of(node, reg), "not installed", "warn", "text-3",
                             [(W.MAIN, "Input", None, False)], None, True, chip, tone, level or "error", True)
             try:
-                vals = W.node_values(node, tool)
+                vals = self.step_values(node.id, self.own_file(node.id))
                 offered = self.ctx.presets.presets(tool)
                 found = preset_lib.match(tool, vals, offered)
                 preset = found.name if found else None
@@ -1253,6 +1335,9 @@ class WorkflowPage(QWidget):
             it = self.files.pop(key, None)
             self._wrong.discard(key)
             self._missing.discard(key)
+            if self.wf.per_file and self.wf.own_file_key(key) is not None:
+                self.wf.forget_file(key)            # its own settings go with it (added again: the steps')
+                self.autosave.start()
             if it is not None:
                 self.queue.takeTopLevelItem(self.queue.indexOfTopLevelItem(it))
         self._update_controls()
@@ -1324,6 +1409,9 @@ class WorkflowPage(QWidget):
         return next(iter(self.files), "")
 
     def _file_selected(self) -> None:
+        if isinstance(self.inspector_widget, NodeInspector) and self.inspector_widget.file != self.own_file(
+                self.selected):
+            self._show_inspector()               # the step's settings as this file has them
         self._refresh_cards()
         self._show_preview()
         self._feed_info()
@@ -1433,7 +1521,7 @@ class WorkflowPage(QWidget):
         exists, stamps = [], {}
         policy, mark = self.ctx.pref("on_existing"), prefs.stamp()   # Setup › Outputs: one stamp per run
         for f in files:
-            names = W.planned_names(self.wf, self.reg, Path(f).name if f else "input")
+            names = W.planned_names(W.for_file(self.wf, f), self.reg, Path(f).name if f else "input")
             for nid, name in names.items():
                 node = self.wf.nodes[nid]
                 folder = Path(node.folder) if node.where == "folder" else (Path(f).parent if f else None)
@@ -1530,31 +1618,39 @@ class WorkflowPage(QWidget):
         if self._wrong_kind(file):
             return
         self.ctx.status(f"Preparing the input of {W.label_of(node, self.reg)}…")
-        self._submit(file, "prepare", nid)
+        self._submit(file, "prepare", nid)          # the job keeps the file: Back to workflow returns to it
         self._update_controls()
 
-    def _aim_ready(self, nid: str, res) -> None:
+    def _aim_ready(self, nid: str, res, file: str = "") -> None:
         node = self.wf.nodes.get(nid)
         path = (res.data or {}).get("inputs", {}).get(W.MAIN) if res is not None else None
         if node is None or not path:
             self.ctx.toast("Could not prepare the step's input.", "danger")
             return
         tool = self.reg.get(node.tool)
+        own = file if (file and nid in self.wf.batch_steps()) else None
         try:
-            values = dict(W.node_values(node, tool))
+            values = dict(self.step_values(nid, own))      # as this file runs it
         except ParamError:
             values = dict(tool.defaults())
+        project = getattr(self.ctx, "project", None)
+        member = project is None or tool.id in project.members
         page = self.ctx.open_tool(tool.id)
+        if project is not None and not member and tool.id in project.members:
+            project.members.remove(tool.id)              # aiming a step is not using the tool on its own
         if page is not None:
-            page.borrow(path, values, W.label_of(node, self.reg), lambda v, n=nid: self._aim_back(n, v))
+            title = W.label_of(node, self.reg) + (f" · {Path(own).name}" if own else "")
+            page.borrow(path, values, title, lambda v, n=nid, f=own: self._aim_back(n, v, f))
 
-    def _aim_back(self, nid: str, values: dict | None) -> None:
+    def _aim_back(self, nid: str, values: dict | None, file: str | None = None) -> None:
         self.ctx.open_workflow()
         if values is None:                     # discarded: the step stays as it was
             self.select(nid)
             return
         if nid in self.wf.nodes:
-            self.set_node_values(nid, values)
+            if file and file in self.files:
+                self.queue.setCurrentItem(self.files[file])  # back on the file that was aimed
+            self.set_node_values(nid, values, file=file)    # its view goes to that file alone
             self.select(nid)
             self._show_inspector()
             self.ctx.toast("The step took the settings from the tool page.", "success")
@@ -1565,7 +1661,7 @@ class WorkflowPage(QWidget):
 
     # ================================================================== events
     def _set_state(self, file: str, nid: str, state: str, **info) -> dict:
-        st = {"state": state, "sig": self._sig(nid), **info}
+        st = {"state": state, "sig": self._sig(nid, file or ""), **info}
         self.states.setdefault(file or "", {})[nid] = st
         return st
 
@@ -1580,7 +1676,7 @@ class WorkflowPage(QWidget):
             if nid not in self.wf.nodes:
                 return
             prev = self.states.get(file or "", {}).get(nid) or {}
-            if state == "cached" and prev.get("sig") == self._sig(nid) and prev.get("state") == "done" \
+            if state == "cached" and prev.get("sig") == self._sig(nid, file or "") and prev.get("state") == "done" \
                     and not prev.get("draft") and "result" not in info:
                 return                             # the output this session just made: keep "done" and its time
             st = self._set_state(file, nid, state, **info)
@@ -1624,7 +1720,7 @@ class WorkflowPage(QWidget):
                 self._log("error", payload[0], file)
         elif action == "prepare":
             if kind == "done":
-                self._aim_ready(job["target"], payload[0])
+                self._aim_ready(job["target"], payload[0], file)
             elif kind == "error":
                 self.ctx.toast(payload[0], "danger")
         else:

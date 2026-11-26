@@ -423,6 +423,20 @@ class ParamForm(QWidget):
                 w.setProperty("marked", on)
                 repolish(w)
 
+    def mark_own(self, keys) -> None:
+        """Mark these parameters' labels as the selected file's own values (property `own`, a workflow step's
+        per-file settings), with a word in their tooltip."""
+        keys = set(keys)
+        for k, widgets in self.rows.items():
+            w = widgets[0]
+            on = "true" if k in keys else "false"
+            if w.property("own") != on:
+                w.setProperty("own", on)
+                tip = w.toolTip().split("\n\n(This file's own value")[0]
+                w.setToolTip(tip + "\n\n(This file's own value: the other files keep theirs.)" if on == "true"
+                             else tip)
+                repolish(w)
+
     def retheme(self, theme) -> None:
         self.theme = theme
         for f in self.fields.values():

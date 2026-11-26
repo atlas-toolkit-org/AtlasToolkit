@@ -1669,7 +1669,11 @@ class GuiFlowTests(unittest.TestCase):
         tool_page.form.set_values({"psi": 33.0})
         tool_page.end_borrow(keep=True)
         self.assertIs(self.win.stack.currentWidget(), page)
-        self.assertEqual(page.wf.nodes[h].values["psi"], 33.0)
+        key = str(src.resolve())
+        step = page.wf.nodes[h].values.get("psi")
+        self.assertEqual(page.step_values(h, key)["psi"], 33.0)  # the view is the aimed file's own
+        self.assertEqual(page.wf.own(key, h)["psi"], 33.0)
+        self.assertEqual(page.wf.nodes[h].values.get("psi"), step)   # the step's own stays for other files
         self.assertEqual(tool_page.values()["psi"], own)    # the page keeps its own settings
         self.assertIsNone(tool_page.borrowed)
         page.aim(h)                                              # Discard: back, the step unchanged
@@ -1677,7 +1681,7 @@ class GuiFlowTests(unittest.TestCase):
         tool_page.form.set_values({"psi": 120.0})
         tool_page.end_borrow(keep=False)
         self.assertIs(self.win.stack.currentWidget(), page)
-        self.assertEqual(page.wf.nodes[h].values["psi"], 33.0)
+        self.assertEqual(page.step_values(h, key)["psi"], 33.0)
 
 
 if __name__ == "__main__":

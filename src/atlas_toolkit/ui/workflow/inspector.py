@@ -4,6 +4,10 @@ The workflow inspector: the selected step's settings, or the workflow's own pane
 A tool step shows the same presets and form as the tool's page (core/params → ParamForm), so a step is set up exactly
 like the tool on its own; right-click a setting's name to show it on the workflow panel. Every edit goes back to the
 page, which records it (undo) and marks the workflow as needing a new Check.
+
+A step that works on the files of a run shows them as the selected file has them: its view settings (Aim, Up / Front,
+plane, painted area) are always that file's own, and right-click › This file only makes any other setting its own.
+Its own settings are marked; the rest are the step's, shared by every file (core/workflow.py: Workflow.per_file).
 """
 from __future__ import annotations
 
@@ -40,6 +44,7 @@ class NodeInspector(QWidget):
         super().__init__()
         self.page, self.node, self.ctx = page, node, page.ctx
         self.theme = self.ctx.theme
+        self.file = page.own_file(node.id) if node.type == W.TOOL else None   # the file whose settings show
         self.form: ParamForm | None = None
         self.presets: PresetBar | None = None
         lay = QVBoxLayout(self)
@@ -90,7 +95,7 @@ class NodeInspector(QWidget):
             return
         from ...core import runtimes
         try:
-            saved_values = W.node_values(n, tool)
+            saved_values = self.page.step_values(n.id, self.file)
             settings_error = None
         except ParamError as e:
             saved_values = tool.defaults()
@@ -120,7 +125,16 @@ class NodeInspector(QWidget):
         self.presets.applied.connect(self._values_changed)
         self.form.changed.connect(self._values_changed)
         self.form.mark(k for nid, k in self.page.wf.exposed if nid == n.id)
+        self.form.mark_own(self.page.own_keys(n.id, self.file))
         self.lay.addSpacing(4)
+        if self.file:
+            per = [p.label for p in tool.param_list if p.per_input]
+            self.file_note = hint(f"Settings for <b>{Path(self.file).name}</b>. Its own are marked "
+                                  + (f"({', '.join(per)} always are)" if per else "")
+                                  + "; the others are the step's, for every file. Right-click a setting's name to "
+                                  "make it this file's own.")
+            self.file_note.setToolTip(self.file)
+            self.lay.addWidget(self.file_note)
         self.lay.addWidget(self.presets)
         self.lay.addWidget(self.form)
 
@@ -176,7 +190,9 @@ class NodeInspector(QWidget):
             notice.setVisible(notice.runtime in runtimes.missing(tool, self.form.values()))
         if self.presets is not None:
             self.presets.sync()
-        self.page.set_node_values(self.node.id, self.form.values())
+        self.page.set_node_values(self.node.id, self.form.values(), file=self.file)
+        if self.form is not None:
+            self.form.mark_own(self.page.own_keys(self.node.id, self.file))
 
     def _from_tool_page(self) -> None:
         tool = self.ctx.registry.get(self.node.tool)
@@ -185,10 +201,33 @@ class NodeInspector(QWidget):
 
     def _label_menu(self, key: str, pos) -> None:
         on = (self.node.id, key) in self.page.wf.exposed
+        nid = self.node.id
+        th = self.theme["text-2"]
         m = QMenu(self)
-        m.addAction(icon("star", self.theme["text-2"], 16),
+        if self.file:
+            name = Path(self.file).name
+            tool = self.ctx.registry.get(self.node.tool)
+            per_input = tool.param(key).per_input
+            own = key in self.page.own_keys(nid, self.file)
+            if not own and not per_input:
+                m.addAction(icon("copy", th, 16), f"This file only ({name})",
+                            lambda: self.page.make_own(nid, [key], self.file)).setToolTip(
+                    "Give this file its own value of this setting; the other files keep the step's.")
+            if own:
+                m.addAction(icon("reset", th, 16), "Back to the step's value",
+                            lambda: self.page.drop_own(nid, [key], self.file))
+                m.addAction(icon("copy", th, 16), "Use this value for every file",
+                            lambda: self.page.own_for_every_file(nid, [key], self.file)).setToolTip(
+                    "The step takes this file's value, and every file's own value of it goes.")
+            mine = self.page.own_keys(nid, self.file)
+            if len(mine) > 1 or (mine and key not in mine):
+                m.addAction(icon("reset", th, 16), f"Back to the step's settings (all of {name}'s own)",
+                            lambda: self.page.drop_own(nid, sorted(mine), self.file))
+            m.addSeparator()
+        m.addAction(icon("star", th, 16),
                     "Remove from the workflow panel" if on else "Show on the workflow panel",
-                    lambda: self.page.toggle_exposed(self.node.id, key))
+                    lambda: self.page.toggle_exposed(nid, key))
+        m.setToolTipsVisible(True)
         m.exec(pos)
 
     def mark_exposed(self) -> None:
@@ -381,8 +420,8 @@ class WorkflowPanel(QWidget):
         for k, v in self.form.values().items():
             nid, key = k.split(".", 1)
             by_node.setdefault(nid, {})[key] = v
-        for nid, vals in by_node.items():
-            self.page.set_node_values(nid, vals, partial=True)
+        for nid, vals in by_node.items():           # the workflow's own knobs: the steps' values, for every file
+            self.page.set_node_values(nid, vals, partial=True, file=None)
 
     def _label_menu(self, key: str, pos) -> None:
         nid, k = key.split(".", 1)

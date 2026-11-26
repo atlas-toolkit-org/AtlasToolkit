@@ -136,6 +136,9 @@ class Workflow:
     edges: list = field(default_factory=list)    # [Edge]
     exposed: list = field(default_factory=list)  # [(node id, parameter key)] shown on the workflow panel
     toolkit: str = ""                            # toolkit version that saved it
+    per_file: dict = field(default_factory=dict) # batch file -> step id -> {key: JSON value}: that file's own
+                                                 # settings over the step's (its Aim, a spacing of its own …).
+                                                 # Kept in drafts and projects; a library save leaves it out
 
     # ------------------------------------------------------------------ editing
     def new_id(self, prefix: str = "n") -> str:
@@ -154,6 +157,55 @@ class Workflow:
         self.nodes.pop(node_id, None)
         self.edges = [e for e in self.edges if node_id not in (e.src, e.dst)]
         self.exposed = [x for x in self.exposed if x[0] != node_id]
+        for steps in self.per_file.values():
+            steps.pop(node_id, None)
+        self.per_file = {f: steps for f, steps in self.per_file.items() if steps}
+
+    # ------------------------------------------------------------------ each file's own settings
+    def own(self, file: str, node_id: str) -> dict:
+        """The settings `file` has of its own for a step ({} : the step's own for every key)."""
+        key = _own_key(self.per_file, file)
+        return dict(self.per_file.get(key, {}).get(node_id, {})) if key is not None else {}
+
+    def set_own(self, file: str, node_id: str, values: dict) -> None:
+        """Give `file` these own settings for a step (JSON values), on top of what it had."""
+        key = _own_key(self.per_file, file) or file
+        steps = self.per_file.setdefault(key, {})
+        steps[node_id] = {**steps.get(node_id, {}), **values}
+
+    def drop_own(self, file: str | None, node_id: str, keys=None) -> None:
+        """Back to the step's settings: of one file (None: of every file), for `keys` (None: all of them)."""
+        files = list(self.per_file) if file is None else [k for k in [_own_key(self.per_file, file)] if k]
+        for f in files:
+            steps = self.per_file.get(f, {})
+            if node_id in steps:
+                if keys is None:
+                    steps.pop(node_id)
+                else:
+                    for k in keys:
+                        steps[node_id].pop(k, None)
+                    if not steps[node_id]:
+                        steps.pop(node_id)
+            if not steps:
+                self.per_file.pop(f, None)
+
+    def own_file_key(self, file: str) -> str | None:
+        """How `file` is named in per_file (None: it has no settings of its own)."""
+        return _own_key(self.per_file, file)
+
+    def forget_file(self, file: str) -> None:
+        key = _own_key(self.per_file, file)
+        if key is not None:
+            self.per_file.pop(key, None)
+
+    def batch_steps(self) -> set:
+        """The tool steps a batch file reaches: the ones a file can have settings of its own for."""
+        ins = {n.id for n in self.batch_inputs()}
+        out = set()
+        for nid, n in self.nodes.items():
+            if n.type == TOOL and self.ancestors([nid]) & ins:
+                out.add(nid)
+        return out
 
     def connect(self, src: str, dst: str, port: str = MAIN) -> Edge:
         """Join src's output to a port of dst, replacing the edge that was on that port. Loops are refused."""
@@ -242,12 +294,19 @@ class Workflow:
         return self.ancestors([target]) | ({target} if action != "prepare" else set())
 
     # ------------------------------------------------------------------ files
-    def to_dict(self) -> dict:
+    def to_dict(self, per_file: bool = True) -> dict:
+        """The document. per_file=False leaves out the files' own settings (a library file names no files)."""
         from ..version import __version__
-        return {"format": FORMAT, "version": FORMAT_VERSION, "name": self.name, "description": self.description,
-                "toolkit": __version__, "nodes": [n.to_dict() for n in self.nodes.values()],
-                "edges": [{"from": e.src, "to": e.dst, "port": e.port} for e in self.edges],
-                "exposed": [{"node": n, "key": k} for n, k in self.exposed]}
+        d = {"format": FORMAT, "version": FORMAT_VERSION, "name": self.name, "description": self.description,
+             "toolkit": __version__, "nodes": [n.to_dict() for n in self.nodes.values()],
+             "edges": [{"from": e.src, "to": e.dst, "port": e.port} for e in self.edges],
+             "exposed": [{"node": n, "key": k} for n, k in self.exposed]}
+        own = {f: {nid: dict(v) for nid, v in steps.items() if nid in self.nodes and v}
+               for f, steps in self.per_file.items()}
+        own = {f: steps for f, steps in own.items() if steps}
+        if per_file and own:
+            d["per_file"] = own
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "Workflow":
@@ -264,6 +323,15 @@ class Workflow:
             if ed.get("from") in wf.nodes and ed.get("to") in wf.nodes:
                 wf.edges.append(Edge(ed["from"], ed["to"], ed.get("port") or MAIN))
         wf.exposed = [(x["node"], x["key"]) for x in d.get("exposed", []) if x.get("node") in wf.nodes]
+        own = d.get("per_file")
+        if isinstance(own, dict):
+            for f, steps in own.items():
+                if not isinstance(steps, dict):
+                    continue
+                kept = {nid: dict(v) for nid, v in steps.items()
+                        if nid in wf.nodes and wf.nodes[nid].type == TOOL and isinstance(v, dict) and v}
+                if kept:
+                    wf.per_file[str(f)] = kept
         return wf
 
     def copy(self) -> "Workflow":
@@ -302,12 +370,40 @@ def saved_name(path) -> str:
 
 
 def save(wf: Workflow, path) -> Path:
+    """Save to the library: the workflow alone, without the files' own settings (they belong to the session and
+    its project, and name files on this computer)."""
     from .settings import _write
     path = Path(path)
     if path.suffix.lower() != EXT:
         path = path.with_name(path.name + EXT)
-    _write(path, wf.to_dict())
+    _write(path, wf.to_dict(per_file=False))
     return path
+
+
+def _own_key(per_file: dict, file) -> str | None:
+    """The key `file` has in a per-file table: as written, else the same file named another way (case, slashes)."""
+    if not file:
+        return None
+    file = str(file)
+    if file in per_file:
+        return file
+    want = same_file_key(os.path.normpath(file))
+    return next((k for k in per_file if same_file_key(os.path.normpath(k)) == want), None)
+
+
+def for_file(wf: Workflow, file) -> Workflow:
+    """`wf` as it runs on `file`: each step's settings with that file's own on top (the same `wf` when it has
+    none). Runs, previews, Aim and the cache all go through this, so one file's settings never reach another."""
+    key = _own_key(wf.per_file, file)
+    if key is None:
+        return wf
+    out = wf.copy()
+    for nid, own in wf.per_file[key].items():
+        node = out.nodes.get(nid)
+        if node is not None and node.type == TOOL:
+            node.values = {**node.values, **own}
+    out.per_file = {}
+    return out
 
 
 # ============================================================================ nodes and tools
@@ -426,6 +522,7 @@ def reseeded(wf: Workflow, reg, rng=None) -> tuple[Workflow, dict]:
     for nid, key in seeds(wf, reg):
         value = rng.randint(0, 99999)                  # the range of the inspector's dice
         out.nodes[nid].values[key] = value
+        out.drop_own(None, nid, [key])                 # a variation draws the seed anew for every file
         drawn.setdefault(nid, {})[key] = value
     return out, drawn
 
@@ -554,6 +651,30 @@ def check(wf: Workflow, reg) -> list[Issue]:
         if k in seen:
             err(f"Two Saves write the same file ({name}); change one file name.", n)
         seen[k] = n
+
+    # each file's own settings: checked as that file's run will use them
+    steps_of_batch = wf.batch_steps() if wf.per_file else set()
+    for f, steps in wf.per_file.items():
+        fname = saved_path(f).name
+        for nid, own in steps.items():
+            n = wf.nodes.get(nid)
+            tool = reg.tools.get(n.tool) if n is not None and n.type == TOOL else None
+            if tool is None or nid not in steps_of_batch:
+                continue
+            gone = sorted(set(own) - {p.key for p in tool.param_list})
+            if gone:
+                warn(f"{fname}: its own {', '.join(gone)} {'are' if len(gone) > 1 else 'is'} no longer in "
+                     f"{tool.name} and ignored.", nid)
+            try:
+                vals = tool.values({**n.values, **own})
+            except ParamError as e:
+                err(f"{fname}: {label_of(n, reg)}: {e}", nid)
+                continue
+            for p in tool.param_list:
+                v = vals.get(p.key)
+                if isinstance(p, FileRef) and p.key in own and v and p.visible(vals) and not Path(v).is_file() \
+                        and wf.edge_into(nid, p.key) is None:
+                    err(f"{fname}: {p.label}: file not found ({v}).", nid, p.key)
     return issues
 
 
@@ -774,6 +895,7 @@ def run_workflow(wf: Workflow, batch_file, emit, cancelled, *, reg=None, action:
         from .registry import registry
         reg = registry()
     cache = cache or WorkflowCache()
+    wf = for_file(wf, batch_file) if batch_file else wf     # this file's own settings over the steps'
     needed = wf.needed(action, target if action != "run" else None)
     problems = [i for i in errors(check(wf, reg)) if (i.node in needed if action != "run" else True)]
     if problems:

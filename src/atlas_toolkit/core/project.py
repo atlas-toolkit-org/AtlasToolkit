@@ -531,6 +531,29 @@ def slots(project: Project, reg=None) -> Iterator[Slot]:
                                    lambda x, values=values, key=key: values.__setitem__(key, x))
         for i, p in enumerate(ws.batch):
             yield Slot(p, "batch", f"{wname} · files to run", lambda x, ws=ws, i=i: ws.batch.__setitem__(i, x))
+        own = ws.workflow.get("per_file")          # each batch file's own settings, keyed by the file
+        if isinstance(own, dict):
+            nodes = {n.get("id"): n for n in ws.workflow.get("nodes") or [] if isinstance(n, dict)}
+            for f in list(own):
+                steps = own.get(f)
+                if not isinstance(steps, dict):
+                    continue
+
+                def rename(x, own=own, f=f):
+                    moved = own.pop(f, {})
+                    for nid, vals in moved.items():          # the same file under two names: merge
+                        own.setdefault(x, {}).setdefault(nid, {}).update(vals)
+                yield Slot(f, "batch", f"{wname} · files to run", rename)
+                for nid, vals in steps.items():
+                    node = nodes.get(nid) or {}
+                    if not isinstance(vals, dict) or node.get("type") != "tool":
+                        continue
+                    label = node.get("label") or _tool_name(reg, node.get("tool", ""))
+                    for key, plabel in _fileref_keys(reg, node.get("tool", "")).items():
+                        v = vals.get(key)
+                        if isinstance(v, str) and v and v != AUTO:
+                            yield Slot(v, "workflow-setting", f"{wname} · {label} · {plabel} ({base_name(f)})",
+                                       lambda x, vals=vals, key=key: vals.__setitem__(key, x))
 
 
 def referenced(project: Project, reg=None) -> list[str]:

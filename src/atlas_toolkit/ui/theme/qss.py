@@ -320,6 +320,7 @@ QPushButton[nav="true"][unavailable="true"]:hover {{ color: {c['text-3']}; }}
     color: {c['warning']}; }}
 #borrowBanner QLabel {{ color: {c['text']}; }}
 QLabel[marked="true"] {{ color: {c['highlight']}; }}
+QLabel[own="true"] {{ color: {c['accent-text']}; font-style: italic; }}
 QWidget[marked="true"] QCheckBox {{ color: {c['highlight']}; }}
 QMessageBox, QDialog {{ background: {c['bg-1']}; }}
 QInputDialog QLineEdit {{ min-width: 260px; }}

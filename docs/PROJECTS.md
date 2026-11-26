@@ -93,7 +93,9 @@ compressed form would gain nothing, while JSON can be read, compared and mended 
   only its per-file settings (`Param.per_input`), and only when that file was given its own.
 - `output` is the page's Output: next to each file or in a folder, the File name template and the format.
 - A workflow is its `.atlasflow` document unchanged, with `source` (the library file it was opened from, if any)
-  and `batch` (the files to run on).
+  and `batch` (the files to run on). Its `per_file` holds each batch file's own step settings
+  (`{file: {step id: {key: value}}}`: its Aim, plane, or a setting made its own); a library `.atlasflow` never has
+  it. Its keys are file paths, found and relinked like the others.
 - `files` is written on every save from the paths above; readers use it to find files that moved.
 
 ## How the format grows
