@@ -1,7 +1,8 @@
 # The model catalogue
 
-The app's **Model catalogue** window offers ready-made models to try the mesh tools with (the user's side is in
-[TOOLS.md](TOOLS.md#the-model-catalogue)). This page is for developers: what it is made of, how to add a model, and
+The app's **Atlas catalogue** offers ready-made models to try the mesh tools with. It is one section of the Library
+(the Library tab, and the picker every file chooser opens; the other section, My assets, is the user's own files in
+`core/library.py`). The user's side is in [TOOLS.md](TOOLS.md#the-model-catalogue). This page is for developers: what it is made of, how to add a model, and
 how its files reach users.
 
 ## How it fits together
@@ -18,7 +19,8 @@ how its files reach users.
 | `core/catalogue.py` | Loads the index; `ensure()` builds, unpacks or downloads a model into the catalogue folder |
 | `geom/shapes.py` | The shapes made in code; `catalogue.py prepare` turns them into files like the scans |
 | `geom/thumbnail.py` | The clay renderer: embree on the CPU, no OpenGL, deterministic |
-| `ui/catalogue.py` | The window, and `pick_models()` for every entry point |
+| `ui/catalogue.py` | The catalogue's cards and filter, and `pick_models()` (the Library picker for 3D models) |
+| `ui/library/` | The Library browser that shows them, on its tab and in the picker (`pick_assets`) |
 
 A model is one of two kinds:
 - **bundled:** a `.ply.gz` in the app (the starter set, under 40 MB in all): every simple shape of Shapes & forms

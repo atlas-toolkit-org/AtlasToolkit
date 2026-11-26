@@ -58,6 +58,11 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
   so projects can find and relink it. The format only grows by optional keys (readers keep unknown ones); a change
   older readers would get wrong bumps `format_version` and adds a `MIGRATIONS` step. Missing files never run.
   Tests: `tests/test_project.py`, `tests/test_project_gui.py`.
+- **The Library** (`core/library.py`, `ui/library/`, `docs/TOOLS.md#the-library`) has two sections kept apart: the
+  Atlas catalogue (`core/catalogue.py`) and My assets, the user's files referenced where they are, never copied,
+  changed or deleted. `library.json` only grows by optional keys. Every file chooser opens the Library through
+  `pick_assets`; a tool says which asset types it takes with `Inputs.assets`, never a tool check in `ui/`.
+  Tests: `tests/test_library.py`, `tests/test_library_ui.py`.
 - **Workflows** (`core/workflow.py`, `ui/workflow/`) reuse tools through the contract alone: a tool needs nothing
   extra to be a step. A `FileRef` parameter becomes a side port, and an engine that writes nothing in run mode passes
   its input on. Tests: `tests/test_workflow.py`.

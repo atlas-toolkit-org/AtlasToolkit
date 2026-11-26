@@ -708,12 +708,41 @@ open something: a file, a tool, a page or a workflow.
 **About** (ⓘ, top right): the toolkit and its version, the tools with their icons, the command line, the shortcuts,
 the changelog, credits, and **Copy diagnostics** for a bug report. **Check for updates** there asks at any time.
 
+### The Library
+
+The **Library** tab (after Workflows, **Ctrl+4**) keeps the files you work from in one place, in two sections kept
+apart: the **Atlas catalogue** of ready-made models (below), and **My assets**, your own 3D models, images, DEMs and
+SVG drawings. Every place a file is chosen opens it too: **Library…** beside a tool's inputs (or the link in its empty
+queue), the Library icon next to a file setting (Mesh Fusion's target, Dual's second mesh, a reference model),
+**Library…** in a workflow's Inputs tab or on a fixed-input step. A picker shows only what its tool takes (a DEM tool
+shows your DEMs; the catalogue appears for 3D tools).
+
+- **Adding:** drop files or folders on the Library, or **Add files…** / **Add folder…** (folders are searched with
+  their subfolders). Files stay where they are: the Library keeps a link to each, never a copy, and never changes or
+  deletes them. On a tool page, right-click a file › **Add input to Library** or **Add output to Library** (an output
+  remembers the tool that made it).
+- **Types:** STL, OBJ, PLY, glTF and OFF are 3D models; PNG, JPEG, TIFF, BMP and WebP are images; a TIFF with a
+  coordinate reference system (a GeoTIFF) is a **DEM**; SVG files are drawings. The Type field in the details
+  changes it when the guess is wrong.
+- **Cards and details:** each asset gets a picture made once in the background (a clay render, the picture itself,
+  a hillshade, the drawing's lines) and a few numbers: triangles and size, pixels and bit depth, CRS, pixel size and
+  elevation range, sheet size and pens. The details give it a name of its own, **tags**, **notes** and a **star**.
+- **Finding:** the rail has All assets, Favourites, Recently used and Missing; the bar picks a type (All, 3D models,
+  Images, DEMs, SVGs). **Search** looks through names, file names, folders, tags, notes and types; `type:dem`,
+  `tag:alps` and `ext:stl` narrow it. When the other section has matches too, a link says so ("Also 3 in My assets").
+- **Missing files:** a file that moved or was deleted is flagged with a warning badge and listed under **Missing**;
+  one on a drive that is not connected is **Offline**. **Locate…** points to it, and the others that moved with it
+  are found too; **Find missing…** searches a folder for all of them. Tools and the workflow that use those files
+  follow the new place. A missing file is never used until it is found.
+- **Removing:** **Remove from Library** (or Del) takes assets out of the Library; the files stay where they are.
+- **Open in…** hands the chosen files to a tool that takes them (those made for their type first) or adds them to the
+  workflow's files. Setup › Storage › **Library** shows how many assets there are and clears their pictures.
+
 ### The model catalogue
 
-No model at hand? The **Model catalogue** has ready-made ones to try every 3D tool with. Open it with **Catalogue…**
-beside a mesh tool's inputs (or the link in its empty queue), the catalogue icon next to a mesh file setting (Mesh
-Fusion's target, Dual's second mesh, a reference model), **Catalogue…** in a workflow's Inputs tab or on a fixed-input
-step, or **Open the model catalogue…** on Home.
+No model at hand? The Library's **Atlas catalogue** has ready-made ones to try every 3D tool with: pick a category
+under ATLAS CATALOGUE in the Library tab, or open the Library from a 3D tool's inputs, a mesh file setting or a 3D
+workflow.
 
 - **Categories** on the left: Light & quick, Natural heads, Busts & heads, Statues & figures, Animals, Hands,
   faces & masks, Natural history, Objects & test classics, Shapes & forms; also All models and Recently used. **Light & quick** has
@@ -726,7 +755,8 @@ step, or **Open the model catalogue…** on Home.
   size, or *on this computer*.
 - **The right side** shows the chosen model's picture, large, with who made it, when, who scanned it, its licence
   and a link to its source.
-- **Use model** (or a double-click) gets it ready and adds it, like a file you dropped. Ctrl or Shift picks several
+- **Use model** in a picker (or a double-click) gets it ready and adds it, like a file you dropped; on the Library
+  tab, **Open in…** gets it ready and opens it in a tool. Ctrl or Shift picks several
   for a tool's queue or a workflow's run. Downloads show on their cards, can be stopped, and say plainly when there is
   no connection. **Download** fetches a model for later; **Remove from this computer** deletes a downloaded one.
 - **Where they go:** `Documents/Atlas Toolkit/Catalogue/<category>/<name>.ply`, each with a `.txt` of its credits.

@@ -60,7 +60,8 @@ later for Melt and a few Remesh methods, and a [GPU depth runtime](docs/TOOLS.md
 Photo Hatching. The app's Setup page shows what is missing and how to add it.
 
 No model at hand? The built-in [model catalogue](docs/TOOLS.md#the-model-catalogue) has about 130 to try: natural heads, busts,
-statues, animals, skulls, masks and shapes, all free to use.
+statues, animals, skulls, masks and shapes, all free to use. It is one half of the [Library](docs/TOOLS.md#the-library);
+the other keeps your own models, images, DEMs and drawings at hand, with previews, tags and search.
 
 The app ships no presets: every tool starts from its defaults. The free
 [Basic preset pack](https://atlas-toolkit.org/presets/) gives each tool a tuned starting point; drop the file on the

@@ -2,7 +2,7 @@
 
 ## 2.6.0 (unreleased)
 
-**Projects.** This version also brings what was made as 2.5.3 (the welcome window, file names of your own), which was
+**Projects and the Library.** This version also brings what was made as 2.5.3 (the welcome window, file names of your own), which was
 never published on its own.
 
 - **Save the whole session as a project, and open it again.** An Atlas project (`.atlasproject`) keeps the tools in
@@ -23,6 +23,20 @@ never published on its own.
   A file still missing stays in its list as **Missing** and is never run (Run says so); a file setting that names a
   missing file keeps Run off until it is chosen again; a workflow's missing batch files are skipped. Right-click ›
   Locate… or the Project tab finds them later.
+- **The Library: the catalogue and your own files in one place.** A new **Library** tab after Workflows (**Ctrl+4**)
+  holds two sections kept apart: the **Atlas catalogue** of ready-made models, as before, and **My assets**, your own
+  3D models, images, DEMs (a GeoTIFF with a coordinate system) and SVG drawings. Drop files or folders on it, or **Add
+  files…** / **Add folder…**: they stay where they are (the Library links to them, never copies or deletes them), and
+  each gets a picture made in the background (a clay render, the picture, a hillshade, the drawing) with its numbers
+  (triangles and size, pixels, CRS and elevation range, sheet and pens). Give an asset a name, tags, notes and a star;
+  the rail has All assets, Favourites, Recently used and Missing, the bar filters by type, and the search looks through
+  names, files, folders, tags and notes (`type:dem`, `tag:…`, `ext:stl`), saying when the other section has matches
+  too. A file that moved is flagged **Missing** (on a drive that is not connected, **Offline**): **Locate…** finds it
+  and those that moved with it, **Find missing…** searches a folder, and the open tools and workflow follow. **Remove
+  from Library** (Del) leaves the files alone. **Open in…** hands files to a tool made for their type, or to the
+  workflow. Every file chooser now opens the Library (**Library…**), for every input kind, not only 3D models, showing
+  what that tool takes; a tool page's right-click adds an input or an output to the Library. Tools say which asset
+  types they take (`Inputs.assets`): Raster DEM to Mesh shows DEMs first.
 - **In a workflow, each file keeps its own settings.** A step used to hold one set of settings for every file of a
   run, so aiming one model in **Aim in tool…** moved every other model's view too. Now the step shows and takes the
   selected file's settings: its view (Aim, Up / Front, plane, painted area) is always that file's own, and

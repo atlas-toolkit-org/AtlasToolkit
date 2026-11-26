@@ -30,6 +30,9 @@ src/atlas_toolkit/
     project.py     Atlas projects (.atlasproject): the session as JSON that keeps what it does not know, finding
                    moved and missing files (absolute, relative, search, relink), back-ups, autosave, recent list
                    (docs/PROJECTS.md)
+    catalogue.py   the Atlas catalogue's ready-made models: the index, bundled or downloaded files (docs/CATALOGUE.md)
+    library.py     the Library's My assets: the user's own files referenced where they are (library.json), their
+                   kind (a TIFF with a CRS is a DEM), search, missing/offline status, relinking, the picture cache
     paths.py       per-platform folders, portable mode, reveal/open files
     errors.py      ToolError: an expected problem the user can fix (message, hint, a tool to open): no traceback
   geom/      shared geometry, no Qt
@@ -42,6 +45,8 @@ src/atlas_toolkit/
                    full repair (Repair Mesh, the catalogue), NeedsRepair: the error that names Repair Mesh
     paper.py       paper sizes, fitting
     image.py       photos: EXIF-aware loading, the default image inspect, raster preview views
+    asset_preview.py  a Library asset's stats and picture: clay render, picture, DEM hillshade, SVG lines
+    thumbnail.py   the clay render (embree, no OpenGL) of the catalogue's cards and the Library's 3D assets
     depth.py       depth maps: the GPU runtime client (cached per photo/model/detail), depth files, rough depth
     polylines.py   graph trails: thin edge pixels or mesh edges into polylines drawn once
     camera.py      plotter.vision's orbit camera and the paper frame it looks through (all 3D drawing tools)
@@ -71,6 +76,9 @@ src/atlas_toolkit/
     toolbar.py     the same list along the top (preference tool_nav): a button per category, panels of subgroups
     tool_page.py   the generic tool page
     project.py     the Project tab and the session it saves and opens; project_files.py: the missing-files dialog
+    library/       the Library tab and the picker every file chooser opens: one browser with the Atlas catalogue
+                   (catalogue.py: its cards) and My assets (the hub keeps one library per app and makes pictures in a
+                   background thread)
     home.py  activity.py  palette.py  bridge.py (runner events → Qt signals)  context.py
     workflow/      the Workflows page: canvas (steps, ports, arrows; left to right or top to bottom), step library,
                    inspector, page (check, run; stacked or side-by-side layout, foldable tabs)
