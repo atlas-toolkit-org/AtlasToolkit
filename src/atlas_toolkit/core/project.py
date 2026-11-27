@@ -6,7 +6,7 @@ files of its batch. Input files are referenced, never copied. docs/PROJECTS.md h
 The file is JSON (UTF-8), the family of .atlasflow and .atlaspreset:
 
     {"format": "atlas-toolkit.project", "format_version": 1, "readable_by": 1, "toolkit": "2.6.0",
-     "name", "notes", "created", "saved", "saved_as", "page",
+     "name", "author", "notes", "created", "saved", "saved_as", "page",
      "files":     {"<absolute path>": {"rel": "inputs/head.stl", "size": 123, "mtime": 1.7e9}},
      "tools":     [{"tool", "tool_version", "values", "inputs": [{"path", "values"}], "selected", "output"}],
      "workflows": [{"workflow": <the .atlasflow document>, "source": "<its file or ''>", "batch": ["<path>"]}]}
@@ -170,6 +170,7 @@ class FileEntry:
 @dataclass
 class Project:
     name: str = ""
+    author: str = ""                # who made it: optional, free text (added in 2.6.0)
     notes: str = ""
     page: str = ""                  # "home" | "workflows" | "activity" | "tool:<id>" | "project"
     tools: list = field(default_factory=list)       # [ToolState]
@@ -182,7 +183,7 @@ class Project:
     extra: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)    # said when it was read (never saved)
 
-    KNOWN = ("format", "format_version", "readable_by", "toolkit", "name", "notes", "page", "tools", "workflows",
+    KNOWN = ("format", "format_version", "readable_by", "toolkit", "name", "author", "notes", "page", "tools", "workflows",
              "files", "created", "saved", "saved_as")
 
     def tool(self, tool_id: str) -> ToolState | None:
@@ -208,7 +209,8 @@ class Project:
                     entry.rel = relative(p, base) or entry.rel
             files[path] = entry
         d = {"format": FORMAT, "format_version": FORMAT_VERSION, "readable_by": READABLE_BY,
-             "toolkit": self.toolkit or _toolkit_version(), "name": self.name, "notes": self.notes,
+             "toolkit": self.toolkit or _toolkit_version(), "name": self.name, "author": self.author,
+             "notes": self.notes,
              "created": self.created, "saved": self.saved, "saved_as": self.saved_as, "page": self.page,
              "files": {k: v.to_dict() for k, v in files.items()},
              "tools": [t.to_dict() for t in self.tools],
@@ -222,7 +224,8 @@ class Project:
         for k in ("format", "format_version", "readable_by"):
             known.pop(k, None)
         files = known.get("files") if isinstance(known.get("files"), dict) else {}
-        return cls(name=str(known.get("name") or ""), notes=str(known.get("notes") or ""),
+        return cls(name=str(known.get("name") or ""), author=str(known.get("author") or ""),
+                   notes=str(known.get("notes") or ""),
                    page=str(known.get("page") or ""),
                    tools=[ToolState.from_dict(t) for t in known.get("tools") or [] if isinstance(t, dict)],
                    workflows=[WorkflowState.from_dict(w) for w in known.get("workflows") or [] if isinstance(w, dict)],
@@ -748,7 +751,7 @@ def summary(path, reg=None) -> dict:
     statuses = locate(project, path, reg)
     return {"name": project.name or path.stem, "saved": project.saved, "tools": len(project.tools),
             "workflows": len(project.workflows), "files": len([s for s in statuses if not s.folder]),
-            "missing": len(missing(statuses)), "notes": project.notes}
+            "missing": len(missing(statuses)), "author": project.author, "notes": project.notes}
 
 
 # ============================================================================ command line
@@ -775,6 +778,8 @@ def command(args, reg=None) -> int:
         print(f"note: {w}")
     print(f"{project.name or path.stem}  (saved {project.saved or 'never'} by Atlas Toolkit "
           f"{project.toolkit or '?'})")
+    if project.author:
+        print(f"  author: {project.author}")
     for ts in project.tools:
         t = reg.tools.get(ts.tool)
         name = f"{t.name} {ts.tool_version}" if t is not None else f"{ts.tool} (not available)"

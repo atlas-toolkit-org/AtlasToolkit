@@ -808,7 +808,7 @@ everyone with the environment variable `ATLAS_TOOLKIT_NO_UPDATE_CHECK=1`.
 A **project** (`.atlasproject`) saves the whole session in one file: the tools you are using with their files, their
 settings, each file's own view and the output settings, and the open workflow with its files. The files themselves
 are not copied: the project says where they are. The **Project** tab (left of Home) has New, Open…, Save, Save as…,
-Back-ups…, the recent projects (pin the ones you keep coming back to), what the project holds, its files and notes.
+Back-ups…, the recent projects (pin the ones you keep coming back to), what the project holds, its files, its author and notes.
 
 - **Ctrl+S** saves the project, **Ctrl+Shift+S** saves it as, **Ctrl+Shift+O** opens one. The title shows the
   project's name, with `*` while there are changes to save.

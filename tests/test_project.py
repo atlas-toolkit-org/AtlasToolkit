@@ -401,6 +401,146 @@ def same(a, b) -> bool:
     return os.path.normcase(str(a)) == os.path.normcase(str(b))
 
 
+class RealSession(unittest.TestCase):
+    """A whole studio session with the real tools: four tools over three 3D models and two SVGs, each model with its
+    own view, a user preset, settings that hold files, two workflows (one with a model's own settings), an author and
+    notes. Saved, read back, moved with its files and edited by hand."""
+
+    @classmethod
+    def setUpClass(cls):
+        from atlas_toolkit.core.registry import registry
+        cls.reg = registry()
+
+    def setUp(self):
+        from atlas_toolkit.core import presets as P
+        from atlas_toolkit.core import samples
+        from atlas_toolkit.core import workflow as W
+        self.tmp = Path(tempfile.mkdtemp(prefix="atlas_project_real_"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        d = self.studio = self.tmp / "studio"
+        t = self.reg.tools
+        for sub in ("models/ref", "svg", "shapes", "presets"):
+            (d / sub).mkdir(parents=True)
+        self.models = [samples.mesh(d / "models", n) for n in ("bust.stl", "torso.stl", "tête ü.stl")]
+        self.svgs = [samples.svg(d / "svg", n) for n in ("plate-1.svg", "plate-2.svg")]
+        shape = samples.svg(d / "shapes", "oval.svg")
+        ref = samples.mesh(d / "models" / "ref", "reference.stl")
+        out = d / "out"
+
+        stipple = t["stipple"]
+        self.preset = P.Preset("Soft grain", "stipple", P.snapshot(stipple, stipple.values(
+            {"min_spacing": 0.9, "light_az": 30.0, "seed": 7}), inputs_too=False), tool_version=stipple.version)
+        P.write_preset_file(d / "presets" / "soft.atlaspreset", [self.preset])
+        preset_values, problems = P.apply(stipple, self.preset)
+        self.assertEqual(problems, [])
+
+        def state(tid, values, inputs, own=(), output=None):
+            tool = t[tid]
+            return PJ.ToolState(tid, tool.version, PJ.json_values(tool, tool.values(values)),
+                                [PJ.InputState(str(f), PJ.json_values(tool, tool.values(v), set(v))) for f, v in
+                                 zip(inputs, list(own) + [{}] * len(inputs))],
+                                str(inputs[-1]), output or {"mode": "next", "dir": "", "name": "{stem}", "format": ""})
+
+        views = [{"theta": 60.0, "psi": 10.0}, {"theta": 85.0, "radius": 300.0}, {"psi": -120.0, "fov": 28.0}]
+        tools = [state("contour-lines", {"spacing_mm": 1.7, "reference_mesh": str(ref)}, self.models, views,
+                       {"mode": "folder", "dir": str(out), "name": "{stem}-contour", "format": ""}),
+                 state("stipple", preset_values, self.models[:2]),
+                 state("mesh-mirror", {}, self.models[2:], [{"rotation": (0.0, 45.0, 0.0)}]),
+                 state("svg-shape-cutter", {"shape_source": "file", "shape_file": str(shape), "keep": "outside"},
+                       self.svgs)]
+
+        meshes = W.Workflow(name="Contours by model")
+        src = meshes.add(W.input_node("mesh"))
+        step = meshes.add(W.tool_node(t["contour-lines"], values={"spacing_mm": 2.2}))
+        save = meshes.add(W.save_node(where="folder", folder=str(out)))
+        meshes.connect(src.id, step.id)
+        meshes.connect(step.id, save.id)
+        meshes.set_own(str(self.models[1]), step.id, {"theta": 40.0, "spacing_mm": 3.0})
+        self.step = step.id
+        plates = W.Workflow(name="Cut plates")
+        a = plates.add(W.input_node("svg", mode="fixed", path=str(self.svgs[0])))
+        cut = plates.add(W.tool_node(t["svg-shape-cutter"], values={"shape_source": "file",
+                                                                     "shape_file": str(shape)}))
+        clean = plates.add(W.tool_node(t["svg-overlap-cleaner"]))
+        plates.connect(a.id, cut.id)
+        plates.connect(cut.id, clean.id)
+        flows = [PJ.WorkflowState(meshes.to_dict(), "", [str(m) for m in self.models]),
+                 PJ.WorkflowState(plates.to_dict(), "", [])]
+        self.pr = PJ.Project(name="Winter show", author="Studio Plotter · Zoë", notes="Plates for the show.\n\n"
+                             "– redo the torso at 0.3 mm", page="tool:contour-lines", tools=tools, workflows=flows)
+        self.path = PJ.write(self.pr, d / "winter", self.reg)
+        self.expected = {str(f) for f in [*self.models, *self.svgs, shape, ref]}
+
+    def test_everything_comes_back(self):
+        from atlas_toolkit.core import presets as P
+        from atlas_toolkit.core import workflow as W
+        back = PJ.read(self.path)
+        self.assertEqual(PJ.canonical(back, self.reg), PJ.canonical(self.pr, self.reg))
+        self.assertEqual((back.author, back.notes, back.page), (self.pr.author, self.pr.notes, self.pr.page))
+        self.assertEqual([ts.tool for ts in back.tools], ["contour-lines", "stipple", "mesh-mirror",
+                                                          "svg-shape-cutter"])
+        for ts in back.tools:
+            tool, values, problems = PJ.tool_values(ts, self.reg)
+            self.assertEqual(problems, [], ts.tool)
+            self.assertEqual(PJ.json_values(tool, values), ts.values, ts.tool)
+        stipple = self.reg.tools["stipple"]
+        self.assertTrue(P.matches(stipple, PJ.tool_values(back.tool("stipple"), self.reg)[1], self.preset),
+                        "the preset's values come back as the preset")
+        contour = back.tool("contour-lines")
+        views = [PJ.input_values(self.reg.tools["contour-lines"], inp, contour.tool_version) for inp in contour.inputs]
+        self.assertEqual([(v.get("theta"), v.get("psi")) for v in views], [(60.0, 10.0), (85.0, None), (None, -120.0)])
+        self.assertEqual(contour.output["dir"], str(self.studio / "out"))
+        wfs = [W.Workflow.from_dict(ws.workflow) for ws in back.workflows]
+        self.assertEqual([w.name for w in wfs], ["Contours by model", "Cut plates"])
+        self.assertEqual(wfs[0].own(str(self.models[1]), self.step), {"theta": 40.0, "spacing_mm": 3.0})
+        self.assertEqual(wfs[0].own(str(self.models[0]), self.step), {})
+        self.assertEqual(len(back.workflows[0].batch), 3)
+        statuses = PJ.locate(back, self.path, self.reg)
+        self.assertEqual(PJ.missing(statuses), [])
+        self.assertEqual({os.path.normcase(s.path) for s in statuses if not s.folder},
+                         {os.path.normcase(p) for p in self.expected}, "every file, once, from every slot")
+        doc = json.loads(self.path.read_text(encoding="utf-8"))
+        for path, entry in doc["files"].items():
+            if Path(path).is_file():
+                self.assertEqual(entry["size"], Path(path).stat().st_size, path)
+                self.assertFalse(entry["rel"].startswith(".."), entry["rel"])
+
+    def test_moved_with_its_files_then_edited_by_hand(self):
+        moved = self.tmp / "elsewhere" / "studio"
+        shutil.move(str(self.studio), str(moved))
+        path = moved / self.path.name
+        back = PJ.read(path)
+        statuses = PJ.locate(back, path, self.reg)
+        self.assertEqual(PJ.missing(statuses), [], "found by their place beside the project")
+        self.assertEqual({s.how for s in statuses if not s.folder}, {"relative"})
+        PJ.remap(back, PJ.found_map(statuses), self.reg)
+        self.assertTrue(all(inp.path.startswith(str(moved)) for ts in back.tools for inp in ts.inputs))
+        self.assertTrue(back.workflows[0].batch[0].startswith(str(moved)))
+
+        text = path.read_text(encoding="utf-8")
+        self.assertIn('"author": "Studio Plotter · Zoë"', text, "plain UTF-8 text, readable as it is")
+        self.assertGreater(text.count("\n"), 50, "one setting a line, so it can be read and diffed")
+        doc = json.loads(text)
+        doc["author"] = "Another hand"
+        doc["tools"][0]["values"]["spacing_mm"] = 2.5
+        doc["tools"][0]["values"]["no_such_setting"] = 1
+        path.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
+        again = PJ.read(path)
+        self.assertEqual(again.author, "Another hand")
+        _tool, values, problems = PJ.tool_values(again.tools[0], self.reg)
+        self.assertEqual(values["spacing_mm"], 2.5)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no_such_setting", problems[0])
+
+    def test_author_is_optional_and_older_files_open(self):
+        doc = json.loads(self.path.read_text(encoding="utf-8"))
+        del doc["author"]
+        old = self.tmp / "old.atlasproject"
+        old.write_text(json.dumps(doc), encoding="utf-8")
+        self.assertEqual(PJ.read(old).author, "")
+        self.assertEqual(PJ.summary(self.path, self.reg)["author"], "Studio Plotter · Zoë")
+
+
 class CommandLine(Base):
     def run_cli(self, *args):
         env = dict(os.environ)

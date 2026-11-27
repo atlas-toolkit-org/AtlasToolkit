@@ -9,7 +9,7 @@ never published on its own.
   use with their files, settings, each file's own view (Aim, plane, painted area) and output settings, and the open
   workflow with its files. The files are referenced, not copied. The new **Project** tab (left of Home) has New,
   Open…, Save, Save as… and Back-ups…, the recent projects (ten, plus the ones you pin), what the project holds, its
-  files and notes. **Ctrl+S**, **Ctrl+Shift+S** and **Ctrl+Shift+O** save, save as and open from any page; the
+  files, and its author and notes. **Ctrl+S**, **Ctrl+Shift+S** and **Ctrl+Shift+O** save, save as and open from any page; the
   Workflows page now saves its workflow in the library with **Ctrl+Alt+S**. The title shows the project's name and
   `*` while there are changes to save. Opening a project replaces the session, after asking about unsaved changes.
   A tool joins the project when you use it (files, a changed setting, Output or preset), never by being opened; it

@@ -430,6 +430,39 @@ class ProjectGuiTests(unittest.TestCase):
         self.assertEqual(self.session.notes, "for the show")
         self.assertTrue(self.session.dirty)
 
+    def test_author_and_a_preset_come_back_with_the_models(self):
+        from atlas_toolkit.core import project as PJ
+        from atlas_toolkit.core import samples
+        d = self.folder("author")
+        models = [samples.mesh(d, n) for n in ("bust.stl", "torso.stl", "head.stl")]
+        page = self.win.open_tool("stipple", [str(m) for m in models])
+        self.wait(self.idle)
+        tool, lib = page.tool, self.ctx.presets
+        mine = lib.save_mine(tool, "Soft grain", tool.values({**tool.defaults(), "min_spacing": 0.9, "seed": 7}))
+        self.addCleanup(lib.delete_mine, tool, mine.uid)
+        page.apply_preset(mine.uid)
+        self.win.show_project()
+        pp = self.win.project_page
+        pp.author.setText("  Studio Plotter · Zoë ")
+        self.settle()
+        self.assertEqual(self.session.author, "Studio Plotter · Zoë", "kept without the spaces around it")
+        self.assertTrue(self.session.dirty)
+        path = d / "author.atlasproject"
+        self.assertTrue(self.session._write(path))
+        self.assertEqual(PJ.read(path).author, "Studio Plotter · Zoë")
+
+        self.session.new(ask=False)
+        self.settle()
+        self.assertEqual(pp.author.text(), "")
+        self.assertEqual(page.rows, {})
+        self.assertTrue(self.session.open(path, ask=False))
+        self.wait(self.idle)
+        self.settle()
+        self.assertEqual(pp.author.text(), "Studio Plotter · Zoë")
+        self.assertEqual(list(page.rows), [str(m.resolve()) for m in models])
+        self.assertEqual(page.presets.current_name(), "Soft grain")
+        self.assertFalse(self.session.dirty)
+
     def test_relink_reaches_rows_file_settings_and_the_workflow(self):
         d = self.folder("relink")
         a, b, shape, mesh = self.build_session(d)

@@ -7,7 +7,7 @@ ProjectSession  the project the window holds: what it captures from the pages (e
                 properly, and the missing-files step when a project opens.
 ProjectPage     the Project tab: the project's name and file, New, Open, Save, Save as, Back-ups; the recent
                 projects (pinned first); what the project holds; its files with their state, Locate… and Find missing
-                files…; notes.
+                files…; the author and notes.
 
 A project replaces the session when it opens: tool pages it does not name lose their files, the Workflows page
 shows its workflow. A saved project with changes asks to be saved before another opens or the app quits; an untitled
@@ -26,7 +26,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
-                               QMenu, QMessageBox, QPlainTextEdit, QPushButton, QTreeWidget, QTreeWidgetItem,
+                               QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 from ..core import project as PJ
@@ -55,6 +55,7 @@ class ProjectSession(QObject):
         self.baselines: dict = {}           # tool id -> its settings and Output when first seen (or since it left)
         self._was: set = set()              # the last members: a page lent to a workflow step keeps its place
         self.notes = ""
+        self.author = ""
         self.saved_text = ""
         self.dirty = False
         self._relinked = False              # paths changed on opening: a save keeps them
@@ -130,6 +131,12 @@ class ProjectSession(QObject):
         self._poke()
         self.changed.emit()
 
+    def set_author(self, text: str) -> None:
+        text = text.strip()
+        if text != self.author:
+            self.author = text
+            self._poke()
+
     def set_notes(self, text: str) -> None:
         if text != self.notes:
             self.notes = text
@@ -145,7 +152,8 @@ class ProjectSession(QObject):
     def capture(self) -> PJ.Project:
         """The session as a project: the pages' state on top of what the project already held (its own fields,
         tools this app does not have)."""
-        pr = PJ.Project(name=self.name if self.path else "", notes=self.notes, files=dict(self.project.files),
+        pr = PJ.Project(name=self.name if self.path else "", author=self.author, notes=self.notes,
+                        files=dict(self.project.files),
                         created=self.project.created, saved=self.project.saved, saved_as=self.project.saved_as,
                         toolkit=self.project.toolkit, extra=dict(self.project.extra))
         for tid in self.members:
@@ -213,7 +221,7 @@ class ProjectSession(QObject):
     # ------------------------------------------------------------------ asking
     def has_content(self) -> bool:
         pr = self.capture()
-        return bool(any(t.inputs for t in pr.tools) or pr.workflows or pr.notes)
+        return bool(any(t.inputs for t in pr.tools) or pr.workflows or pr.notes or pr.author)
 
     def confirm_discard(self, action: str = "continue") -> bool:
         """True when the session may be replaced: saved, or the person said so."""
@@ -255,7 +263,7 @@ class ProjectSession(QObject):
             self.win.workflows.clear_session()
         finally:
             self._loading = False
-        self.project, self.path, self.notes = PJ.Project(), None, ""
+        self.project, self.path, self.notes, self.author = PJ.Project(), None, "", ""
         self.fixed = []
         self._reset_baselines()
         self.ctx.settings.set("last_project", "")
@@ -315,6 +323,7 @@ class ProjectSession(QObject):
         self.apply(pr, missing)
         self.project = pr
         self.notes = pr.notes
+        self.author = pr.author
         self.path = None if as_copy else (Path(path) if path else None)
         if self.path is not None:
             self.ctx.settings.set("project_dir", str(self.path.parent))
@@ -654,7 +663,15 @@ class ProjectPage(QWidget):
         self.files.setColumnWidth(0, 90)
         self.files.setColumnWidth(1, 220)
         right.addWidget(self.files, 2)
-        right.addWidget(section_head("Notes"))
+        right.addWidget(section_head("Author and notes"))
+        ah = QHBoxLayout()
+        ah.addWidget(label("Author"))
+        self.author = QLineEdit()
+        self.author.setPlaceholderText("Who made this project (kept in the project file)")
+        self.author.setToolTip("Saved in the project file. Leave it empty to save no name.")
+        self.author.textChanged.connect(lambda t: session.set_author(t))
+        ah.addWidget(self.author, 1)
+        right.addLayout(ah)
         self.notes = QPlainTextEdit()
         self.notes.setPlaceholderText("Notes kept in the project file: what it is for, what is left to do…")
         self.notes.setMaximumHeight(110)
@@ -687,6 +704,10 @@ class ProjectPage(QWidget):
         self.btn_reveal.setEnabled(s.path is not None)
         self.btn_backups.setEnabled(s.path is not None and bool(PJ.backups_for(s.path)))
         self.recover_box.setVisible(s.recovery is not None)
+        if self.author.text().strip() != s.author:
+            self.author.blockSignals(True)
+            self.author.setText(s.author)
+            self.author.blockSignals(False)
         if self.notes.toPlainText() != s.notes:
             self.notes.blockSignals(True)
             self.notes.setPlainText(s.notes)

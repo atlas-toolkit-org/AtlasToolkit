@@ -13,7 +13,7 @@ it captures from the pages, opening and saving). `ui/project_files.py` is the mi
 
 - The **Project** tab (left of Home) has New, Open…, Save, Save as…, Back-ups… and Show in folder; the recent
   projects (ten, plus the ones you pin; right-click to pin, show or remove); what the project holds; its files, each
-  found or missing, with **Locate…** and **Find missing files…**; and notes saved in the project.
+  found or missing, with **Locate…** and **Find missing files…**; and the author and notes saved in the project.
 - **Ctrl+S** saves the project, **Ctrl+Shift+S** saves it as, **Ctrl+Shift+O** opens one, from any page. (The
   Workflows page saves its workflow in the library with Ctrl+Alt+S.) The window's title shows the project's name and
   `*` while it has unsaved changes.
@@ -71,6 +71,7 @@ compressed form would gain nothing, while JSON can be read, compared and mended 
   "readable_by": 1,
   "toolkit": "2.6.0",
   "name": "winter-show",
+  "author": "Studio Plotter",
   "notes": "Plates for the winter show.",
   "created": "2026-11-26T10:12:03+0000",
   "saved": "2026-11-26T11:40:51+0000",
@@ -96,6 +97,7 @@ compressed form would gain nothing, while JSON can be read, compared and mended 
 }
 ```
 
+- `author` (from 2.6.0) and `notes` are free text from the Project page; either may be absent.
 - `values` are the tool's settings in their saved form (`Param.to_json`, or `"auto"`); an input's own `values` hold
   only its per-file settings (`Param.per_input`), and only when that file was given its own.
 - `output` is the page's Output: next to each file or in a folder, the File name template and the format.
