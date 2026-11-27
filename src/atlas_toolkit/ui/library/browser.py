@@ -7,8 +7,9 @@ Two sections, kept apart:
     My assets         the user's own 3D models, images, DEMs and SVGs (core/library.py), referenced where they are
 
     header   title · search · a filter that suits the section (catalogue: where models come from; My assets: type)
-    rail     ATLAS CATALOGUE: All models, the categories, Recently used
-             MY ASSETS: All assets, Favourites, Recently used, Missing (only when some are)
+    rail     ATLAS CATALOGUE: All models, the categories, Recently used            (each heading folds)
+             MY ASSETS: All assets with the Library folders under it, Favourites, Recently used, Missing (only
+             when some are), New folder… (ui/library/rail.py)
     centre   the cards; "Also 3 in My assets ›" when the search finds things in the other section
     right    the chosen one, large: the catalogue's credit and licence, or the asset's name, type, tags, notes, stats
     footer   status · Show folder · the host's buttons (Cancel and Use in a picker; Open in… on the page)
@@ -24,7 +25,7 @@ from pathlib import Path
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QSize, QStringListModel, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit,
+                               QLineEdit, QListView, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QSizePolicy, QSlider, QSplitter, QStackedWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
@@ -38,9 +39,9 @@ from ..theme import icon, label_font, mono, sans
 from ..widgets.common import Segmented, hint
 from . import assets as A
 from .hub import hub as library_hub
+from .rail import CAT_HEAD, MINE_HEAD, NEW_FOLDER, Rail, folder_key, folder_of
 
 CATALOGUE, MINE = "catalogue", "mine"
-HEAD = "__head__"
 
 
 @dataclass
@@ -119,6 +120,9 @@ class LibraryBrowser(QWidget):
         sc = QShortcut(QKeySequence.Delete, self.a_grid)
         sc.setContext(Qt.WidgetWithChildrenShortcut)
         sc.activated.connect(self.remove_assets)
+        sc = QShortcut(QKeySequence.Delete, self.rail)        # in the rail: the folder chosen there, never a view
+        sc.setContext(Qt.WidgetShortcut)
+        sc.activated.connect(self.remove_current_folder)
         self._restore()
 
     # ================================================================== frame
@@ -169,52 +173,37 @@ class LibraryBrowser(QWidget):
         return bar
 
     def _rail(self) -> QWidget:
-        self.rail = QListWidget(objectName="catalogueRail")
-        self.rail.setIconSize(QSize(20, 20))
-        self.rail.setMinimumWidth(228)
-        self.rail.setFrameShape(QFrame.NoFrame)
-        self.rail.setFont(sans(13))
-        self.rail_items: dict = {}
-
-        def head(text):
-            it = QListWidgetItem(text)
-            it.setFlags(Qt.NoItemFlags)
-            it.setFont(label_font(10))
-            it.setForeground(self.theme.q("text-3"))
-            it.setData(Qt.UserRole, HEAD)
-            it.setSizeHint(QSize(180, 34))
-            self.rail.addItem(it)
-            return it
-
-        def row(key, text, ic, tip=""):
-            it = QListWidgetItem(icon(ic, self.theme["text-2"], 20, active=self.theme["accent-text"]), text)
-            it.setData(Qt.UserRole, key)
-            it.setSizeHint(QSize(180, 40))
-            if tip:
-                it.setToolTip(tip)
-            self.rail.addItem(it)
-            self.rail_items[key] = it
-            return it
-
-        self.cat_head = head("ATLAS CATALOGUE")
-        row(ALL, f"All models   {len(self.cat.models())}", "grid")
+        r = self.rail = Rail(self.theme)
+        self.rail_items = r.items
+        cat = r.head(CAT_HEAD, "ATLAS CATALOGUE")
+        r.row(cat, ALL, f"All models   {len(self.cat.models())}", "grid")
         for c in self.cat.categories:
-            row(c.id, f"{c.name}   {len(self.cat.models(c.id))}", c.icon, c.blurb)
-        row(RECENT, "Recently used", "clock")
-        self.mine_head = head("MY ASSETS")
-        row(A.ALL, "All assets", "folder", "Your own files: 3D models, images, DEMs and drawings")
-        row(A.FAV, "Favourites", "star", "The assets you starred")
-        row(A.RECENT, "Recently used", "clock", "The assets you used last, newest first")
-        row(A.MISSING, "Missing", "warn", "Files that are no longer where they were: Locate… them")
+            r.row(cat, c.id, f"{c.name}   {len(self.cat.models(c.id))}", c.icon, c.blurb)
+        r.row(cat, RECENT, "Recently used", "clock")
+        mine = r.head(MINE_HEAD, "MY ASSETS")
+        r.row(mine, A.ALL, "All assets", "layers", "Your own files: 3D models, images, DEMs and drawings. Its "
+              "Library folders are below it; drop cards here to take them out of a folder.", drop=True)
+        r.row(mine, A.FAV, "Favourites", "star", "The assets you starred")
+        r.row(mine, A.RECENT, "Recently used", "clock", "The assets you used last, newest first")
+        r.row(mine, A.MISSING, "Missing", "warn", "Files that are no longer where they were: Locate… them")
+        new = r.row(mine, NEW_FOLDER, "New folder…", "plus", "A Library folder to sort assets into, inside the folder "
+                    "you are viewing. The files on disk stay where they are.")
+        new.setForeground(0, self.theme.q("text-3"))
         if not self.accept.catalogue:            # a caller that takes no 3D model: the catalogue has nothing for it
-            for i in range(self.rail.count()):
-                it = self.rail.item(i)
-                if it is self.mine_head:
-                    break
-                it.setHidden(True)
+            cat.setHidden(True)
+        r.set_folders(self.hub.lib, self._folder_counts())
+        r.fold(self.view_state.get("folded", []))
         self._rail_counts()
-        self.rail.currentItemChanged.connect(self._rail_changed)
-        return self.rail
+        r.currentItemChanged.connect(self._rail_changed)
+        r.itemClicked.connect(self._rail_clicked)
+        r.itemChanged.connect(self._rail_renamed)
+        r.setContextMenuPolicy(Qt.CustomContextMenu)
+        r.customContextMenuRequested.connect(self._rail_menu)
+        r.assets_dropped.connect(self.move_assets)
+        r.folder_dropped.connect(self.move_folder)
+        r.files_dropped.connect(lambda paths, fid: self.add_paths(paths, folder=fid))
+        self.hub.folders_changed.connect(self._folders_changed)
+        return r
 
     def _centre(self) -> QWidget:
         box = QWidget(objectName="catalogueCentre")
@@ -300,6 +289,9 @@ class LibraryBrowser(QWidget):
         self.a_proxy.setSourceModel(self.a_model)
         self.a_proxy.sort(0)
         self.a_grid = self._grid_view()
+        self.a_grid.setDragEnabled(True)                 # cards drag onto a Library folder in the rail
+        self.a_grid.setDragDropMode(QAbstractItemView.DragOnly)
+        self.a_grid.setDefaultDropAction(Qt.CopyAction)
         self.a_delegate = A.AssetCardDelegate(self)
         self.a_grid.setItemDelegate(self.a_delegate)
         self.a_grid.setModel(self.a_proxy)
@@ -411,6 +403,11 @@ class LibraryBrowser(QWidget):
         comp.setFilterMode(Qt.MatchContains)
         self.a_tags.setCompleter(comp)
         v.addWidget(self.a_tags)
+        self.a_some = QLabel(wordWrap=True, textFormat=Qt.RichText)      # several chosen: tags only some have
+        self.a_some.setProperty("class", "hint")
+        self.a_some.linkActivated.connect(self._some_tag)
+        self.a_some.hide()
+        v.addWidget(self.a_some)
         self.a_notes = QPlainTextEdit(placeholderText="Notes")
         self.a_notes.setMaximumHeight(78)
         self.a_notes.setFont(sans(12))
@@ -418,6 +415,12 @@ class LibraryBrowser(QWidget):
         self._notes_timer.timeout.connect(self._notes_edited)
         self.a_notes.textChanged.connect(lambda: None if self._loading_details else self._notes_timer.start())
         v.addWidget(self.a_notes)
+        self.b_note = QPushButton("Add to their notes")
+        self.b_note.setIcon(icon("plus", self.theme["text-2"], 16))
+        self.b_note.setToolTip("Adds this line after the notes each chosen asset already has")
+        self.b_note.clicked.connect(self._note_many)
+        self.b_note.hide()
+        v.addWidget(self.b_note, 0, Qt.AlignLeft)
         self.a_facts = QLabel(wordWrap=True, textFormat=Qt.RichText)
         self.a_facts.setFont(sans(12))
         self.a_facts.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -433,7 +436,7 @@ class LibraryBrowser(QWidget):
         self.b_forget = QPushButton("Remove from Library")
         self.b_forget.setProperty("variant", "ghost")
         self.b_forget.setToolTip("Take it out of the Library. The file itself stays where it is.  (Del)")
-        self.b_forget.clicked.connect(self.remove_assets)
+        self.b_forget.clicked.connect(self.remove_chosen)
         for b in (self.b_locate, self.b_reveal):
             row.addWidget(b)
         row.addStretch(1)
@@ -490,7 +493,9 @@ class LibraryBrowser(QWidget):
             kind = self.accept.assets[0] if len(self.accept.assets) == 1 else "all"
         self.type_seg.set_value(kind)
         self.a_proxy.set(kind=kind)
-        it = self.rail_items.get(want) or self.rail_items.get(ALL if self.accept.catalogue else A.ALL)
+        it = self.rail_items.get(want)
+        if it is None or want in (CAT_HEAD, MINE_HEAD, NEW_FOLDER):
+            it = self.rail_items.get(ALL if self.accept.catalogue else A.ALL)
         self.rail.setCurrentItem(it)
         last = self.view_state.get("model")
         if self.section == CATALOGUE and last:
@@ -501,9 +506,8 @@ class LibraryBrowser(QWidget):
                 self.grid.scrollTo(idx)
         if self.section == MINE and self.view_state.get("asset"):
             self.select_asset(self.view_state["asset"])
-        g, px = self.current_grid()
-        if not g.selectionModel().hasSelection() and px.rowCount():
-            g.setCurrentIndex(px.index(0, 0))
+        if self.section == CATALOGUE and not self.grid.selectionModel().hasSelection() and self.proxy.rowCount():
+            self.grid.setCurrentIndex(self.proxy.index(0, 0))
         self._selection_changed()
         QTimer.singleShot(0, self.check_assets)
 
@@ -511,8 +515,8 @@ class LibraryBrowser(QWidget):
         sel = self.selected_models()
         asel = self.selected_assets()
         cur = self.rail.currentItem()
-        self.view_state.update({"category": cur.data(Qt.UserRole) if cur else ALL, "size": self.card_size,
-                                "kind": self.a_proxy.kind,
+        self.view_state.update({"category": cur.data(0, Qt.UserRole) if cur else ALL, "size": self.card_size,
+                                "kind": self.a_proxy.kind, "folded": self.rail.folded(),
                                 "model": sel[0].id if sel else self.view_state.get("model"),
                                 "asset": asel[0].id if asel else self.view_state.get("asset")})
         self.ctx.settings.set(self.state_key, self.view_state)
@@ -555,10 +559,10 @@ class LibraryBrowser(QWidget):
         self._also()
 
     def _afilter(self, **kw) -> None:
+        """My assets never chooses a card by itself: with none chosen, the details and Remove from Library are
+        about the view or folder in the rail, so nothing is removed that the user did not pick."""
         self.a_proxy.set(**kw)
         self._empty_assets()
-        if self.a_proxy.rowCount() and not self.a_grid.selectionModel().hasSelection():
-            self.a_grid.setCurrentIndex(self.a_proxy.index(0, 0))
         self._selection_changed()
         self._also()
 
@@ -574,6 +578,9 @@ class LibraryBrowser(QWidget):
             text = "Every file is where the Library expects it."
         elif self.a_proxy.scope == A.FAV:
             text = "No favourites yet: star an asset in its details to find it here."
+        elif folder_of(self.a_proxy.scope) and not self.a_proxy.query and self.a_proxy.kind == "all":
+            text = ("This folder is empty. Drag cards onto it in the rail, or drop files here while it is open. "
+                    "Remove folder from Library takes it away.")
         else:
             text = "Nothing matches. Clear the search, or show every type."
         self.a_empty.setText(text)
@@ -584,9 +591,8 @@ class LibraryBrowser(QWidget):
         self.empty.setVisible(self.proxy.rowCount() == 0)
         self.a_proxy.set(query=text)
         self._empty_assets()
-        g, px = self.current_grid()
-        if px.rowCount() and not g.selectionModel().hasSelection():
-            g.setCurrentIndex(px.index(0, 0))
+        if self.section == CATALOGUE and self.proxy.rowCount() and not self.grid.selectionModel().hasSelection():
+            self.grid.setCurrentIndex(self.proxy.index(0, 0))
         self._selection_changed()
         self._also()
 
@@ -624,18 +630,40 @@ class LibraryBrowser(QWidget):
         counts = len(self.hub.lib.assets)
         missing = len(self.hub.missing()) if self.hub.statuses else 0
         favs = sum(1 for a in self.hub.lib.assets if a.favourite)
-        self.rail_items[A.ALL].setText(f"All assets   {counts}")
-        self.rail_items[A.FAV].setText(f"Favourites   {favs}" if favs else "Favourites")
+        self.rail.blockSignals(True)                  # a label set here is no rename
+        self.rail_items[A.ALL].setText(0, f"All assets   {counts}")
+        self.rail_items[A.FAV].setText(0, f"Favourites   {favs}" if favs else "Favourites")
         it = self.rail_items[A.MISSING]
-        it.setText(f"Missing   {missing}")
-        it.setIcon(icon("warn", self.theme["warning"], 20, active=self.theme["accent-text"]))
+        it.setText(0, f"Missing   {missing}")
+        it.setIcon(0, icon("warn", self.theme["warning"], 20, active=self.theme["accent-text"]))
+        self.rail.blockSignals(False)
         it.setHidden(missing == 0 and self.rail.currentItem() is not it)
 
     def _rail_changed(self, cur, _prev=None) -> None:
         if cur is None:
             return
-        key = cur.data(Qt.UserRole)
-        if key == HEAD:
+        key = cur.data(0, Qt.UserRole)
+        if key in (CAT_HEAD, MINE_HEAD):
+            return
+        if key == NEW_FOLDER:                            # a row that acts: back to where we were, then make one
+            back = self.rail_items.get(self.a_proxy.scope) if self.section == MINE else None
+            parent = folder_of(self.a_proxy.scope) if self.section == MINE else ""
+            self.rail.blockSignals(True)
+            self.rail.setCurrentItem(back or _prev)
+            self.rail.blockSignals(False)
+            QTimer.singleShot(0, lambda: self.new_folder(parent or ""))
+            return
+        fid = folder_of(key)
+        if fid:                                          # a Library folder: it and its subfolders
+            self._set_section(MINE)
+            self.cat_title.setText(self.hub.lib.get_folder(fid).name)
+            path = self.hub.lib.folder_path(fid)
+            self.cat_blurb.setText((f"In My assets / {path}. " if " / " in path else "")
+                                   + "What this folder and its subfolders hold. Drop cards or files on a folder "
+                                     "to put them there; right-click a folder to rename, move or delete it.")
+            self.a_grid.clearSelection()
+            self._afilter(scope=key)
+            self.a_grid.scrollToTop()
             return
         if str(key).startswith("mine:"):
             self._set_section(MINE)
@@ -668,6 +696,14 @@ class LibraryBrowser(QWidget):
         self._filter(category=key)
         self.grid.scrollToTop()
         self._selection_changed()
+
+    def _rail_clicked(self, it, _col=0) -> None:
+        """A click on a My assets row, even the one already shown, puts its details back: the chosen cards are let
+        go, so Remove from Library then means that folder (or nothing, for a view)."""
+        key = it.data(0, Qt.UserRole)
+        if self.section == MINE and str(key).startswith("mine:") and key != NEW_FOLDER                 and self.a_grid.selectionModel().hasSelection():
+            self.a_grid.clearSelection()
+            self._selection_changed()
 
     def _resize_cards(self, v: int) -> None:
         self.card_size = v
@@ -719,7 +755,10 @@ class LibraryBrowser(QWidget):
                 gone = [a for a in sel if self.hub.unavailable(a)]
                 self._say(f"{len(gone)} of these files cannot be found: Locate… them first." if gone else
                           ("" if n else ("Pick a file." if self.a_proxy.rowCount() else "")))
-            self._show_asset(sel)
+            if sel:
+                self._show_asset(sel)
+            else:
+                self._show_view()
 
     def _show_many(self, sel) -> None:
         self.big.set_pixmap(None)
@@ -768,24 +807,40 @@ class LibraryBrowser(QWidget):
         self._loading_details = True
         try:
             one = sel[0] if len(sel) == 1 else None
-            for w in (self.a_name, self.a_star, self.a_kind, self.a_tags, self.a_notes):
+            many = len(sel) > 1
+            for w in (self.a_name, self.a_star, self.a_kind):          # one asset's own: never several at once
                 w.setEnabled(one is not None)
+            for w in (self.a_tags, self.a_notes):                      # tags and a note line: several at once too
+                w.setEnabled(bool(sel))
+            self.b_note.setVisible(many)
             self.b_locate.setVisible(bool(sel) and any(self.hub.unavailable(a) for a in sel))
             self.b_reveal.setEnabled(bool(sel) and not all(self.hub.unavailable(a) for a in sel))
             self.b_forget.setEnabled(bool(sel))
             self.b_forget.setText("Remove from Library" if len(sel) <= 1 else f"Remove {len(sel)} from Library")
+            self.b_forget.setToolTip("Take the chosen assets out of the Library. The files stay where they are.  (Del)")
+            self.tag_model.setStringList(self.hub.lib.tags())
             if one is None:
                 self.a_big.set_pixmap(None)
                 self.a_name.setText(f"{len(sel)} files" if sel else "")
                 self.a_star.setChecked(False)
                 self.a_kind.clear()
-                self.a_tags.setText("")
+                shared, self._some = self._tag_split(sel)
+                self.a_tags.setText(", ".join(shared))
+                self.a_tags.setPlaceholderText("Tags they all have: add or delete one here for all of them"
+                                               if many else "Tags, separated by commas")
+                self._show_some(len(sel))
                 self.a_notes.setPlainText("")
+                self.a_notes.setPlaceholderText(f"A line to add to the notes of all {len(sel)}" if many else "Notes")
                 self.a_state.setText("")
-                self.a_facts.setText(", ".join(a.title for a in sel[:8]) + ("…" if len(sel) > 8 else ""))
+                self.a_facts.setText(", ".join(_esc(a.title) for a in sel[:8]) + ("…" if len(sel) > 8 else ""))
                 self._star_icon()
                 return
+            self._some = []
+            self.a_some.hide()
+            self.a_tags.setPlaceholderText("Tags, separated by commas")
+            self.a_notes.setPlaceholderText("Notes")
             a = one
+            self.a_name.setToolTip("The name shown in the Library (the file keeps its own name)")
             tp = self.hub.lib.thumb_path(a)
             self.a_big.set_pixmap(QPixmap(str(tp)) if tp and tp.is_file() else None)
             self.a_name.setText(a.title)
@@ -798,7 +853,6 @@ class LibraryBrowser(QWidget):
                     self.a_kind.addItem(kind_label(k), k)
             self.a_kind.setCurrentIndex(max(0, self.a_kind.findData(a.kind)))
             self.a_kind.setEnabled(self.a_kind.count() > 1)
-            self.tag_model.setStringList(self.hub.lib.tags())
             self.a_tags.setText(", ".join(a.tags))
             self.a_notes.setPlainText(a.notes)
             st = self.hub.status_of(a)
@@ -816,6 +870,8 @@ class LibraryBrowser(QWidget):
             facts = []
             if a.stats:
                 facts.append(f"<span style='{mono_style}'>{_esc(summary(a.kind, a.stats))}</span>")
+            if a.folder_id:
+                facts.append(f"In the folder {_esc(self.hub.lib.folder_path(a.folder_id))}")
             facts.append(f"<span style='color:{self.theme['text-3']}'>{_esc(display_path(a.path))}</span>")
             if a.made_with:
                 t = self.ctx.registry.tools.get(a.made_with)
@@ -825,6 +881,145 @@ class LibraryBrowser(QWidget):
             self.a_facts.setText("<br>".join(facts))
         finally:
             self._loading_details = False
+
+    def _show_view(self) -> None:
+        """No card chosen: the details are about what the rail shows. A Library folder can be renamed here and
+        removed with Remove folder from Library; All assets, Favourites, Recently used and Missing are views of the
+        Library and are never removed."""
+        self._loading_details = True
+        try:
+            fid = self.current_folder_id()
+            lib = self.hub.lib
+            cur = self.rail.currentItem()
+            key = cur.data(0, Qt.UserRole) if cur is not None else A.ALL
+            self.a_big.set_pixmap(None)
+            self.a_star.setChecked(False)
+            self._star_icon()
+            self.a_kind.clear()
+            self._some = []
+            self.a_some.hide()
+            self.b_note.hide()
+            self.a_tags.setText("")
+            self.a_notes.setPlainText("")
+            self.a_tags.setPlaceholderText("Tags: choose cards to tag them")
+            self.a_notes.setPlaceholderText("Notes: choose a card")
+            for w in (self.a_star, self.a_kind, self.a_tags, self.a_notes):
+                w.setEnabled(False)
+            self.b_locate.hide()
+            self.b_reveal.setEnabled(False)
+            muted = self.theme["text-3"]
+            if fid:
+                f = lib.get_folder(fid)
+                inside = lib.assets_in(fid)
+                subs = len(lib.descendants(fid)) - 1
+                self.a_name.setEnabled(True)
+                self.a_name.setText(f.name)
+                self.a_name.setToolTip("The folder's name in the Library (no folder on disk changes)")
+                self.a_state.setText("Library folder")
+                kinds = {}
+                for a in inside:
+                    kinds[a.kind] = kinds.get(a.kind, 0) + 1
+                what = ", ".join(f"{n} {kind_label(k, n != 1).lower() if k != 'mesh' else kind_label(k, n != 1)}"
+                                 for k, n in sorted(kinds.items(), key=lambda kv: ORDER.index(kv[0])))
+                facts = [f"My assets / {_esc(lib.folder_path(fid))}",
+                         f"{len(inside)} asset{'s' if len(inside) != 1 else ''}"
+                         + (f" ({_esc(what)})" if what else "")
+                         + (f" in it and {subs} subfolder{'s' if subs != 1 else ''}" if subs else ""),
+                         f"<span style='color:{muted}'>Choose cards to see or edit them. Removing the folder takes "
+                         "it and what it holds out of the Library; the files stay on disk.</span>"]
+                self.a_facts.setText("<br>".join(facts))
+                self.b_forget.setEnabled(True)
+                self.b_forget.setText("Remove folder from Library…")
+                self.b_forget.setToolTip("Remove this Library folder, its subfolders and their assets from the "
+                                         "Library, after asking. The files stay where they are.  (Del in the rail)")
+                return
+            names = {A.ALL: "All assets", A.FAV: "Favourites", A.RECENT: "Recently used", A.MISSING: "Missing"}
+            self.a_name.setEnabled(False)
+            self.a_name.setText(names.get(key, "My assets"))
+            self.a_name.setToolTip("")
+            self.a_state.setText("")
+            n = self.a_proxy.rowCount()
+            self.a_facts.setText(f"{n} asset{'s' if n != 1 else ''} shown<br><span style='color:{muted}'>Choose "
+                                 "cards to see, edit or remove them. This is a view of the Library: it cannot be "
+                                 "removed.</span>")
+            self.b_forget.setEnabled(False)
+            self.b_forget.setText("Remove from Library")
+            self.b_forget.setToolTip("Choose cards to remove them, or a Library folder in the rail. All assets, "
+                                     "Favourites, Recently used and Missing are views of the Library and stay.")
+        finally:
+            self._loading_details = False
+
+    def current_folder_id(self) -> str:
+        """The Library folder chosen in the rail ("" when the rail shows a view or the catalogue)."""
+        return self.current_folder() if self.section == MINE else ""
+
+    def remove_chosen(self) -> None:
+        """The details' Remove button: the chosen cards, else the folder chosen in the rail; never a view."""
+        if self.selected_assets():
+            self.remove_assets()
+        else:
+            self.remove_current_folder()
+
+    def remove_current_folder(self) -> bool:
+        fid = self.current_folder_id()
+        if not fid:
+            if self.section == MINE:
+                self._say("All assets, Favourites, Recently used and Missing are views of the Library: they stay. "
+                          "Choose cards, or a Library folder, to remove.")
+            return False
+        return self.delete_folder(fid)
+
+    @staticmethod
+    def _tag_split(sel) -> tuple[list, list]:
+        """The tags every chosen asset has, and [(tag, how many have it)] for those only some have."""
+        count, name = {}, {}
+        for a in sel:
+            for t in {t.lower(): t for t in a.tags}.values():
+                count[t.lower()] = count.get(t.lower(), 0) + 1
+                name.setdefault(t.lower(), t)
+        shared = [name[k] for k, c in count.items() if c == len(sel)]
+        some = sorted(((name[k], c) for k, c in count.items() if c < len(sel)), key=lambda x: x[0].lower())
+        return shared, some
+
+    def _show_some(self, n: int) -> None:
+        if not self._some:
+            self.a_some.hide()
+            return
+        acc = self.theme["accent-text"]
+        bits = [f"{_esc(t)} <span style='color:{self.theme['text-4']}'>{c}/{n}</span> "
+                f"<a href='all:{i}' style='color:{acc}; text-decoration:none'>+ all</a> "
+                f"<a href='none:{i}' style='color:{acc}; text-decoration:none'>× none</a>"
+                for i, (t, c) in enumerate(self._some)]
+        self.a_some.setText("On some of them:&nbsp; " + " &nbsp;·&nbsp; ".join(bits))
+        self.a_some.show()
+
+    def _some_tag(self, href: str) -> None:
+        """A tag only some of the chosen have: give it to all, or take it from all."""
+        how, _, i = href.partition(":")
+        try:
+            tag = self._some[int(i)][0]
+        except (ValueError, IndexError):
+            return
+        sel = self.selected_assets()
+        ids = [a.id for a in sel]
+        if how == "all":
+            self.hub.tag_many(ids, add=[tag])
+            self._say(f"Every chosen asset is tagged {tag}.")
+        else:
+            self.hub.tag_many(ids, drop=[tag])
+            self._say(f"The tag {tag} is off the chosen assets.")
+        self._show_asset(self.selected_assets())
+
+    def _note_many(self) -> None:
+        sel = self.selected_assets()
+        line = self.a_notes.toPlainText().strip()
+        if len(sel) < 2 or not line:
+            return
+        n = self.hub.note_many([a.id for a in sel], line)
+        self._loading_details = True
+        self.a_notes.setPlainText("")
+        self._loading_details = False
+        self._say(f"Added the line to the notes of {n} assets.")
 
     def _star_icon(self) -> None:
         on = self.a_star.isChecked()
@@ -836,6 +1031,17 @@ class LibraryBrowser(QWidget):
         return sel[0] if len(sel) == 1 else None
 
     def _name_edited(self) -> None:
+        if self._loading_details:
+            return
+        if not self.selected_assets():                  # no card chosen: the field names the folder shown
+            fid = self.current_folder_id()
+            text = self.a_name.text().strip()
+            f = self.hub.lib.get_folder(fid)
+            if f is not None and text and text != f.name:
+                self.hub.rename_folder(fid, text)
+                self.cat_title.setText(self.hub.lib.get_folder(fid).name)
+                self._show_view()
+            return
         a = self._one()
         if a is None or self._loading_details:
             return
@@ -861,10 +1067,23 @@ class LibraryBrowser(QWidget):
         self._show_asset([a])
 
     def _tags_edited(self) -> None:
-        a = self._one()
-        if a is None or self._loading_details:
+        if self._loading_details:
             return
         from ...core.library import _tags
+        sel = self.selected_assets()
+        if len(sel) > 1:                                 # the shared tags: what was added or deleted, for all
+            shared, _some = self._tag_split(sel)
+            new = _tags(self.a_tags.text())
+            old_low, new_low = {t.lower() for t in shared}, {t.lower() for t in new}
+            add = [t for t in new if t.lower() not in old_low]
+            drop = [t for t in shared if t.lower() not in new_low]
+            if add or drop:
+                self.hub.tag_many([a.id for a in sel], add=add, drop=drop)
+                self._show_asset(self.selected_assets())
+            return
+        a = self._one()
+        if a is None:
+            return
         tags = _tags(self.a_tags.text())
         if tags != a.tags:
             self.hub.update(a.id, tags=tags)
@@ -905,11 +1124,41 @@ class LibraryBrowser(QWidget):
         if self.section == MINE:
             self._show_asset(self.selected_assets())
 
-    def add_paths(self, paths: list, source: str = "") -> object:
-        res = self.hub.add(paths, source=source)
-        it = self.rail_items.get(A.ALL)
-        if self.section != MINE and it is not None:
-            self.rail.setCurrentItem(it)
+    def current_folder(self) -> str:
+        """The Library folder being viewed ("" : the top level, also for Favourites, Recent and Missing)."""
+        cur = self.rail.currentItem()
+        return (folder_of(cur.data(0, Qt.UserRole)) or "") if cur is not None else ""
+
+    def _ask_mirror(self, dirs: list, folder: str) -> bool | None:
+        """A folder from disk: keep its subfolders as Library folders (True), or every file here (False)?"""
+        here = self.hub.lib.get_folder(folder).name if folder else "My assets"
+        name = Path(dirs[0]).name if len(dirs) == 1 else f"these {len(dirs)} folders"
+        box = QMessageBox(QMessageBox.Question, "Add a folder", f"Keep the folders of {name}?",
+                          QMessageBox.Cancel, self.window())
+        box.setInformativeText(f"Keep folders: {name} becomes a Library folder in {here}, with its subfolders.\n"
+                               f"All in {here}: every file goes straight into {here}.\n"
+                               "Either way the files stay where they are on disk.")
+        keep = box.addButton("Keep folders", QMessageBox.AcceptRole)
+        flat = box.addButton(f"All in {here}", QMessageBox.ActionRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        return True if box.clickedButton() is keep else False if box.clickedButton() is flat else None
+
+    def add_paths(self, paths: list, source: str = "", folder: str | None = None,
+                  mirror: bool | None = None) -> object:
+        """Add files and folders from disk into a Library folder (the one viewed when not given). A folder from
+        disk asks whether its subfolders become Library folders, unless `mirror` says."""
+        folder = self.current_folder() if folder is None else folder
+        dirs = [p for p in paths if Path(p).is_dir()]
+        if dirs and mirror is None:
+            mirror = self._ask_mirror(dirs, folder)
+            if mirror is None:
+                return None
+        res = self.hub.add(paths, source=source, folder=folder, mirror=bool(mirror))
+        target = self.rail_items.get(folder_key(folder))
+        scope = folder_of(self.a_proxy.scope) if self.section == MINE else None
+        if target is not None and (scope is None or folder not in self.hub.lib.descendants(scope)):
+            self.rail.setCurrentItem(target)          # show where they went
         if res.added and self.type_seg.value() not in ("all", res.added[0].kind):
             self.type_seg.set_value("all")
             self._afilter(kind="all")
@@ -1000,6 +1249,9 @@ class LibraryBrowser(QWidget):
             m = QMenu(self)
             m.addAction(icon("plus", self.theme["text-2"], 16), "Add files…", self.add_files)
             m.addAction(icon("folder", self.theme["text-2"], 16), "Add folder…", self.add_folder)
+            m.addSeparator()
+            m.addAction(icon("plus", self.theme["text-2"], 16), "New Library folder…",
+                        lambda: self.new_folder(self.current_folder()))
             m.exec(self.a_grid.viewport().mapToGlobal(pos))
             return
         if not self.a_grid.selectionModel().isSelected(idx):
@@ -1015,6 +1267,7 @@ class LibraryBrowser(QWidget):
         if any(self.hub.unavailable(a) for a in sel):
             m.addAction(icon("search", th, 16), "Locate…", self.locate_selected)
         m.addAction(icon("folder", th, 16), "Show in folder", self._reveal_selected).setEnabled(bool(ok))
+        self.fill_move_menu(m.addMenu(icon("layers", th, 16), "Move to"), [a.id for a in sel])
         if len(sel) == 1:
             a = sel[0]
             m.addAction(icon("star", th, 16), "Remove the star" if a.favourite else "Favourite",
@@ -1022,6 +1275,153 @@ class LibraryBrowser(QWidget):
         m.addSeparator()
         m.addAction(icon("trash", th, 16), "Remove from Library…", self.remove_assets)
         m.exec(self.a_grid.viewport().mapToGlobal(pos))
+
+    # ------------------------------------------------------------------ Library folders
+    def _folder_counts(self) -> dict:
+        """{folder id: assets in it and its subfolders}."""
+        lib = self.hub.lib
+        direct: dict = {}
+        for a in lib.assets:
+            direct[a.folder_id] = direct.get(a.folder_id, 0) + 1
+        return {f.id: sum(direct.get(x, 0) for x in lib.descendants(f.id)) for f in lib.folders}
+
+    def _folders_changed(self) -> None:
+        if not self.rail.set_folders(self.hub.lib, self._folder_counts()):
+            self.rail.setCurrentItem(self.rail_items[A.ALL])     # the folder shown is gone
+        cur = self.rail.currentItem()
+        key = cur.data(0, Qt.UserRole) if cur is not None else None
+        if self.section == MINE and key and key != self.a_proxy.scope:
+            self._rail_changed(cur)                          # the rail moved while it was rebuilt: follow it
+        else:
+            self.a_proxy.set()                               # a folder's scope may hold more or fewer folders now
+            self._empty_assets()
+
+    def new_folder(self, parent: str = "", name: str = "New folder", edit: bool = True):
+        """A Library folder inside `parent`, chosen in the rail, its name ready to type."""
+        f = self.hub.add_folder(name, parent)
+        it = self.rail_items.get(folder_key(f.id))
+        if it is not None:
+            if it.parent() is not None:
+                it.parent().setExpanded(True)
+            self.rail.setCurrentItem(it)
+            if edit:
+                self.rail.editItem(it, 0)
+        return f
+
+    def _rail_renamed(self, it, _col=0) -> None:
+        fid = folder_of(it.data(0, Qt.UserRole))
+        if not fid:
+            return
+        name = it.text(0).strip()
+        if name and name != it.data(0, Qt.UserRole + 1):
+            self.hub.rename_folder(fid, name)                    # rebuilds the rail, with a free name
+            if self.current_folder() == fid:
+                self.cat_title.setText(self.hub.lib.get_folder(fid).name)
+        else:
+            self.rail.blockSignals(True)
+            it.setText(0, it.data(0, Qt.UserRole + 1))
+            self.rail.blockSignals(False)
+
+    def delete_folder(self, fid: str, ask: bool = True) -> bool:
+        lib = self.hub.lib
+        f = lib.get_folder(fid)
+        if f is None:
+            return False
+        subs, n = len(lib.descendants(fid)) - 1, len(lib.assets_in(fid))
+        if ask:
+            box = QMessageBox(QMessageBox.Warning, "Remove folder from Library",
+                              f"Remove the folder “{f.name}” from the Library?", QMessageBox.Cancel, self.window())
+            if n or subs:
+                what = [f"{n} asset{'s' if n != 1 else ''}"] + ([f"{subs} subfolder{'s' if subs != 1 else ''}"]
+                                                               if subs else [])
+                box.setInformativeText(f"The {' and '.join(what)} in it leave the Library too, with their names, "
+                                       "tags and notes; this cannot be undone. The files stay where they are on disk.")
+            else:
+                box.setInformativeText("It is empty. No file on disk changes.")
+            ok = box.addButton("Remove folder", QMessageBox.DestructiveRole)
+            box.setDefaultButton(QMessageBox.Cancel)
+            box.exec()
+            if box.clickedButton() is not ok or lib.get_folder(fid) is None:
+                return False
+        parent = f.parent if lib.get_folder(f.parent) else ""
+        showing = self.current_folder_id() in lib.descendants(fid)
+        folders, gone = self.hub.delete_folder(fid)
+        if showing:                                      # it was open: land on the folder that held it
+            self.rail.setCurrentItem(self.rail_items.get(folder_key(parent)) or self.rail_items[A.ALL])
+        self._say(f"Removed {folders} folder{'s' if folders != 1 else ''} and {gone} asset{'s' if gone != 1 else ''}"
+                  " from the Library. The files are where they were.")
+        return True
+
+    def move_assets(self, ids: list, fid: str) -> int:
+        n = self.hub.move_assets(ids, fid)
+        where = self.hub.lib.folder_path(fid) or "the top of My assets"
+        self._say(f"Moved {n} asset{'s' if n != 1 else ''} to {where}." if n else f"Already in {where}.")
+        return n
+
+    def move_folder(self, fid: str, parent: str) -> bool:
+        lib = self.hub.lib
+        if parent and parent in lib.descendants(fid):
+            self._say("A folder cannot go inside itself.", "warning")
+            return False
+        ok = self.hub.move_folder(fid, parent)
+        if ok:
+            self._say(f"Moved the folder to {lib.folder_path(parent) or 'the top of My assets'}.")
+        return ok
+
+    def fill_move_menu(self, menu: QMenu, ids: list) -> None:
+        """Move to: the top level, every Library folder (indented by depth), or a new folder."""
+        th = self.theme["text-2"]
+        lib = self.hub.lib
+        menu.addAction(icon("layers", th, 16), "My assets (top level)", lambda: self.move_assets(ids, ""))
+
+        def grow(fid, depth):
+            for f in lib.children(fid):
+                menu.addAction(icon("folder", th, 16), "    " * depth + f.name,
+                               lambda fid=f.id: self.move_assets(ids, fid))
+                grow(f.id, depth + 1)
+        grow("", 0)
+        menu.addSeparator()
+
+        def to_new():
+            f = self.new_folder(self.current_folder(), edit=False)
+            self.move_assets(ids, f.id)
+            it = self.rail_items.get(folder_key(f.id))
+            if it is not None:
+                self.rail.setCurrentItem(it)
+                self.rail.editItem(it, 0)
+        menu.addAction(icon("plus", th, 16), "New folder…", to_new)
+
+    def _rail_menu(self, pos) -> None:
+        it = self.rail.itemAt(pos)
+        key = it.data(0, Qt.UserRole) if it is not None else None
+        fid = folder_of(key)
+        if fid is None and key not in (MINE_HEAD, NEW_FOLDER):
+            return
+        th = self.theme["text-2"]
+        m = QMenu(self)
+        if fid:
+            m.addAction(icon("plus", th, 16), "New folder inside", lambda: self.new_folder(fid))
+            m.addAction(icon("pen", th, 16), "Rename  (F2)", lambda: self.rail.editItem(it, 0))
+            move = m.addMenu(icon("layers", th, 16), "Move to")
+            lib = self.hub.lib
+            inside = lib.descendants(fid)
+            if lib.get_folder(fid).parent:
+                move.addAction(icon("layers", th, 16), "My assets (top level)", lambda: self.move_folder(fid, ""))
+
+            def grow(parent, depth):
+                for f in lib.children(parent):
+                    if f.id in inside:
+                        continue
+                    move.addAction(icon("folder", th, 16), "    " * depth + f.name,
+                                   lambda to=f.id: self.move_folder(fid, to))
+                    grow(f.id, depth + 1)
+            grow("", 0)
+            move.setEnabled(bool(move.actions()))
+            m.addSeparator()
+            m.addAction(icon("trash", th, 16), "Remove folder from Library…", lambda: self.delete_folder(fid))
+        else:
+            m.addAction(icon("plus", th, 16), "New folder", lambda: self.new_folder(""))
+        m.exec(self.rail.viewport().mapToGlobal(pos))
 
     def fill_open_menu(self, menu: QMenu, paths: list, assets=()) -> None:
         """Tools that take these files, those made for their type first; then the workflow."""
@@ -1210,4 +1610,5 @@ class LibraryBrowser(QWidget):
         self.grid.viewport().update()
         self.a_grid.viewport().update()
         self._star_icon()
+        self.rail.retheme(theme)
         self._rail_counts()

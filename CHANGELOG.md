@@ -37,6 +37,18 @@ never published on its own.
   workflow. Every file chooser now opens the Library (**Library…**), for every input kind, not only 3D models, showing
   what that tool takes; a tool page's right-click adds an input or an output to the Library. Tools say which asset
   types they take (`Inputs.assets`): Raster DEM to Mesh shows DEMs first.
+- **Library folders, folding sections and tags for several.** My assets holds a tree of Library folders under All
+  assets (New folder…, rename with F2, Move to, Remove folder from Library…), for any kind of asset; the files on disk
+  never move.
+  Drag cards or a folder onto a folder, or drop files from disk on one to add them there; a folder shows what it and
+  its subfolders hold, and the search finds folder names. Files you add go into the folder you are viewing, and a
+  folder from disk asks whether its subfolders become Library folders. **Remove from Library** in the details takes
+  the chosen cards, or, with none chosen, the Library folder chosen in the rail (**Remove folder from Library…**: it
+  asks first and says what goes with it; never off the disk). All assets, Favourites, Recently used and Missing are
+  views and are never removed: the button is greyed there. Choosing a rail row no longer chooses a card by itself, so
+  the button always means what is shown. The rail's **ATLAS CATALOGUE** and **MY ASSETS** fold with a
+  click, and stay folded. With several assets chosen, the tags they all have can be edited for all of them, a tag only
+  some have can be given to all or taken from all, and a line can be added to all their notes.
 - **In a workflow, each file keeps its own settings.** A step used to hold one set of settings for every file of a
   run, so aiming one model in **Aim in tool…** moved every other model's view too. Now the step shows and takes the
   selected file's settings: its view (Aim, Up / Front, plane, painted area) is always that file's own, and

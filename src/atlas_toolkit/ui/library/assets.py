@@ -5,13 +5,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QRectF, QSize, QSortFilterProxyModel, Qt
+from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, QRectF, QSize, QSortFilterProxyModel, Qt
 from PySide6.QtGui import QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
 from ...core.library import kind_label
 from ...geom.asset_preview import short, summary
 from ..theme import icon, label_font, mono, qcolor, sans
+from .rail import ASSET_MIME, folder_of
 
 ROLE_ASSET = Qt.UserRole + 2
 ALL, FAV, RECENT, MISSING = "mine:all", "mine:fav", "mine:recent", "mine:missing"
@@ -54,6 +55,23 @@ class AssetList(QAbstractListModel):
     def row_of(self, aid: str) -> int:
         return next((i for i, a in enumerate(self.items) if a.id == aid), -1)
 
+    # cards drag onto a Library folder in the rail
+    def flags(self, index):
+        f = super().flags(index)
+        return f | Qt.ItemIsDragEnabled if index.isValid() else f
+
+    def mimeTypes(self):
+        return [ASSET_MIME]
+
+    def mimeData(self, indexes):
+        ids = list(dict.fromkeys(self.items[i.row()].id for i in indexes if i.isValid()))
+        md = QMimeData()
+        md.setData(ASSET_MIME, "\n".join(ids).encode())
+        return md
+
+    def supportedDragActions(self):
+        return Qt.CopyAction
+
     def refresh(self, aid: str) -> None:
         r = self.row_of(aid)
         if r >= 0:
@@ -68,18 +86,25 @@ class AssetFilter(QSortFilterProxyModel):
         self.kind = "all"                 # all | mesh | image | dem | svg
         self.query = ""
         self.exts: tuple | None = None    # a picker's caller takes only these extensions
+        self.inside: set | None = None    # a Library folder's scope: it and its subfolders
         self.setSortCaseSensitivity(Qt.CaseInsensitive)
 
     def set(self, **kw) -> None:
         if hasattr(self, "beginFilterChange"):
             self.beginFilterChange()
             self.__dict__.update(kw)
+            self._scope()
             self.endFilterChange()
         else:
             self.__dict__.update(kw)
+            self._scope()
             self.invalidateFilter()
         self.invalidate()
         self.sort(0)
+
+    def _scope(self) -> None:
+        fid = folder_of(self.scope)
+        self.inside = self.hub.lib.descendants(fid) if fid else None
 
     def accepts(self, a, kind: bool = True, scope: bool = True) -> bool:
         if self.exts is not None and Path(a.path).suffix.lower() not in self.exts:
@@ -93,7 +118,9 @@ class AssetFilter(QSortFilterProxyModel):
                 return False
             if self.scope == MISSING and not self.hub.unavailable(a):
                 return False
-        return a.matches(self.query)
+            if self.inside is not None and a.folder_id not in self.inside:
+                return False
+        return a.matches(self.query, self.hub.lib.folder_path(a.folder_id)) if self.query else True
 
     def filterAcceptsRow(self, row, parent):
         return self.accepts(self.sourceModel().items[row])

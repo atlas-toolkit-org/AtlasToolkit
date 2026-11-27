@@ -86,6 +86,7 @@ class _Worker(QObject):
 
 class LibraryHub(QObject):
     changed = Signal()                  # assets added, removed or moved: lists rebuild
+    folders_changed = Signal()          # Library folders made, renamed, moved or deleted: the rail rebuilds
     asset_changed = Signal(str)         # one asset's picture, stats, name, tags, star or status
     note = Signal(str, str)             # text, tone: for a status line or a toast
 
@@ -164,13 +165,76 @@ class LibraryHub(QObject):
         self.asset_changed.emit(aid)
 
     # ------------------------------------------------------------------ changing
-    def add(self, paths, source: str = ""):
-        res = self.lib.add(paths, source=source)
+    def add(self, paths, source: str = "", folder: str = "", mirror: bool = False):
+        before = len(self.lib.folders)
+        res = self.lib.add(paths, source=source, folder=folder, mirror=mirror)
         if res.added or res.already:
             self.save_now()
             self.check(res.added + res.already)
+            if len(self.lib.folders) != before:
+                self.folders_changed.emit()
             self.changed.emit()
         return res
+
+    # ------------------------------------------------------------------ Library folders
+    def _folders_done(self, assets_moved: bool = False) -> None:
+        self.save_now()
+        self.folders_changed.emit()
+        if assets_moved:
+            self.changed.emit()
+
+    def add_folder(self, name: str = "New folder", parent: str = ""):
+        f = self.lib.add_folder(name, parent)
+        self._folders_done()
+        return f
+
+    def rename_folder(self, fid: str, name: str) -> bool:
+        ok = self.lib.rename_folder(fid, name)
+        if ok:
+            self._folders_done()
+        return ok
+
+    def move_folder(self, fid: str, parent: str) -> bool:
+        ok = self.lib.move_folder(fid, parent)
+        if ok:
+            self._folders_done(assets_moved=True)
+        return ok
+
+    def delete_folder(self, fid: str) -> tuple[int, int]:
+        gone = {a.id for a in self.lib.assets_in(fid)}
+        folders, n = self.lib.delete_folder(fid)
+        for aid in gone:
+            self.statuses.pop(aid, None)
+            self.errors.pop(aid, None)
+        if folders:
+            self._folders_done(assets_moved=True)
+        return folders, n
+
+    def move_assets(self, ids, fid: str) -> int:
+        n = self.lib.move_assets(ids, fid)
+        if n:
+            self.save_now()
+            self.changed.emit()
+        return n
+
+    # ------------------------------------------------------------------ several at once
+    def tag_many(self, ids, add=(), drop=()) -> int:
+        ids = list(ids)
+        n = self.lib.tag_many(ids, add, drop)
+        if n:
+            self.save()
+            for aid in ids:
+                self.asset_changed.emit(aid)
+        return n
+
+    def note_many(self, ids, line: str) -> int:
+        ids = list(ids)
+        n = self.lib.note_many(ids, line)
+        if n:
+            self.save()
+            for aid in ids:
+                self.asset_changed.emit(aid)
+        return n
 
     def remove(self, ids) -> int:
         n = self.lib.remove(ids)

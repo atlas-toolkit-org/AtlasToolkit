@@ -727,6 +727,26 @@ shows your DEMs; the catalogue appears for 3D tools).
 - **Cards and details:** each asset gets a picture made once in the background (a clay render, the picture itself,
   a hillshade, the drawing's lines) and a few numbers: triangles and size, pixels and bit depth, CRS, pixel size and
   elevation range, sheet size and pens. The details give it a name of its own, **tags**, **notes** and a **star**.
+  With several chosen, the tags field shows the tags they all have: add or delete one there and it changes for all of
+  them; tags only some have are listed below it, **+ all** gives one to all, **× none** takes it from all. A line
+  typed in the notes and **Add to their notes** goes after the notes each one has. Name, type and star stay one
+  asset's own.
+- **Library folders:** All assets holds a tree of folders of your own (the files on disk never move): **New
+  folder…** in the rail, or right-click › New folder inside, Rename (F2), Move to, Remove folder from Library….
+  Drag cards onto a folder (or right-click › **Move to**) to put them there, drag a folder onto another or onto All
+  assets, drop files from disk onto a folder to add them there. Each asset sits in one folder or at the top. A folder
+  shows what it and its subfolders hold, and the search finds folder names too. Files you add go into the folder you are viewing; a
+  folder from disk asks whether its subfolders become Library folders or every file goes into that one. With a
+  folder chosen in the rail and no card chosen, the details are the folder's (its name can be changed there).
+- **Removing:** **Remove from Library** in the details (or Del) takes the chosen cards out of the Library. With no
+  card chosen and a Library folder chosen in the rail, it becomes **Remove folder from Library…**: after asking (it
+  says how many assets and subfolders go with it), the folder, its subfolders and their assets leave the Library,
+  and the rail shows the folder that held it. All assets, Favourites, Recently used and Missing are views of the
+  Library, never removed: with no card chosen the button is greyed. Picking a row in the rail never chooses a card
+  by itself, and a click on the row shown lets the chosen cards go, so the button always means what you see. The
+  files on disk never change.
+- **The rail's two sections fold:** click **ATLAS CATALOGUE** or **MY ASSETS** to fold or unfold it; the Library
+  remembers what was folded.
 - **Finding:** the rail has All assets, Favourites, Recently used and Missing; the bar picks a type (All, 3D models,
   Images, DEMs, SVGs). **Search** looks through names, file names, folders, tags, notes and types; `type:dem`,
   `tag:alps` and `ext:stl` narrow it. When the other section has matches too, a link says so ("Also 3 in My assets").
@@ -734,7 +754,6 @@ shows your DEMs; the catalogue appears for 3D tools).
   one on a drive that is not connected is **Offline**. **Locate…** points to it, and the others that moved with it
   are found too; **Find missing…** searches a folder for all of them. Tools and the workflow that use those files
   follow the new place. A missing file is never used until it is found.
-- **Removing:** **Remove from Library** (or Del) takes assets out of the Library; the files stay where they are.
 - **Open in…** hands the chosen files to a tool that takes them (those made for their type first) or adds them to the
   workflow's files. Setup › Storage › **Library** shows how many assets there are and clears their pictures.
 

@@ -208,6 +208,103 @@ class LibraryTests(unittest.TestCase):
         self.lib.used_paths([mesh.path])
         self.assertEqual({a.id for a in self.lib.recent()}, {mesh.id, svg.id})
 
+    def test_folders_nest_and_hold_their_subfolders_assets(self):
+        lib = self.lib
+        lib.add([self.tmp / "files"])
+        terrain = lib.add_folder("Terrain")
+        alps = lib.add_folder("Alps", terrain.id)
+        self.assertEqual(lib.add_folder("terrain").name, "terrain 2")          # names are free among siblings
+        self.assertEqual(lib.folder_path(alps.id), "Terrain / Alps")
+        dem, mesh = self.by_kind("dem"), self.by_kind("mesh")
+        self.assertEqual(lib.move_assets([dem.id], alps.id), 1)
+        self.assertEqual(lib.move_assets([mesh.id], terrain.id), 1)
+        self.assertEqual({a.kind for a in lib.assets_in(terrain.id)}, {"dem", "mesh"})   # its subfolders' too
+        self.assertEqual([a.kind for a in lib.assets_in(terrain.id, recursive=False)], ["mesh"])
+        self.assertEqual([a.kind for a in lib.find(folder=alps.id)], ["dem"])
+        self.assertEqual([a.kind for a in lib.find("alps")], ["dem"])           # the folder's name is searched
+        # renaming, moving (never into itself)
+        self.assertTrue(lib.rename_folder(alps.id, "Pyrenees"))
+        self.assertEqual(lib.folder_path(alps.id), "Terrain / Pyrenees")
+        self.assertFalse(lib.move_folder(terrain.id, alps.id))                  # inside its own subfolder
+        self.assertTrue(lib.move_folder(alps.id, ""))
+        self.assertEqual(lib.folder_path(alps.id), "Pyrenees")
+        self.assertEqual(lib.move_assets([mesh.id], ""), 1)                     # back to the top level
+        self.assertEqual(mesh.folder_id, "")
+
+    def test_deleting_a_folder_removes_what_it_holds_from_the_library_only(self):
+        lib = self.lib
+        lib.add([self.tmp / "files"])
+        terrain = lib.add_folder("Terrain")
+        alps = lib.add_folder("Alps", terrain.id)
+        lib.move_assets([self.by_kind("dem").id], alps.id)
+        lib.move_assets([self.by_kind("image").id], terrain.id)
+        self.assertEqual(lib.delete_folder(terrain.id), (2, 2))
+        self.assertEqual(lib.folders, [])
+        self.assertEqual(sorted(a.kind for a in lib.assets), ["mesh", "svg"])
+        self.assertTrue(Path(self.files["dem"]).is_file())
+        self.assertTrue(Path(self.files["image"]).is_file())
+
+    def test_folders_are_saved_and_a_broken_tree_is_mended(self):
+        lib = self.lib
+        lib.add([self.files["mesh"], self.files["svg"]])
+        f = lib.add_folder("Heads")
+        lib.move_assets([self.by_kind("mesh").id], f.id)
+        lib.save()
+        data = json.loads(lib.file.read_text(encoding="utf-8"))
+        self.assertEqual(data["folders"], [{"id": f.id, "name": "Heads", "parent": ""}])
+        data["folders"].append({"id": "orphan", "name": "Lost", "parent": "nowhere"})
+        data["folders"].append({"id": "loop", "name": "Loop", "parent": "loop"})
+        data["assets"][1]["folder_id"] = "gone"
+        lib.file.write_text(json.dumps(data), encoding="utf-8")
+        from atlas_toolkit.core.library import Library
+        again = Library.load(lib.file, lib.thumbs)
+        self.assertEqual(again.folder_path(again.get(self.by_kind("mesh").id).folder_id), "Heads")
+        self.assertEqual({x.parent for x in again.folders}, {""})               # orphans and loops: top level
+        self.assertEqual(again.get(self.by_kind("svg").id).folder_id, "")       # a folder that is gone
+        # a file from before folders: every asset at the top level
+        data = json.loads(lib.file.read_text(encoding="utf-8"))
+        data.pop("folders")
+        lib.file.write_text(json.dumps(data), encoding="utf-8")
+        old = Library.load(lib.file, lib.thumbs)
+        self.assertEqual((old.folders, {a.folder_id for a in old.assets}), ([], {""}))
+
+    def test_a_disk_folder_becomes_library_folders_or_goes_flat(self):
+        lib = self.lib
+        box = lib.add_folder("Inbox")
+        res = lib.add([self.tmp / "files"], folder=box.id, mirror=True)
+        self.assertEqual(len(res.added), 4)
+        place = {a.kind: lib.folder_path(a.folder_id) for a in lib.assets}
+        self.assertEqual(place, {"mesh": "Inbox / files / models", "image": "Inbox / files / pictures",
+                                 "dem": "Inbox / files / terrain", "svg": "Inbox / files"})
+        n = len(lib.folders)
+        (self.tmp / "files" / "models" / "more.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        lib.add([self.tmp / "files"], folder=box.id, mirror=True)               # the same folders are used again
+        self.assertEqual(len(lib.folders), n)
+        self.assertEqual(lib.folder_path(lib.by_path(self.tmp / "files" / "models" / "more.obj").folder_id),
+                         "Inbox / files / models")
+        from atlas_toolkit.core.library import Library
+        flat = Library(self.tmp / "flat.json", self.tmp / "thumbs")
+        flat.add([self.tmp / "files"], folder="", mirror=False)
+        self.assertEqual((flat.folders, {a.folder_id for a in flat.assets}), ([], {""}))
+        f = flat.add_folder("Here")
+        extra = self.tmp / "extra.svg"
+        shutil.copy(self.files["svg"], extra)
+        flat.add([extra], folder=f.id)
+        self.assertEqual(flat.by_path(extra).folder_id, f.id)
+
+    def test_tags_and_notes_for_several(self):
+        lib = self.lib
+        lib.add([self.tmp / "files"])
+        a, b = self.by_kind("mesh"), self.by_kind("svg")
+        lib.update(a.id, tags=["round", "Grey"], notes="first")
+        lib.update(b.id, tags=["grey"])
+        self.assertEqual(lib.tag_many([a.id, b.id], add=["Test"], drop=["GREY"]), 2)
+        self.assertEqual((a.tags, b.tags), (["round", "Test"], ["Test"]))
+        self.assertEqual(lib.tag_many([a.id, b.id], add=["test"]), 0)          # letter case aside: already there
+        self.assertEqual(lib.note_many([a.id, b.id], "  for the plotter  "), 2)
+        self.assertEqual((a.notes, b.notes), ("first\nfor the plotter", "for the plotter"))
+        self.assertEqual(lib.note_many([a.id], "   "), 0)
+
     def test_tools_take_asset_types_through_the_contract(self):
         from atlas_toolkit.core.registry import registry
         reg = registry()

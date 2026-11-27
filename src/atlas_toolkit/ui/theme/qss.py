@@ -282,6 +282,7 @@ QMenu::icon {{ padding-left: 6px; }}
 #catalogueRail::item {{ border-radius: 8px; padding: 0 8px; color: {c['text-2']}; border: none; }}
 #catalogueRail::item:hover {{ background: {c['bg-2']}; color: {c['text']}; }}
 #catalogueRail::item:selected {{ background: {c['accent-soft']}; color: {c['accent-text']}; }}
+QTreeWidget#catalogueRail {{ show-decoration-selected: 0; }}
 #catalogueGrid {{ background: transparent; border: none; outline: none; }}
 #catalogueGrid::item, #catalogueGrid::item:selected, #catalogueGrid::item:hover {{ background: transparent;
                                                                                   border: none; }}

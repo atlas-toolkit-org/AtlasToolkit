@@ -9,9 +9,13 @@ Library, the Atlas catalogue, is core/catalogue.py. No Qt: ui/library/ shows it,
     lib.relink(asset, new_path)                # {old: new}, with the other assets that moved the same way
     lib.remove(ids)                            # from the library only: the files stay where they are
     lib.find("type:dem alps")                  # search words over name, file, folder, tags, notes, type
+    f = lib.add_folder("Terrain")              # Library folders: a tree for organising (the files never move)
+    lib.move_assets(ids, f.id)                 # an asset sits in one folder, or at the top level ("")
+    lib.assets_in(f.id)                        # what the folder and its subfolders hold
 
 The file is JSON, `format_version` 1. It only grows by optional keys: readers keep the keys they do not know (each
-asset's `extra`) and write them back. Pictures are cached in cache_dir()/library/thumbs/<thumb>.png, so clearing
+asset's and folder's `extra`) and write them back. `folders` ({id, name, parent}) and each asset's `folder_id` came
+after the first files: a file without them has every asset at the top level. Pictures are cached in cache_dir()/library/thumbs/<thumb>.png, so clearing
 the cache only costs remaking them; the stats live in the file, so a missing asset still shows what it was.
 """
 from __future__ import annotations
@@ -112,10 +116,11 @@ class Asset:
     stats: dict = field(default_factory=dict)
     thumb: str = ""                   # the cached picture's name ("" : not made yet)
     source: str = ""                  # "output:<tool-id>" for a tool's output added from its page
+    folder_id: str = ""               # the Library folder it sits in ("" : the top level of My assets)
     extra: dict = field(default_factory=dict)
 
     KNOWN = ("id", "path", "kind", "kind_auto", "name", "tags", "notes", "favourite", "added", "used", "size", "mtime",
-             "stats", "thumb", "source")
+             "stats", "thumb", "source", "folder_id")
 
     @property
     def title(self) -> str:
@@ -127,6 +132,7 @@ class Asset:
 
     @property
     def folder(self) -> str:
+        """The file's folder on disk (its Library folder is `folder_id`)."""
         return str(Path(self.path).parent)
 
     @property
@@ -155,8 +161,9 @@ class Asset:
                          " ".join(self.tags), self.notes, kind_label(self.kind), " ".join(WORDS.get(self.kind, ())),
                          self.made_with]).lower()
 
-    def matches(self, query: str) -> bool:
-        """All words must match. `type:` (mesh, model, 3d, image, dem, svg …), `tag:` and `ext:` narrow further."""
+    def matches(self, query: str, also: str = "") -> bool:
+        """All words must match. `type:` (mesh, model, 3d, image, dem, svg …), `tag:` and `ext:` narrow further.
+        `also`: more text a plain word may match (its Library folder's path)."""
         for word in query.lower().split():
             key, _, value = word.partition(":")
             if value and key in ("type", "kind", "is"):
@@ -169,9 +176,30 @@ class Asset:
             elif value and key == "ext":
                 if Path(self.path).suffix.lower().lstrip(".") != value.lstrip("."):
                     return False
-            elif word not in self.text():
+            elif word not in self.text() and word not in also.lower():
                 return False
         return True
+
+
+@dataclass
+class Folder:
+    """A Library folder in My assets: a name in a tree (parent "" : the top level). Nothing on disk."""
+    id: str
+    name: str
+    parent: str = ""
+    extra: dict = field(default_factory=dict)
+
+    KNOWN = ("id", "name", "parent")
+
+    def to_dict(self) -> dict:
+        return {**self.extra, "id": self.id, "name": self.name, "parent": self.parent}
+
+    @classmethod
+    def from_dict(cls, d) -> "Folder | None":
+        if not isinstance(d, dict) or not d.get("id") or not str(d.get("name") or "").strip():
+            return None
+        return cls(str(d["id"]), str(d["name"]).strip(), str(d.get("parent") or ""),
+                   {k: v for k, v in d.items() if k not in cls.KNOWN})
 
 
 @dataclass
@@ -197,6 +225,7 @@ class Library:
         self.file = Path(file) if file else paths.data_dir() / FILE
         self.thumbs = Path(thumbs) if thumbs else paths.cache_dir() / "library" / "thumbs"
         self.assets: list[Asset] = []
+        self.folders: list[Folder] = []
         self.extra: dict = {}
         self.note = ""                     # a reading problem, said in words
 
@@ -217,15 +246,32 @@ class Library:
             return lib
         if not isinstance(data, dict):
             return lib
-        lib.extra = {k: v for k, v in data.items() if k not in ("format", "format_version", "assets")}
+        lib.extra = {k: v for k, v in data.items() if k not in ("format", "format_version", "assets", "folders")}
+        for d in data.get("folders") or []:
+            f = Folder.from_dict(d)
+            if f is not None and lib.get_folder(f.id) is None:
+                lib.folders.append(f)
         for d in data.get("assets") or []:
             a = Asset.from_dict(d)
             if a is not None:
                 lib.assets.append(a)
+        lib._mend()
         return lib
+
+    def _mend(self) -> None:
+        """A folder whose parent is gone (or that would hold itself) goes to the top level; so does an asset whose
+        folder is gone. A hand-edited or half-written file never breaks the tree."""
+        ids = {f.id for f in self.folders}
+        for f in self.folders:
+            if f.parent and (f.parent not in ids or f.id in self._ancestors(f.parent)):
+                f.parent = ""
+        for a in self.assets:
+            if a.folder_id and a.folder_id not in ids:
+                a.folder_id = ""
 
     def save(self) -> None:
         _write(self.file, {**self.extra, "format": FORMAT, "format_version": FORMAT_VERSION,
+                           "folders": [f.to_dict() for f in self.folders],
                            "assets": [a.to_dict() for a in self.assets]})
 
     # ------------------------------------------------------------------ reading
@@ -236,10 +282,112 @@ class Library:
         key = same_key(os.path.abspath(str(path)))
         return next((a for a in self.assets if same_key(a.path) == key), None)
 
-    def find(self, query: str = "", kinds: Iterable[str] | None = None, favourites: bool = False) -> list[Asset]:
+    def find(self, query: str = "", kinds: Iterable[str] | None = None, favourites: bool = False,
+             folder: str | None = None) -> list[Asset]:
+        """Assets that match: words (also their Library folder's path), types, the star, inside a folder."""
         kinds = set(kinds) if kinds else None
+        inside = self.descendants(folder) if folder else None
         return [a for a in self.assets if (kinds is None or a.kind in kinds) and (not favourites or a.favourite)
-                and a.matches(query)]
+                and (inside is None or a.folder_id in inside) and a.matches(query, self.folder_path(a.folder_id))]
+
+    # ------------------------------------------------------------------ folders
+    def get_folder(self, fid: str) -> Folder | None:
+        return next((f for f in self.folders if f.id == fid), None) if fid else None
+
+    def children(self, fid: str = "") -> list[Folder]:
+        return sorted((f for f in self.folders if f.parent == fid), key=lambda f: f.name.lower())
+
+    def _ancestors(self, fid: str) -> list[str]:
+        out, seen = [], set()
+        f = self.get_folder(fid)
+        while f is not None and f.id not in seen:
+            seen.add(f.id)
+            out.append(f.id)
+            f = self.get_folder(f.parent)
+        return out
+
+    def descendants(self, fid: str) -> set[str]:
+        """The folder and every folder inside it."""
+        out, todo = {fid}, [fid]
+        while todo:
+            cur = todo.pop()
+            for f in self.folders:
+                if f.parent == cur and f.id not in out:
+                    out.add(f.id)
+                    todo.append(f.id)
+        return out
+
+    def folder_path(self, fid: str) -> str:
+        """The names from the top: "Terrain / Alps" ("" for the top level)."""
+        return " / ".join(self.get_folder(i).name for i in reversed(self._ancestors(fid)))
+
+    def assets_in(self, fid: str, recursive: bool = True) -> list[Asset]:
+        inside = self.descendants(fid) if recursive else {fid}
+        return [a for a in self.assets if a.folder_id in inside]
+
+    def _free_name(self, name: str, parent: str, but: str = "") -> str:
+        taken = {f.name.lower() for f in self.folders if f.parent == parent and f.id != but}
+        name = " ".join(str(name).split()) or "New folder"
+        if name.lower() not in taken:
+            return name
+        n = 2
+        while f"{name} {n}".lower() in taken:
+            n += 1
+        return f"{name} {n}"
+
+    def find_folder(self, name: str, parent: str = "") -> Folder | None:
+        return next((f for f in self.folders if f.parent == parent and f.name.lower() == name.strip().lower()), None)
+
+    def add_folder(self, name: str = "New folder", parent: str = "") -> Folder:
+        parent = parent if self.get_folder(parent) else ""
+        f = Folder(uuid.uuid4().hex, self._free_name(name, parent), parent)
+        self.folders.append(f)
+        return f
+
+    def folder_chain(self, parent: str, names: Iterable[str]) -> str:
+        """The folder at parent / names…, made where missing (an existing one of the same name is reused)."""
+        cur = parent if self.get_folder(parent) else ""
+        for n in names:
+            f = self.find_folder(n, cur) or self.add_folder(n, cur)
+            cur = f.id
+        return cur
+
+    def rename_folder(self, fid: str, name: str) -> bool:
+        f = self.get_folder(fid)
+        if f is None or not str(name).strip():
+            return False
+        f.name = self._free_name(name, f.parent, but=f.id)
+        return True
+
+    def move_folder(self, fid: str, parent: str) -> bool:
+        """Into another folder ("" : the top level); never into itself or a folder inside it."""
+        f = self.get_folder(fid)
+        parent = parent if self.get_folder(parent) else ""
+        if f is None or parent in self.descendants(fid) or f.parent == parent:
+            return False
+        f.parent = parent
+        f.name = self._free_name(f.name, parent, but=f.id)
+        return True
+
+    def move_assets(self, ids: Iterable[str], fid: str) -> int:
+        fid = fid if self.get_folder(fid) else ""
+        n = 0
+        for aid in ids:
+            a = self.get(aid)
+            if a is not None and a.folder_id != fid:
+                a.folder_id = fid
+                n += 1
+        return n
+
+    def delete_folder(self, fid: str) -> tuple[int, int]:
+        """The folder, its subfolders and every asset in them leave the Library (the files stay where they are).
+        Returns (folders, assets) removed."""
+        if self.get_folder(fid) is None:
+            return 0, 0
+        gone = self.descendants(fid)
+        n = self.remove([a.id for a in self.assets if a.folder_id in gone])
+        self.folders = [f for f in self.folders if f.id not in gone]
+        return len(gone), n
 
     def recent(self, n: int = RECENT_MAX) -> list[Asset]:
         return sorted((a for a in self.assets if a.used), key=lambda a: a.used, reverse=True)[:n]
@@ -277,10 +425,25 @@ class Library:
                 other.append(str(p))
         return files, other
 
-    def add(self, items: Iterable, source: str = "", classify_fn: Callable[[str], str] = classify) -> AddResult:
+    def add(self, items: Iterable, source: str = "", classify_fn: Callable[[str], str] = classify,
+            folder: str = "", mirror: bool = False) -> AddResult:
+        """Add files, and the files in folders (searched with their subfolders), into the Library folder `folder`.
+        `mirror`: a folder from disk becomes a Library folder of its name inside it, its subfolders too (only those
+        that hold an asset). An asset already in the Library stays where it is."""
         res = AddResult()
+        folder = folder if self.get_folder(folder) else ""
+        items = list(items)
         files, res.unsupported = self.expand(items)
+        roots = [Path(i) for i in items if Path(i).is_dir()] if mirror else []
         for f in files:
+            dest = folder
+            for r in roots:
+                try:
+                    rel = Path(f).relative_to(r)
+                except ValueError:
+                    continue
+                dest = self.folder_chain(folder, [r.name, *rel.parts[:-1]])
+                break
             f = os.path.normpath(os.path.abspath(f))
             known = self.by_path(f)
             if known is not None:
@@ -292,7 +455,7 @@ class Library:
             if not kind:
                 res.unsupported.append(f)
                 continue
-            a = Asset(uuid.uuid4().hex, f, kind, added=_now(), source=source)
+            a = Asset(uuid.uuid4().hex, f, kind, added=_now(), source=source, folder_id=dest)
             self.assets.append(a)
             res.added.append(a)
         return res
@@ -380,6 +543,35 @@ class Library:
         return n
 
     # ------------------------------------------------------------------ changing
+    def tag_many(self, ids: Iterable[str], add: Iterable[str] = (), drop: Iterable[str] = ()) -> int:
+        """Give these assets the tags `add` and take `drop` from them (letter case aside), keeping their others.
+        Returns how many changed."""
+        add, low_drop = _tags(list(add)), {t.lower() for t in drop}
+        n = 0
+        for aid in ids:
+            a = self.get(aid)
+            if a is None:
+                continue
+            new = [t for t in a.tags if t.lower() not in low_drop]
+            new += [t for t in add if t.lower() not in {x.lower() for x in new}]
+            if new != a.tags:
+                a.tags = new
+                n += 1
+        return n
+
+    def note_many(self, ids: Iterable[str], line: str) -> int:
+        """Add a line to these assets' notes, after what each has."""
+        line = line.strip()
+        if not line:
+            return 0
+        n = 0
+        for aid in ids:
+            a = self.get(aid)
+            if a is not None:
+                a.notes = (a.notes.rstrip() + "\n" + line) if a.notes.strip() else line
+                n += 1
+        return n
+
     def update(self, aid: str, **kw) -> Asset | None:
         a = self.get(aid)
         if a is None:
@@ -484,4 +676,4 @@ def _tags(v) -> list[str]:
     return out
 
 
-__all__ = ["AddResult", "Asset", "KINDS", "Library", "classify", "kind_label", "supported", "volume_root"]
+__all__ = ["AddResult", "Asset", "Folder", "KINDS", "Library", "classify", "kind_label", "supported", "volume_root"]

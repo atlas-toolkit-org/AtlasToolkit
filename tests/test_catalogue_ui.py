@@ -57,11 +57,10 @@ class CatalogueUiTests(unittest.TestCase):
         return d.browser
 
     def pick_category(self, d, key):
-        for i in range(d.rail.count()):
-            if d.rail.item(i).data(0x0100) == key:
-                d.rail.setCurrentRow(i)
-                return
-        self.fail(key)
+        it = d.rail_items.get(key)
+        if it is None:
+            self.fail(key)
+        d.rail.setCurrentItem(it)
 
     def visible_ids(self, d):
         from atlas_toolkit.ui.catalogue import ROLE_MODEL

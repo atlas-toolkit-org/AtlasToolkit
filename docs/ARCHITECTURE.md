@@ -78,7 +78,7 @@ src/atlas_toolkit/
     project.py     the Project tab and the session it saves and opens; project_files.py: the missing-files dialog
     library/       the Library tab and the picker every file chooser opens: one browser with the Atlas catalogue
                    (catalogue.py: its cards) and My assets (the hub keeps one library per app and makes pictures in a
-                   background thread)
+                   background thread); rail.py: the folding sections and the tree of Library folders, drops on them
     home.py  activity.py  palette.py  bridge.py (runner events → Qt signals)  context.py
     workflow/      the Workflows page: canvas (steps, ports, arrows; left to right or top to bottom), step library,
                    inspector, page (check, run; stacked or side-by-side layout, foldable tabs)
