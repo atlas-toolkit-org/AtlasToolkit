@@ -22,6 +22,11 @@ SHAPE_SVG = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+def PJ_state(wf, batch=()):
+    from atlas_toolkit.core import project as PJ
+    return PJ.WorkflowState(wf.to_dict(), "", list(batch))
+
+
 def PJ_statuses(session):
     """The project's paths as the session holds them now, found or not."""
     from atlas_toolkit.core import project as PJ
@@ -404,6 +409,165 @@ class ProjectGuiTests(unittest.TestCase):
         page.restore_session(PJ.WorkflowState(wf.to_dict(), "", [str(a), gone]), {gone})
         self.assertEqual(page.queue.topLevelItem(1).text(1), "Missing")
         self.assertEqual(page.run_files(), [str(a)])
+
+    # ------------------------------------------------------------------ several workflows
+    def clean_flow(self, name: str, out: Path | None = None):
+        """An SVG input into the Overlap Cleaner (and a Save in `out`, when given)."""
+        from atlas_toolkit.core import workflow as W
+        wf = W.Workflow(name=name)
+        src = wf.add(W.input_node("svg"))
+        clean = wf.add(W.tool_node(self.ctx.registry.get("svg-overlap-cleaner")))
+        wf.connect(src.id, clean.id)
+        if out is not None:
+            save = wf.add(W.save_node(where="folder", folder=str(out)))
+            wf.connect(clean.id, save.id)
+        return wf
+
+    def test_the_next_start_opens_every_workflow(self):
+        """A start with several workflows in the draft (the app's last session): they all come back, and the
+        window, still being built, is not asked for its status line."""
+        from atlas_toolkit.core.history import History
+        from atlas_toolkit.core.settings import AppSettings
+        from atlas_toolkit.ui.bridge import JobBridge
+        from atlas_toolkit.ui.context import AppContext
+        from atlas_toolkit.ui.shell import MainWindow
+        page = self.win.workflows
+        page.restore_session(PJ_state(self.clean_flow("Clean")))
+        page.new_workflow()
+        page.restore_session(PJ_state(self.clean_flow("Cut")))
+        page._save_draft()
+        ctx = AppContext(self.ctx.registry, AppSettings(self.tmp / "cfg2"), JobBridge(), History(self.tmp / "h2.jsonl"))
+        win = MainWindow(ctx)
+        try:
+            self.assertEqual([x.name for x in win.workflows.docs], ["Clean", "Cut"])
+            self.assertEqual(win.workflows.doc_index(), 1)
+        finally:
+            win.quiet_close = True
+            win.close()
+            ctx.bridge.shutdown()
+
+    def test_several_workflows_are_saved_and_come_back(self):
+        from atlas_toolkit.core import project as PJ
+        from atlas_toolkit.core import samples
+        from atlas_toolkit.core import workflow as W
+        d = self.folder("multi")
+        a, b = str(samples.svg(d, "a.svg").resolve()), str(samples.svg(d, "b.svg").resolve())
+        page = self.win.workflows
+        page.restore_session(PJ.WorkflowState(self.clean_flow("Clean").to_dict(), "", [a]))
+        page.new_workflow()
+        page.restore_session(PJ.WorkflowState(self.clean_flow("Cut").to_dict(), "", [b]))
+        page.new_workflow()                                   # empty: opening a saved one takes its place
+        lib = W.save(self.clean_flow("Saved"), d / "saved.atlasflow")
+        self.assertTrue(page.open_path(lib))
+        self.assertTrue(page.open_path(lib), "already open: shown, not added twice")
+        page.new_workflow()                                   # empty: not part of the project
+        self.assertEqual([x.name for x in page.docs], ["Clean", "Cut", "Saved", "Workflow"])
+        page.show_doc(1)
+        path = d / "multi.atlasproject"
+        self.assertTrue(self.session._write(path))
+        pr = PJ.read(path)
+        self.assertEqual([w.workflow["name"] for w in pr.workflows], ["Clean", "Cut", "Saved"])
+        self.assertEqual((pr.active_workflow, pr.workflows[0].batch, pr.workflows[1].batch), (1, [a], [b]))
+
+        self.session.new(ask=False)
+        self.assertEqual(len(page.docs), 1)
+        self.assertTrue(page.docs[0].empty())
+        self.assertTrue(self.session.open(path, ask=False))
+        self.wait(self.idle)
+        self.settle()
+        self.assertEqual([x.name for x in page.docs], ["Clean", "Cut", "Saved"])
+        self.assertEqual(page.doc_index(), 1, "the workflow shown when it was saved")
+        self.assertEqual(list(page.files), [b])
+        self.assertEqual(list(page.docs[0].rows), [a])
+        self.assertEqual(page.doc_tabs.count(), 3)
+        self.assertFalse(self.session.dirty)
+        page.show_doc(0)
+        self.settle()
+        self.assertFalse(self.session.dirty, "showing another workflow is not a change")
+
+    def test_removing_a_workflow_asks_first(self):
+        from atlas_toolkit.core import project as PJ
+        from atlas_toolkit.core import samples
+        d = self.folder("remove-flow")
+        a = str(samples.svg(d, "a.svg").resolve())
+        page = self.win.workflows
+        page.restore_session(PJ.WorkflowState(self.clean_flow("Clean").to_dict(), "", [a]))
+        page.new_workflow()
+        page.restore_session(PJ.WorkflowState(self.clean_flow("Cut").to_dict(), "", []))
+        self.session._write(d / "p.atlasproject")
+        pp = self.win.project_page
+        pp.fill_contents()
+        rows = [pp.contents.topLevelItem(i).data(0, 0x0100) for i in range(pp.contents.topLevelItemCount())]
+        self.assertEqual(rows, ["workflow:0", "workflow:1"])
+        ask = "atlas_toolkit.ui.workflow.page.QMessageBox.question"
+        from PySide6.QtWidgets import QMessageBox
+        with unittest.mock.patch(ask, return_value=QMessageBox.No) as q:
+            self.assertFalse(pp.remove_workflow(1))
+        self.assertIn("Remove “Cut” from the project?", q.call_args[0][2])
+        self.assertEqual(len(page.docs), 2)
+        pp.contents.setCurrentItem(pp.contents.topLevelItem(1))
+        self.assertTrue(pp.btn_remove_part.isEnabled())
+        with unittest.mock.patch(ask, return_value=QMessageBox.Yes):
+            pp.remove_chosen()                                # the trash button (and Del)
+        self.assertEqual([x.name for x in page.docs], ["Clean"])
+        self.settle()
+        self.assertTrue(self.session.dirty)
+        page.new_workflow()
+        with unittest.mock.patch(ask, side_effect=AssertionError("an empty workflow goes without asking")):
+            self.assertTrue(page.remove_doc(page.doc_index()))
+        with unittest.mock.patch(ask, return_value=QMessageBox.Yes):
+            self.assertTrue(page.remove_doc(0))
+        self.assertEqual(len(page.docs), 1, "the page always shows one workflow")
+        self.assertTrue(page.docs[0].empty())
+
+    def test_a_workflow_runs_on_while_another_is_shown(self):
+        from atlas_toolkit.core import project as PJ
+        from atlas_toolkit.core import samples
+        d = self.folder("run-flow")
+        a = str(samples.svg(d, "a.svg").resolve())
+        page = self.win.workflows
+        page.restore_session(PJ.WorkflowState(self.clean_flow("Clean", d / "out").to_dict(), "", [a]))
+        self.assertTrue(page.check())
+        page.run_all()
+        self.assertTrue(page.busy_here())
+        page.new_workflow()                                   # shown at once; the run goes on
+        self.assertTrue(page.busy())
+        self.assertFalse(page.busy_here())
+        self.assertFalse(page.btn_run.isEnabled())
+        with unittest.mock.patch("atlas_toolkit.ui.workflow.page.QMessageBox.question",
+                                 side_effect=AssertionError("a running workflow is not removed")):
+            self.assertFalse(page.remove_doc(0))
+        self.wait(lambda: self.idle() and not page.busy())
+        self.assertEqual(page.files, {}, "the other workflow's list is untouched")
+        self.assertEqual(page.docs[0].rows[a][0], "Saved")
+        page.show_doc(0)
+        self.assertEqual(page.queue.topLevelItem(0).text(1), "Saved")
+        self.assertTrue(any((d / "out").iterdir()))
+
+    def test_relink_and_unreadable_workflows_reach_every_workflow(self):
+        from atlas_toolkit.core import project as PJ
+        from atlas_toolkit.core import samples
+        d = self.folder("relink-flows")
+        gone = str(d / "gone.svg")
+        page = self.win.workflows
+        page.restore_session(PJ.WorkflowState(self.clean_flow("Clean").to_dict(), "", [gone]), {gone})
+        page.new_workflow()                                   # the missing file's workflow is not shown
+        new = str(samples.svg(d, "found.svg").resolve())
+        self.assertEqual(self.session.relink({gone: new}), 1)
+        self.assertEqual(page.docs[0].rows, {new: ("Ready", "accent", "")})
+        self.assertFalse(page.docs[0].missing)
+
+        future = {"format": "atlas-toolkit.workflow", "version": 99, "name": "Future", "nodes": [{"id": "x"}]}
+        pr = PJ.Project(workflows=[PJ.WorkflowState(self.clean_flow("Clean").to_dict(), "", [new]),
+                                   PJ.WorkflowState(future, "", [])])
+        path = PJ.write(pr, d / "future", self.session.reg)
+        self.assertTrue(self.session.open(path, ask=False))
+        self.assertEqual([x.raw is not None for x in page.docs], [False, True])
+        page.show_doc(1)
+        self.assertFalse(page.btn_check.isEnabled())
+        self.assertTrue(self.session._write(d / "again.atlasproject"))
+        self.assertEqual(PJ.read(d / "again.atlasproject").workflows[1].workflow, future,
+                         "a workflow this app cannot read is kept as it is")
 
     # ------------------------------------------------------------------ the page, shortcuts, files
     def test_project_page_lists_contents_files_and_recent(self):

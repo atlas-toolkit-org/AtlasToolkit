@@ -240,7 +240,8 @@ class Page(unittest.TestCase):
         self.page.undo.redo()
         self.assertEqual(self.page.wf.own(self.a, self.mir)["rotation"], [0.0, 20.0, 0.0])
         self.page._save_draft()
-        draft = json.loads((self.page.workflow_dir() / ".draft.atlasflow").read_text(encoding="utf-8"))
+        drafts = json.loads((self.page.workflow_dir() / ".draft-set.json").read_text(encoding="utf-8"))
+        draft = drafts["workflows"][drafts["active"]]
         self.assertIn(self.a, draft["per_file"])
 
         path = self.tmp / "own.atlasproject"

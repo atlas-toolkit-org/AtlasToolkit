@@ -825,15 +825,17 @@ everyone with the environment variable `ATLAS_TOOLKIT_NO_UPDATE_CHECK=1`.
 ## Projects
 
 A **project** (`.atlasproject`) saves the whole session in one file: the tools you are using with their files, their
-settings, each file's own view and the output settings, and the open workflow with its files. The files themselves
+settings, each file's own view and the output settings, and its workflows with their files. The files themselves
 are not copied: the project says where they are. The **Project** tab (left of Home) has New, Open…, Save, Save as…,
 Back-ups…, the recent projects (pin the ones you keep coming back to), what the project holds, its files, its author and notes.
 
 - **Ctrl+S** saves the project, **Ctrl+Shift+S** saves it as, **Ctrl+Shift+O** opens one. The title shows the
   project's name, with `*` while there are changes to save.
-- Opening a project replaces the session: tools it does not use lose their files, and its workflow opens. A tool
-  joins the project when you use it (files, or a changed setting or Output), never by being opened, and leaves when
-  its list is empty and its settings are back; right-click › **Remove from project** takes one out.
+- Opening a project replaces the session: tools it does not use lose their files, and its workflows open, each in
+  its own tab. A tool joins the project when you use it (files, or a changed setting or Output), never by being
+  opened, and leaves when its list is empty and its settings are back. A workflow belongs to it once it has a step
+  or a file. In **In this project**, double-click a tool or a workflow to open it; right-click › **Remove from
+  project…**, the trash button or Del takes it out (a workflow always after asking).
 - Each save keeps the version before it (the last ten): **Back-ups…** opens one as a copy. If the app does not close
   properly, the next start offers to recover the unsaved session.
 - **Files that moved or are missing.** A project keeps each file's full path and its path from the project's folder,
@@ -849,6 +851,12 @@ Back-ups…, the recent projects (pin the ones you keep coming back to), what th
 The **Workflows** tab (Ctrl+3) chains tools into one pipeline, as in the QGIS model designer. For example:
 Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whole duplicates) → Save.
 
+- **Several workflows.** The slim strip of tabs above the workflow's name holds every workflow of the project:
+  click one to show it (Ctrl+PgUp / Ctrl+PgDn), **+** or **New** (Ctrl+N) adds an empty one, **Open…** adds a saved
+  one (or shows it, when it is open already), drag a tab to reorder them. Right-click a tab to rename, duplicate,
+  save it in the library or remove it from the project; **×** removes it too, asking first when it has steps or
+  files (the files and its library file stay where they are). Each keeps its own steps, files, undo and results.
+  One workflow runs at a time, but you can show and edit the others meanwhile: its tab shows a dot while it runs.
 - **Build.** Add steps from the list on the left: drag them, or double-click to add one next to the selected step,
   already connected. Drag from a step's output dot to another step's input to connect them. Tab adds a step at the
   cursor. One output can feed several steps. A tool's file settings (Shape Cutter's shape, Photo Hatching's depth)
@@ -880,7 +888,7 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
   `{node}`.
 - Workflows are `.atlasflow` files (JSON) in the settings folder's `workflows`. Open them from the list, Home or the
   command palette. Undo with Ctrl+Z, save in the library with Ctrl+Alt+S (Ctrl+S saves the project, workflow
-  included). The workflow you are editing survives a restart.
+  included). The workflows you are editing survive a restart.
 
 ## Command line
 

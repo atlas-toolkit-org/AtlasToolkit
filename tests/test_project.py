@@ -170,6 +170,25 @@ class Format(Base):
         p.write_bytes(b"\xef\xbb\xbf" + json.dumps(self.project().to_dict()).encode())
         self.assertEqual(PJ.read(p).notes, "plates for the show")
 
+    def test_several_workflows_keep_their_order_and_the_one_shown(self):
+        flows = [PJ.WorkflowState({"format": "atlas-toolkit.workflow", "version": 1, "name": n, "nodes": [],
+                                   "edges": []}, "", [str(self.file(f"w/{i}.svg"))]) for i, n in
+                 enumerate(["Clean", "Clean", "Cut"])]
+        path = PJ.write(PJ.Project(workflows=flows, active_workflow=2), self.tmp / "w" / "p", self.reg)
+        back = PJ.read(path)
+        self.assertEqual(([w.workflow["name"] for w in back.workflows], back.active_workflow),
+                         (["Clean", "Clean", "Cut"], 2))
+        users = sorted(u for s in PJ.locate(back, path, self.reg) for u in s.users)
+        self.assertEqual(users, ["Clean (1) · files to run", "Clean (2) · files to run", "Cut · files to run"])
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        for bad, want in ((9, 2), (-1, 0), ("x", 0), (True, 0)):
+            doc["active_workflow"] = bad
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            self.assertEqual(PJ.read(path).active_workflow, want, bad)
+        self.assertEqual(PJ.canonical(PJ.Project(workflows=flows, active_workflow=0), self.reg),
+                         PJ.canonical(PJ.Project(workflows=flows, active_workflow=1), self.reg),
+                         "showing another workflow is not a change")
+
 
 # ============================================================================ values
 class Values(Base):

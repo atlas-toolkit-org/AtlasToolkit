@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
@@ -33,7 +34,7 @@ from ..core import project as PJ
 from ..core.paths import documents_dir, reveal
 from .project_files import MissingFilesDialog
 from .theme import icon, mono, qcolor, sans
-from .widgets.common import label, section_head
+from .widgets.common import icon_button, label, section_head
 
 AUTOSAVE_MS = 5000
 CHECK_MS = 400
@@ -168,9 +169,8 @@ class ProjectSession(QObject):
             if self.reg.tools.get(ts.tool) is None:
                 pr.tools.append(ts)
         wf = self.win.workflows
-        if wf.wf.nodes or wf.files:
-            pr.workflows.append(wf.session_state())
-        pr.workflows += self.project.workflows[1:]     # the app shows one workflow; the others are kept
+        pr.workflows = wf.session_states()          # every workflow with steps or files, in tab order
+        pr.active_workflow = wf.active_index()
         pr.page = self._page_key()
         return pr
 
@@ -374,10 +374,7 @@ class ProjectSession(QObject):
             for tid in wanted:
                 ts, values = states[tid]
                 self.win.page(tid).restore_session(ts, values, missing)
-            if pr.workflows:
-                problems += self.win.workflows.restore_session(pr.workflows[0], missing)
-            else:
-                self.win.workflows.clear_session()
+            problems += self.win.workflows.restore_sessions(pr.workflows, pr.active_workflow, missing)
             self._reset_baselines()
         finally:
             self._loading = False
@@ -508,16 +505,7 @@ class ProjectSession(QObject):
                 if fix:
                     page.set_values({**values, **fix})
                     n += len(fix)
-            wf = self.win.workflows
-            if wf.wf.nodes or wf.files:
-                pr = PJ.Project(workflows=[wf.session_state()])
-                k = PJ.remap(pr, mapping, self.reg)
-                if k:
-                    path, dirty = wf.path, wf.dirty
-                    wf.restore_session(pr.workflows[0])
-                    wf.path, wf.dirty = path, True
-                    wf._update_head()
-                    n += k
+            n += self.win.workflows.relocate(mapping)
         finally:
             self._loading = False
         self._poke()
@@ -628,7 +616,15 @@ class ProjectPage(QWidget):
 
         right = QVBoxLayout()
         right.setSpacing(8)
-        right.addWidget(section_head("In this project"))
+        ch = QHBoxLayout()
+        ch.setSpacing(6)
+        ch.addWidget(section_head("In this project"), 1)
+        self.btn_remove_part = icon_button("trash", "Remove the chosen tool or workflow from the project (Del)",
+                                           size=16)
+        self.btn_remove_part.clicked.connect(self.remove_chosen)
+        self.btn_remove_part.setEnabled(False)
+        ch.addWidget(self.btn_remove_part)
+        right.addLayout(ch)
         self.contents = QTreeWidget()
         self.contents.setColumnCount(2)
         self.contents.setHeaderLabels(["PART", "FILES"])
@@ -637,6 +633,11 @@ class ProjectPage(QWidget):
         self.contents.itemActivated.connect(lambda it, _c: self._open_part(it))
         self.contents.setContextMenuPolicy(Qt.CustomContextMenu)
         self.contents.customContextMenuRequested.connect(self._contents_menu)
+        self.contents.itemSelectionChanged.connect(
+            lambda: self.btn_remove_part.setEnabled(bool(self._chosen_part())))
+        delete = QShortcut(QKeySequence.Delete, self.contents)
+        delete.setContext(Qt.WidgetShortcut)
+        delete.activated.connect(self.remove_chosen)
         self.contents.header().setStretchLastSection(False)
         self.contents.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.contents.setColumnWidth(1, 70)
@@ -756,11 +757,14 @@ class ProjectPage(QWidget):
             else:
                 it.setForeground(0, qcolor(th["text-4"]))
             self.contents.addTopLevelItem(it)
-        for ws in pr.workflows:
-            it = QTreeWidgetItem([f"Workflow · {ws.workflow.get('name') or 'untitled'}", str(len(ws.batch))])
-            it.setData(0, Qt.UserRole, "workflows")
+        for n, ws in enumerate(pr.workflows):
+            it = QTreeWidgetItem([f"Workflow · {ws.workflow.get('name') or 'untitled'}",
+                                  str(len(ws.batch)) if ws.batch else "—"])
+            it.setData(0, Qt.UserRole, f"workflow:{n}")
             it.setIcon(0, icon("pipeline", th["text-2"], 16))
+            it.setToolTip(0, "Double-click to open it; right-click or Del to remove it from the project.")
             self.contents.addTopLevelItem(it)
+        self.btn_remove_part.setEnabled(bool(self._chosen_part()))
         if not pr.tools and not pr.workflows:
             it = QTreeWidgetItem(["Nothing yet: add files to a tool or change its settings.", ""])
             it.setForeground(0, qcolor(th["text-3"]))
@@ -804,18 +808,61 @@ class ProjectPage(QWidget):
         return it
 
     # ------------------------------------------------------------------ actions
+    def _chosen_part(self) -> str:
+        it = self.contents.currentItem() if self.contents.selectedItems() else None
+        key = it.data(0, Qt.UserRole) if it is not None else ""
+        return key if key and (key.startswith("tool:") or key.startswith("workflow:")) else ""
+
+    def remove_chosen(self) -> None:
+        key = self._chosen_part()
+        if key.startswith("tool:"):
+            self.remove_tool(key[5:])
+        elif key.startswith("workflow:"):
+            self.remove_workflow(int(key[9:]))
+
     def _contents_menu(self, pos) -> None:
         it = self.contents.itemAt(pos)
         key = it.data(0, Qt.UserRole) if it is not None else ""
-        if not key or not key.startswith("tool:"):
+        if not key or not (key.startswith("tool:") or key.startswith("workflow:")):
             return
-        tid = key[5:]
         th = self.ctx.theme["text-2"]
         m = QMenu(self)
-        m.addAction(icon("external", th, 16), "Open", lambda: self.ctx.open_tool(tid))
-        m.addSeparator()
-        m.addAction(icon("trash", th, 16), "Remove from project", lambda: self.remove_tool(tid))
+        if key.startswith("tool:"):
+            tid = key[5:]
+            m.addAction(icon("external", th, 16), "Open", lambda: self.ctx.open_tool(tid))
+            m.addSeparator()
+            m.addAction(icon("trash", th, 16), "Remove from project…", lambda: self.remove_tool(tid))
+        else:
+            n = int(key[9:])
+            m.addAction(icon("external", th, 16), "Open", lambda: self.open_workflow(n))
+            m.addSeparator()
+            m.addAction(icon("trash", th, 16), "Remove from project…", lambda: self.remove_workflow(n))
         m.exec(self.contents.viewport().mapToGlobal(pos))
+
+    def _workflow_doc(self, n: int) -> int:
+        """The Workflows page's index of the project's n-th workflow (-1 when it is gone)."""
+        page = self.session.win.workflows
+        kept = page.project_docs()
+        return page.docs.index(kept[n]) if 0 <= n < len(kept) else -1
+
+    def open_workflow(self, n: int) -> None:
+        i = self._workflow_doc(n)
+        page = self.ctx.open_workflow()
+        if i >= 0:
+            page.show_doc(i)
+
+    def remove_workflow(self, n: int, ask: bool = True) -> bool:
+        """Take the project's n-th workflow out of it, after asking (always, from here)."""
+        i = self._workflow_doc(n)
+        if i < 0:
+            return False
+        page = self.session.win.workflows
+        name = page.docs[i].name
+        if not page.remove_doc(i, ask=ask, always_ask=True):
+            return False
+        self.fill_contents()
+        self.ctx.toast(f"“{name}” is no longer in the project.", "success")
+        return True
 
     def remove_tool(self, tid: str, ask: bool = True) -> None:
         page = self.session.win.pages.get(tid)
@@ -855,8 +902,8 @@ class ProjectPage(QWidget):
         key = it.data(0, Qt.UserRole) if it is not None else ""
         if key and key.startswith("tool:"):
             self.ctx.open_tool(key[5:])
-        elif key == "workflows":
-            self.ctx.open_workflow()
+        elif key and key.startswith("workflow:"):
+            self.open_workflow(int(key[9:]))
 
     def _status(self, path: str):
         return next((s for s in self.statuses if s.path == path), None)

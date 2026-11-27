@@ -9,7 +9,8 @@ The file is JSON (UTF-8), the family of .atlasflow and .atlaspreset:
      "name", "author", "notes", "created", "saved", "saved_as", "page",
      "files":     {"<absolute path>": {"rel": "inputs/head.stl", "size": 123, "mtime": 1.7e9}},
      "tools":     [{"tool", "tool_version", "values", "inputs": [{"path", "values"}], "selected", "output"}],
-     "workflows": [{"workflow": <the .atlasflow document>, "source": "<its file or ''>", "batch": ["<path>"]}]}
+     "workflows": [{"workflow": <the .atlasflow document>, "source": "<its file or ''>", "batch": ["<path>"]}],
+     "active_workflow": 0}
 
 Growth:
     - readers ignore keys they do not know and write them back unchanged (`extra` at every level);
@@ -174,7 +175,8 @@ class Project:
     notes: str = ""
     page: str = ""                  # "home" | "workflows" | "activity" | "tool:<id>" | "project"
     tools: list = field(default_factory=list)       # [ToolState]
-    workflows: list = field(default_factory=list)   # [WorkflowState]
+    workflows: list = field(default_factory=list)   # [WorkflowState], in the order of the Workflows page's tabs
+    active_workflow: int = 0                        # the one shown (an index into workflows; added in 2.6.0)
     files: dict = field(default_factory=dict)       # {absolute path: FileEntry}
     created: str = ""
     saved: str = ""
@@ -184,7 +186,7 @@ class Project:
     warnings: list = field(default_factory=list)    # said when it was read (never saved)
 
     KNOWN = ("format", "format_version", "readable_by", "toolkit", "name", "author", "notes", "page", "tools", "workflows",
-             "files", "created", "saved", "saved_as")
+             "active_workflow", "files", "created", "saved", "saved_as")
 
     def tool(self, tool_id: str) -> ToolState | None:
         return next((t for t in self.tools if t.tool == tool_id), None)
@@ -214,7 +216,8 @@ class Project:
              "created": self.created, "saved": self.saved, "saved_as": self.saved_as, "page": self.page,
              "files": {k: v.to_dict() for k, v in files.items()},
              "tools": [t.to_dict() for t in self.tools],
-             "workflows": [w.to_dict() for w in self.workflows]}
+             "workflows": [w.to_dict() for w in self.workflows],
+             "active_workflow": self.active_workflow}
         return {**self.extra, **d}
 
     @classmethod
@@ -224,11 +227,14 @@ class Project:
         for k in ("format", "format_version", "readable_by"):
             known.pop(k, None)
         files = known.get("files") if isinstance(known.get("files"), dict) else {}
+        flows = [WorkflowState.from_dict(w) for w in known.get("workflows") or [] if isinstance(w, dict)]
+        active = known.get("active_workflow")
+        active = min(max(active, 0), max(len(flows) - 1, 0)) if isinstance(active, int) and             not isinstance(active, bool) else 0
         return cls(name=str(known.get("name") or ""), author=str(known.get("author") or ""),
                    notes=str(known.get("notes") or ""),
                    page=str(known.get("page") or ""),
                    tools=[ToolState.from_dict(t) for t in known.get("tools") or [] if isinstance(t, dict)],
-                   workflows=[WorkflowState.from_dict(w) for w in known.get("workflows") or [] if isinstance(w, dict)],
+                   workflows=flows, active_workflow=active,
                    files={str(k): FileEntry.from_dict(v) for k, v in files.items()},
                    created=str(known.get("created") or ""), saved=str(known.get("saved") or ""),
                    saved_as=str(known.get("saved_as") or ""), toolkit=str(known.get("toolkit") or ""),
@@ -318,7 +324,7 @@ def write(project: Project, path, reg=None, backup: bool = True) -> Path:
 def canonical(project: Project, reg=None) -> str:
     """The project's content, for telling whether it changed: what a save writes, less the save's own marks."""
     d = project.to_dict(None, reg)
-    for k in ("saved", "saved_as", "created", "toolkit", "files", "name"):
+    for k in ("saved", "saved_as", "created", "toolkit", "files", "name", "active_workflow"):
         d.pop(k, None)
     return json.dumps(d, sort_keys=True, default=str)
 
@@ -513,8 +519,11 @@ def slots(project: Project, reg=None) -> Iterator[Slot]:
         d = ts.output.get("dir")
         if isinstance(d, str) and d and ts.output.get("mode") == "folder":   # a remembered folder not in use: none
             yield Slot(d, "folder", f"{name} · output folder", lambda x, ts=ts: ts.output.__setitem__("dir", x))
-    for ws in project.workflows:
-        wname = ws.workflow.get("name") or "Workflow"
+    names = [ws.workflow.get("name") or "Workflow" for ws in project.workflows]
+    for i, ws in enumerate(project.workflows):
+        wname = names[i]
+        if names.count(wname) > 1:            # two workflows of one name: tell them apart
+            wname = f"{wname} ({names[:i + 1].count(wname)})"
         for node in ws.workflow.get("nodes") or []:
             if not isinstance(node, dict):
                 continue

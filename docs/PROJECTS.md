@@ -98,6 +98,11 @@ compressed form would gain nothing, while JSON can be read, compared and mended 
 ```
 
 - `author` (from 2.6.0) and `notes` are free text from the Project page; either may be absent.
+- `workflows` holds every workflow of the project in the order of the Workflows page's tabs, and `active_workflow`
+  (from 2.6.0, default 0) is the one shown; an index out of range reads as the nearest one. A workflow belongs to a
+  project once it has a step or a file: an empty tab is not saved. A workflow this version cannot read (a newer
+  `.atlasflow` format) is kept as it was read, shown as a greyed tab that cannot be edited or run, and written back
+  unchanged. Two workflows of the same name are told apart in the files list as "Clean (1)", "Clean (2)".
 - `values` are the tool's settings in their saved form (`Param.to_json`, or `"auto"`); an input's own `values` hold
   only its per-file settings (`Param.per_input`), and only when that file was given its own.
 - `output` is the page's Output: next to each file or in a folder, the File name template and the format.

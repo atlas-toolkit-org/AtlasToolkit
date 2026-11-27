@@ -57,6 +57,7 @@ SHORTCUTS = [
     ("Del", "Library: remove the chosen assets from My assets (the files stay)"),
     ("Tab · Del · P · L · F", "Workflows: add a step · delete · preview · lay out · fit"),
     ("Ctrl+Alt+S · Ctrl+Z / Ctrl+Y", "Workflows: save the workflow · undo / redo"),
+    ("Ctrl+N · Ctrl+PgUp / Ctrl+PgDn", "Workflows: add a workflow · show the previous / next one"),
     ("Alt+1 … Alt+9", "Open the n-th tool"),
     ("0  or double-click", "Fit the preview"),
     ("Wheel / drag", "Zoom / pan the preview"),

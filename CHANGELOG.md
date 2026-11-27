@@ -49,6 +49,13 @@ never published on its own.
   the button always means what is shown. The rail's **ATLAS CATALOGUE** and **MY ASSETS** fold with a
   click, and stay folded. With several assets chosen, the tags they all have can be edited for all of them, a tag only
   some have can be given to all or taken from all, and a line can be added to all their notes.
+- **Several workflows in a project.** The Workflows page holds every workflow of the project, one per tab in a
+  slim strip above its name: **+** (or New, Ctrl+N) adds one, Open… adds a saved one or shows it if it is open,
+  Ctrl+PgUp / Ctrl+PgDn switch, a tab's right-click renames, duplicates, saves in the library or removes it, and ×
+  removes it after asking when it has steps or files. Each keeps its own steps, files, undo and results; one runs at a
+  time while the others can be shown and edited (the running one's tab has a dot). The Project tab lists each one:
+  double-click opens it, and right-click › Remove from project…, the trash button or Del takes it out after asking.
+  Projects save every workflow and the one shown (`active_workflow`); one this version cannot read is kept as it is.
 - **In a workflow, each file keeps its own settings.** A step used to hold one set of settings for every file of a
   run, so aiming one model in **Aim in tool…** moved every other model's view too. Now the step shows and takes the
   selected file's settings: its view (Aim, Up / Front, plane, painted area) is always that file's own, and
