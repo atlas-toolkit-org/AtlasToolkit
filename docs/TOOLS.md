@@ -620,6 +620,11 @@ Mosaic.
   - The **input queue** lists the files, each with its status and key numbers. The chevron left of **INPUTS** folds
     it and Report / Log away for a wider preview; a compact picker then selects the file, with its status beside it.
     The choice holds for every tool.
+  - **Tick the files to run.** Each file has a tick box, and only ticked files run: untick the ones that are
+    already fine to run just the others. The box in the list's header ticks all or none; right-click offers **Tick
+    only this file** (or the selected ones), Tick and Untick, and Space ticks or unticks the selected rows. With only
+    some ticked, Run counts them out of the whole: **Run · 2 / 5 files**. Unticked files can still be selected and
+    previewed. The ticks last for the session; a project does not keep them.
   - The **preview** shows the selected file: Before / After / Cut ink on paper for SVGs, the model in 3D for meshes.
     Wheel zooms, drag pans or orbits, double-click fits. The paper icon in the top bar switches paper and blueprint.
     A 3D view's **Display** menu (the sphere beside the face count) picks a style: Shaded, Shaded with edges, Hidden
@@ -861,6 +866,8 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
   already connected. Drag from a step's output dot to another step's input to connect them. Tab adds a step at the
   cursor. One output can feed several steps. A tool's file settings (Shape Cutter's shape, Photo Hatching's depth)
   are extra input dots another step can feed.
+- **Tick the files to run.** The Inputs list has a tick box for each file, as on a tool page: only ticked files run,
+  and Run shows **2 / 5 files** when only some are. Each workflow keeps its own ticks while the app is open.
 - **Each file keeps its own settings.** A step that works on the files of a run shows them as the selected file
   (Inputs tab) has them. Its view settings (Aim, Up / Front, plane, painted area) are always that file's own, so
   every model gets its own framing; right-click any other setting's name › **This file only** to give that file its

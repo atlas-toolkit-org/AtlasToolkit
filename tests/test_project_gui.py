@@ -569,6 +569,48 @@ class ProjectGuiTests(unittest.TestCase):
         self.assertEqual(PJ.read(d / "again.atlasproject").workflows[1].workflow, future,
                          "a workflow this app cannot read is kept as it is")
 
+    # ------------------------------------------------------------------ ticked files
+    def test_a_workflow_runs_only_its_ticked_files(self):
+        from atlas_toolkit.core import project as PJ
+        from atlas_toolkit.core import samples
+        d = self.folder("ticks-flow")
+        keys = [str(samples.svg(d, f"{n}.svg").resolve()) for n in "abc"]
+        page = self.win.workflows
+        page.restore_session(PJ.WorkflowState(self.clean_flow("Clean", d / "out").to_dict(), "", keys))
+        self.assertTrue(page.check())
+        self.assertEqual(page.btn_run.text(), "Run  ·  3 files")
+        self.assertTrue(self.session._write(d / "p.atlasproject"))
+        page.queue.set_ticked([keys[1]], False)
+        self.assertEqual(page.btn_run.text(), "Run  ·  2 / 3 files")
+        self.settle()
+        self.assertFalse(self.session.dirty, "a tick lasts for the session: nothing to save")
+        page.new_workflow()                                   # another workflow, then back: the ticks stay
+        page.show_doc(0)
+        self.assertEqual(page.queue.unticked_keys(), {keys[1]})
+        page.run_all()
+        self.wait(lambda: self.idle() and not page.busy())
+        self.assertEqual([page.doc.rows[k][0] for k in keys], ["Saved", "Ready", "Saved"])
+        page.queue.set_ticked([], False, only=True)           # every file ticked again
+        self.assertEqual(page.btn_run.text(), "Run  ·  3 files")
+        page.queue.set_ticked(keys, False)
+        self.assertFalse(page.btn_run.isEnabled())
+        self.assertIn("No file is ticked", page.run_note.text())
+
+    def test_a_tool_runs_only_its_ticked_files(self):
+        from atlas_toolkit.core import samples
+        d = self.folder("ticks-tool")
+        keys = [str(samples.svg(d, f"{n}.svg").resolve()) for n in "ab"]
+        page = self.win.open_tool("svg-overlap-cleaner", keys)
+        self.wait(lambda: self.idle() and len(page.runnable()) == 2)
+        verb = page.tool.action                               # a live tool: "Clean all (2)", then "Clean (1 / 2)"
+        self.assertEqual(page.btn_run.text(), f"{verb} all  (2)")
+        page.queue.set_ticked([keys[0]], False)
+        self.assertEqual(page.btn_run.text(), f"{verb}  (1 / 2)")
+        page.run_all()
+        self.wait(lambda: self.idle() and not page.busy())
+        self.assertEqual(page.rows[keys[0]].saved, [])
+        self.assertTrue(page.rows[keys[1]].saved)
+
     # ------------------------------------------------------------------ the page, shortcuts, files
     def test_project_page_lists_contents_files_and_recent(self):
         d = self.folder("page")

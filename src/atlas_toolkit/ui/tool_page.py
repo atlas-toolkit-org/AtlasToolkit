@@ -48,7 +48,7 @@ from ..version import __version__
 from .theme import icon, label_font, mono, sans
 from .widgets.common import (SLOW_ADVICE, ElidedLabel, Mark, RuntimeNotice, StatTile, apply_icon, badge, draft_tip,
                              hint, icon_button, label, repolish, tip_html)
-from .widgets.file_queue import FileQueue
+from .widgets.file_queue import FileQueue, run_label
 from .widgets.param_form import ParamForm
 from .widgets.presets import PresetBar
 from .widgets.preview import PreviewStage
@@ -201,6 +201,7 @@ class ToolPage(QWidget):
         self.queue.itemSelectionChanged.connect(self._refresh_name)
         self.queue.itemDoubleClicked.connect(lambda it, _c: self._open_row(it.data(0, Qt.UserRole)))
         self.queue.customContextMenuRequested.connect(self._context_menu)
+        self.queue.ticks_changed.connect(self._update_controls)   # only ticked files run (for the session)
         left.addWidget(self.queue)
         self.bottom = QTabWidget()
         self.bottom.setDocumentMode(True)
@@ -1144,6 +1145,9 @@ class ToolPage(QWidget):
 
     def run_all(self) -> None:
         keys = self.runnable()
+        if not keys and not self.busy() and self.runnable(ticked=False):
+            self.ctx.toast("No file is ticked: tick the files to run in the list.", "warning")
+            return
         if not keys or self.busy():
             return
         conflict=next((self._placement_error(key) for key in keys if self._placement_error(key)), '')
@@ -1195,11 +1199,12 @@ class ToolPage(QWidget):
         validate=getattr(self.viewer,'validation_error',None)
         return validate(path,mode=mode) if validate else ''
 
-    def runnable(self) -> list[str]:
-        """Inputs the primary button would write: for live tools only those with something to change."""
+    def runnable(self, ticked: bool = True) -> list[str]:
+        """Inputs the primary button would write: for live tools only those with something to change; ticked ones
+        only (`ticked=False`: every one it could write)."""
         out = []
         for k, row in self.rows.items():
-            if row.info is None:
+            if row.info is None or (ticked and not self.queue.is_ticked(k)):
                 continue
             if self.tool.live:
                 if isinstance(row.result, Result) and row.result.changed and row.sig == self._row_sig(row):
@@ -1598,6 +1603,8 @@ class ToolPage(QWidget):
                         lambda: self.apply_view_to(list(self.rows), key)).setToolTip(tip)
             m.setToolTipsVisible(True)
         m.addSeparator()
+        self.queue.tick_actions(m)
+        m.addSeparator()
         rm = m.addAction("Remove from list", self.remove_selected)
         rm.setEnabled(not self.busy())
         m.exec(self.queue.viewport().mapToGlobal(pos))
@@ -1625,12 +1632,14 @@ class ToolPage(QWidget):
         self.queue.drop.setVisible(n == 0)
         self._sync_picker()
         ready = len(self.runnable())
+        total = len(self.runnable(ticked=False))
         pending = any(r.jobs for r in self.rows.values())
         verb = self.tool.action
         if self.tool.live:
-            self.btn_run.setText(f"{verb} all  ({ready})" if ready else f"{verb} all")
+            self.btn_run.setText(f"{verb} all  ({ready})" if ready == total and ready else
+                                 f"{verb}  ({ready} / {total})" if total else f"{verb} all")
         else:
-            self.btn_run.setText(f"{verb}  ·  {ready} file{'s' if ready != 1 else ''}" if ready else verb)
+            self.btn_run.setText(run_label(verb, ready, total))
         analysing = self.tool.live and any(r.info is not None and r.sig != self._row_sig(r) for r in self.rows.values())
         placement_error=self._placement_error(self._current_row().key) if self._current_row() else ''
         preview_error=self._placement_error(self._current_row().key,mode='draft') if self._current_row() else ''

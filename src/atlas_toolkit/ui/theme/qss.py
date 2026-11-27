@@ -158,6 +158,10 @@ QCheckBox:hover, QRadioButton:hover {{ color: {c['text']}; }}
 QCheckBox::indicator, QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {c['line-3']};
     background: {inset}; }}
 QCheckBox::indicator {{ border-radius: 4px; }}
+QTreeView::indicator {{ width: 13px; height: 13px; border: 1px solid {c['line-3']}; border-radius: 4px;
+    background: {inset}; }}
+QTreeView::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
+QCheckBox::indicator:indeterminate {{ background: {inset}; border: 4px solid {c['accent']}; width: 6px; height: 6px; }}
 QRadioButton::indicator {{ border-radius: 8px; }}
 QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ background: {c['bg-1']}; border-color: {c['line']}; }}

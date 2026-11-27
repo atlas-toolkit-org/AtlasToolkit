@@ -49,6 +49,10 @@ never published on its own.
   the button always means what is shown. The rail's **ATLAS CATALOGUE** and **MY ASSETS** fold with a
   click, and stay folded. With several assets chosen, the tags they all have can be edited for all of them, a tag only
   some have can be given to all or taken from all, and a line can be added to all their notes.
+- **Tick the files to run.** Every file list (a tool's inputs, a workflow's Inputs) has a tick box per file, and
+  only ticked files run, so files that are already fine can stay in the list. The header's box ticks all or none;
+  right-click ticks only the selected files, ticks or unticks them, and Space toggles them. With only some ticked,
+  Run counts them out of the whole (**Run · 2 / 5 files**). Ticks last for the session.
 - **Several workflows in a project.** The Workflows page holds every workflow of the project, one per tab in a
   slim strip above its name: **+** (or New, Ctrl+N) adds one, Open… adds a saved one or shows it if it is open,
   Ctrl+PgUp / Ctrl+PgDn switch, a tab's right-click renames, duplicates, saves in the library or removes it, and ×

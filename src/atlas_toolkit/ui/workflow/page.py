@@ -46,7 +46,7 @@ from ...version import __version__
 from ..theme import icon, mono, sans
 from ..widgets.common import (ElidedLabel, Segmented, apply_icon, badge, hint, icon_button, label, set_badge,
                               set_variant)
-from ..widgets.file_queue import FileQueue
+from ..widgets.file_queue import FileQueue, run_label
 from ..widgets.preview import PreviewStage
 from .canvas import HEAD_H, NODE_W, Card, WorkflowView
 from .doc import WorkflowDoc
@@ -583,6 +583,8 @@ class WorkflowPage(QWidget):
         self.queue.itemSelectionChanged.connect(self._file_selected)
         self.queue.itemSelectionChanged.connect(self._sync_picker)
         self.queue.itemDoubleClicked.connect(lambda it, _c: self._reveal_saved(it.data(0, Qt.UserRole)))
+        self.queue.ticks_changed.connect(self._ticks_changed)
+        self.queue.customContextMenuRequested.connect(self._queue_menu)
         lay.addWidget(self.queue, 1)
         return w
 
@@ -900,6 +902,7 @@ class WorkflowPage(QWidget):
         wf.name = self._unique_name(f"{src.wf.name} copy")
         doc = self.add_doc(wf, None, True, show=False)
         doc.rows = {k: ("Ready", "accent", "") for k in src.rows if k not in src.missing}
+        doc.unticked = set(src.unticked) & set(doc.rows)
         self.show_doc(self.docs.index(doc))
         self.autosave.start()
 
@@ -967,7 +970,7 @@ class WorkflowPage(QWidget):
             self.queue.takeTopLevelItem(self.queue.indexOfTopLevelItem(it))
         self.files = {}
         for key, (text, tone, tip) in self.doc.rows.items():
-            it = self.files[key] = self.queue.add_row(key, W.saved_path(key).name)
+            it = self.files[key] = self.queue.add_row(key, W.saved_path(key).name, key not in self.doc.unticked)
             self.queue.set_status(it, text, tone, tip)
             if key in self.doc.cells:
                 self.queue.set_cells(it, self.doc.cells[key])
@@ -1668,6 +1671,7 @@ class WorkflowPage(QWidget):
             it = self.files.pop(key, None)
             self.doc.rows.pop(key, None)
             self.doc.cells.pop(key, None)
+            self.doc.unticked.discard(key)
             self._wrong.discard(key)
             self._missing.discard(key)
             if self.wf.per_file and self.wf.own_file_key(key) is not None:
@@ -1729,6 +1733,7 @@ class WorkflowPage(QWidget):
         doc.reset_runs()
         doc.undo.clear()
         doc.rows, doc.cells, doc.missing, doc.wrong, doc.saved, doc.reports = {}, {}, set(), set(), {}, {}
+        doc.unticked = set()
         missing = set(missing)
         for key in ws.batch:
             if not key or key in doc.rows:
@@ -1778,8 +1783,9 @@ class WorkflowPage(QWidget):
             if not k:
                 continue
             n += k
-            path, saved, reports = doc.path, doc.saved, doc.reports
+            path, saved, reports, unticked = doc.path, doc.saved, doc.reports, doc.unticked
             self._load_doc(doc, pr.workflows[0])
+            doc.unticked = {mapping.get(f, f) for f in unticked}
             if doc.raw is None:
                 doc.path, doc.dirty = path, True
             doc.saved = {mapping.get(f, f): v for f, v in saved.items()}
@@ -1866,10 +1872,28 @@ class WorkflowPage(QWidget):
         kind = self.batch_kind()
         return kind is None or Path(key).suffix.lower() in KINDS[kind][0]
 
-    def run_files(self) -> list[str]:
-        """The files a run goes through: those the input takes (others stay listed, marked, and are skipped)."""
-        return ([f for f in self.doc.rows if self.fits(f) and f not in self._missing] if self.wf.batch_inputs()
-                else [""])
+    def run_files(self, ticked: bool = True) -> list[str]:
+        """The files a run goes through: those the input takes and that are ticked (others stay listed, marked, and
+        are skipped). `ticked=False`: every file it could run on."""
+        if not self.wf.batch_inputs():
+            return [""]
+        return [f for f in self.doc.rows if self.fits(f) and f not in self._missing
+                and not (ticked and f in self.doc.unticked)]
+
+    def _ticks_changed(self) -> None:
+        """Files ticked or unticked in the list: the shown workflow's (they last for the session)."""
+        self.shown.unticked = self.queue.unticked_keys()
+        self._update_controls()
+
+    def _queue_menu(self, pos) -> None:
+        it = self.queue.itemAt(pos)
+        if it is None:
+            return
+        m = QMenu(self)
+        self.queue.tick_actions(m)
+        m.addSeparator()
+        m.addAction("Remove from list", self.remove_selected).setEnabled(not self.busy_here())
+        m.exec(self.queue.viewport().mapToGlobal(pos))
 
     def _wrong_kind(self, file: str) -> bool:
         """Say so when the selected file is not one this workflow takes (preview and aim use it)."""
@@ -1925,7 +1949,8 @@ class WorkflowPage(QWidget):
             return
         files = self.run_files()
         if not files:
-            self.ctx.toast("None of the listed files suits this workflow's input (Inputs tab)." if self.files
+            self.ctx.toast("Tick the files to run (Inputs tab)." if self.run_files(ticked=False) else
+                           "None of the listed files suits this workflow's input (Inputs tab)." if self.files
                            else "Add the files to run the workflow on (Inputs tab).", "warning")
             self.show_tab(self.inputs_tab)
             return
@@ -2298,9 +2323,10 @@ class WorkflowPage(QWidget):
         self._mark_fits()
         files = self.run_files()
         n = len([f for f in files if f])
-        self.files_label.setText(f"FILES TO RUN ON  ·  {n}" if n else "FILES TO RUN ON")
+        total = len([f for f in self.run_files(ticked=False) if f])
+        self.files_label.setText(f"FILES TO RUN ON  ·  {total}" if total else "FILES TO RUN ON")
         self.queue.drop.setVisible(not self.files)
-        self.btn_run.setText(f"Run  ·  {n} file{'s' if n != 1 else ''}" if n else "Run")
+        self.btn_run.setText(run_label("Run", n, total))
         self.btn_run.setEnabled(self.checked and running is None and bool(files))
         self.btn_run.setToolTip(f"“{other.name}” is running: one workflow runs at a time." if other else
                                 "" if self.checked else "Check the workflow first: Run is available once it passes.")
@@ -2326,6 +2352,8 @@ class WorkflowPage(QWidget):
             self.run_note.setText("Add an input, the tools and a Save from the list, then Check.")
         elif not self.checked:
             self.run_note.setText("Check the workflow; Run is available once it passes.")
+        elif not files and total:
+            self.run_note.setText("No file is ticked: tick the files to run in the Inputs tab.")
         elif not files:
             self.run_note.setText("Add the files to run on in the Inputs tab.")
         else:

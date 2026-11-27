@@ -10,6 +10,7 @@ hold several (a project's workflows, one tab each) and switch between them while
     rows                 its files to run on, in order: key -> (status text, tone, tip); the page's list shows them
     cells                key -> the last run's result (the list's extra columns)
     missing, wrong       files a project named that were not found; files its input cannot take
+    unticked             files unticked in the list: runs leave them out (for the session, not saved)
     saved, reports       key -> files saved by the last run, and its report
     batch                the run in progress (None when idle); preview_job, auto_previewed: its preview
     raw                  a workflow this app could not read (a newer format): kept as it is, never shown or run
@@ -37,6 +38,7 @@ class WorkflowDoc:
         self.cells: dict[str, object] = {}
         self.missing: set = set()
         self.wrong: set = set()
+        self.unticked: set = set()          # files left out of runs (ticks last for the session)
         self.saved: dict[str, list] = {}
         self.reports: dict[str, str] = {}
         self.batch: dict | None = None
