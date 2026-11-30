@@ -49,6 +49,13 @@ never published on its own.
   the button always means what is shown. The rail's **ATLAS CATALOGUE** and **MY ASSETS** fold with a
   click, and stay folded. With several assets chosen, the tags they all have can be edited for all of them, a tag only
   some have can be given to all or taken from all, and a line can be added to all their notes.
+- **Sort the Library, and search by numbers.** A sort menu above the cards, with a button for its direction: the
+  catalogue by its own order, name, triangles, download size, category or ready first (on this computer, then in the
+  app, then to download); My assets by name (2 before 10), date added, last used, file modified, file size,
+  triangles, resolution, type or Library folder. Each section remembers its choice; Recently used keeps its own order,
+  newest first. Assets without that number yet come last either way, and move into place once their numbers are
+  read. The cards show the value sorted by (a size, a date, megapixels). The search takes number words too:
+  `tris>100k`, `size<20mb`, `px>12`, `added>2026-11`, `added>7d` (the last seven days), `used:today`, `modified<30d`.
 - **Tick the files to run.** Every file list (a tool's inputs, a workflow's Inputs) has a tick box per file, and
   only ticked files run, so files that are already fine can stay in the list. The header's box ticks all or none;
   right-click ticks only the selected files, ticks or unticks them, and Space toggles them. With only some ticked,

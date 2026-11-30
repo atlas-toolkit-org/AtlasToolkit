@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from . import paths
+from . import sorting as S
 from .project import same_key, sibling_shift
 from .settings import _write
 
@@ -163,8 +164,12 @@ class Asset:
 
     def matches(self, query: str, also: str = "") -> bool:
         """All words must match. `type:` (mesh, model, 3d, image, dem, svg …), `tag:` and `ext:` narrow further.
+        Number words narrow by the asset's numbers: tris>100k, size<20mb, px>12, added>7d (core/sorting.py).
         `also`: more text a plain word may match (its Library folder's path)."""
-        for word in query.lower().split():
+        query, conds = S.split_query(query, FIELDS)
+        if conds and not S.conditions_ok(self, conds, FIELDS):
+            return False
+        for word in query.split():
             key, _, value = word.partition(":")
             if value and key in ("type", "kind", "is"):
                 if not any(value == k or value in WORDS[k] or kind_label(k).lower().startswith(value)
@@ -179,6 +184,56 @@ class Asset:
             elif word not in self.text() and word not in also.lower():
                 return False
         return True
+
+
+# ----------------------------------------------------------------------------- sorting and number words
+# The Library browser's sort menu for My assets (core/sorting.py). Its ctx (sorting.ctx) brings `folder_path`
+# (a Library folder's id → "Terrain / Alps").
+def _faces(a: Asset):
+    return int(a.stats["faces"]) if a.kind == "mesh" and a.stats.get("faces") is not None else None
+
+
+def _pixels(a: Asset):
+    if a.kind not in ("image", "dem") or not a.stats.get("width") or not a.stats.get("height"):
+        return None
+    return int(a.stats["width"]) * int(a.stats["height"])
+
+
+SORTS = (
+    S.SortKey("name", "Name", "By name, A to Z (numbers in order: 2 before 10)",
+              lambda a, c: S.natural_key(a.title), up="A to Z", down="Z to A"),
+    S.SortKey("added", "Date added", "By when the asset came into the Library", lambda a, c: S.when(a.added),
+              descending=True, show=lambda a, c: S.day_text(a.added), up="Oldest first", down="Newest first"),
+    S.SortKey("used", "Last used", "By when you last used it in a tool; those never used come last",
+              lambda a, c: S.when(a.used), descending=True,
+              show=lambda a, c: S.day_text(a.used) or "never used", up="Oldest first", down="Newest first"),
+    S.SortKey("modified", "File modified", "By when the file itself last changed on disk",
+              lambda a, c: a.mtime, descending=True, show=lambda a, c: S.day_text(a.mtime),
+              up="Oldest first", down="Newest first"),
+    S.SortKey("size", "File size", "By the size of the file on disk", lambda a, c: a.size, descending=True,
+              show=lambda a, c: S.size_text(a.size) if a.size is not None else ""),
+    S.SortKey("triangles", "Triangles", "3D models by how many triangles they have; other types come last",
+              lambda a, c: _faces(a), up="Fewest first", down="Most first"),
+    S.SortKey("resolution", "Resolution", "Images and DEMs by their pixel count; other types come last",
+              lambda a, c: _pixels(a), descending=True,
+              show=lambda a, c: f"{_pixels(a) / 1e6:.1f} MP" if _pixels(a) else ""),
+    S.SortKey("type", "Type", "3D models, then images, DEMs and drawings; each by name",
+              lambda a, c: ORDER.index(a.kind) if a.kind in ORDER else None, up="3D models first",
+              down="Drawings first"),
+    S.SortKey("folder", "Library folder", "By the Library folder each sits in (the top level first), then by name",
+              lambda a, c: S.natural_key(c.folder_path(a.folder_id)) if a.folder_id else (),
+              up="A to Z", down="Z to A"),
+)
+FIELDS = {
+    "tris": S.Field("count", _faces),
+    "size": S.Field("bytes", lambda a: a.size),
+    "px": S.Field("mp", lambda a: _pixels(a) / 1e6 if _pixels(a) else None),
+    "added": S.Field("date", lambda a: S.when(a.added)),
+    "used": S.Field("date", lambda a: S.when(a.used)),
+    "modified": S.Field("date", lambda a: S.when(a.mtime)),
+}
+FIELDS["triangles"] = FIELDS["faces"] = FIELDS["tris"]
+SORTS_BY = {k.id: k for k in SORTS}
 
 
 @dataclass

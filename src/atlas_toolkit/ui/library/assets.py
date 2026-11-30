@@ -9,6 +9,8 @@ from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, QRectF, Q
 from PySide6.QtGui import QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
+from ...core import library as core
+from ...core import sorting
 from ...core.library import kind_label
 from ...geom.asset_preview import short, summary
 from ..theme import icon, label_font, mono, qcolor, sans
@@ -79,6 +81,9 @@ class AssetList(QAbstractListModel):
 
 
 class AssetFilter(QSortFilterProxyModel):
+    """The cards shown (the rail's view or folder, the type, the search) and their order: `sort_by` (a key of
+    core/library.SORTS, None for Recently used's own order, newest first) in its direction or `descending`."""
+
     def __init__(self, hub):
         super().__init__()
         self.hub = hub
@@ -87,7 +92,14 @@ class AssetFilter(QSortFilterProxyModel):
         self.query = ""
         self.exts: tuple | None = None    # a picker's caller takes only these extensions
         self.inside: set | None = None    # a Library folder's scope: it and its subfolders
+        self.sort_by: sorting.SortKey | None = core.SORTS[0]
+        self.descending = False
+        self.rank: dict = {}
         self.setSortCaseSensitivity(Qt.CaseInsensitive)
+
+    def setSourceModel(self, model) -> None:
+        super().setSourceModel(model)
+        self.resort()
 
     def set(self, **kw) -> None:
         if hasattr(self, "beginFilterChange"):
@@ -99,12 +111,30 @@ class AssetFilter(QSortFilterProxyModel):
             self.__dict__.update(kw)
             self._scope()
             self.invalidateFilter()
-        self.invalidate()
-        self.sort(0)
+        if {"sort_by", "descending"} & set(kw):
+            self.resort()
 
     def _scope(self) -> None:
         fid = folder_of(self.scope)
         self.inside = self.hub.lib.descendants(fid) if fid else None
+
+    def ranked(self) -> list:
+        """Every asset of the Library in the order asked (shown or not)."""
+        items = list(self.sourceModel().items)
+        if self.sort_by is None:                          # Recently used: newest first
+            return sorting.order(items, core.SORTS_BY["used"], True, None, name=lambda a: a.title,
+                                 tie=lambda a: a.path.lower())
+        c = sorting.ctx(folder_path=self.hub.lib.folder_path)
+        return sorting.order(items, self.sort_by, self.descending, c, name=lambda a: a.title,
+                             tie=lambda a: a.path.lower())
+
+    def resort(self) -> None:
+        """Rank again (the key changed, or the assets or their numbers did) and put the cards in that order."""
+        if self.sourceModel() is None:
+            return
+        self.rank = {a.id: i for i, a in enumerate(self.ranked())}
+        self.invalidate()
+        self.sort(0)
 
     def accepts(self, a, kind: bool = True, scope: bool = True) -> bool:
         if self.exts is not None and Path(a.path).suffix.lower() not in self.exts:
@@ -126,10 +156,8 @@ class AssetFilter(QSortFilterProxyModel):
         return self.accepts(self.sourceModel().items[row])
 
     def lessThan(self, l, r):
-        a, b = (self.sourceModel().items[i.row()] for i in (l, r))
-        if self.scope == RECENT:
-            return a.used > b.used                       # newest first
-        return (a.title.lower(), a.path.lower()) < (b.title.lower(), b.path.lower())
+        items, end = self.sourceModel().items, len(self.rank)
+        return self.rank.get(items[l.row()].id, end) < self.rank.get(items[r.row()].id, end)
 
 
 class AssetCardDelegate(QStyledItemDelegate):
@@ -221,7 +249,9 @@ class AssetCardDelegate(QStyledItemDelegate):
             what = "offline" if st == "offline" else "missing"
         else:
             p.setPen(qcolor(th["text-3"]))
-            what = short(a.kind, a.stats) or ("reading…" if a.id not in self.b.hub.errors else "unreadable")
+            key = self.b.a_proxy.sort_by
+            what = (key.text(a) if key else "") or short(a.kind, a.stats) or \
+                ("reading…" if a.id not in self.b.hub.errors else "unreadable")
         p.drawText(meta_r.adjusted(bw + 6, 0, 0, 0), Qt.AlignRight | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(what, Qt.ElideLeft, int(meta_r.width() - bw - 6)))
         p.restore()

@@ -761,6 +761,21 @@ shows your DEMs; the catalogue appears for 3D tools).
 - **Finding:** the rail has All assets, Favourites, Recently used and Missing; the bar picks a type (All, 3D models,
   Images, DEMs, SVGs). **Search** looks through names, file names, folders, tags, notes and types; `type:dem`,
   `tag:alps` and `ext:stl` narrow it. When the other section has matches too, a link says so ("Also 3 in My assets").
+- **Sorting:** the menu above the cards orders them, and the button beside it turns the direction (its words say
+  which: Fewest first, Newest first…). The catalogue sorts by its own order, Name, Triangles, Download size, Category
+  or Ready first; My assets by Name, Date added, Last used, File modified, File size, Triangles, Resolution (images
+  and DEMs, in pixels), Type or Library folder. Names sort as people read them (head 2 before head 10). An asset
+  without that number (another type, or not read yet) comes last in either direction and moves into place once it is
+  read; equal values go by name. While sorting by a size, a date or resolution, the cards show it. Each section
+  remembers its sort. **Recently used** keeps the order you used things in, newest first; a sort picked there is not
+  remembered.
+- **Search by numbers:** a word made of a field, an operator (`>` `>=` `<` `<=` `=` or `:`) and a value narrows the
+  cards. Both sections: `tris` (triangles: `tris>100k`, `tris<1.5m`) and `size` (`size<20mb`; k, m, g, kb, mb, gb).
+  My assets also: `px` (megapixels, `px>12`) and the dates `added`, `used` and `modified`: a year, month or day
+  (`added>2026-11` is after November, `added:2026-11-28` that day, `used<2026` before 2026), `today`, `yesterday`,
+  or a time back (`added>7d` within the last 7 days, `modified<30d` not changed for 30 days; d, w, y). `=` on a
+  number means "rounds to" (`tris:2k` finds 1.5k to 2.5k). A word that does not read is searched as plain text.
+  They mix with the other words: `bust tris<200k`, `type:mesh added>7d`.
 - **Missing files:** a file that moved or was deleted is flagged with a warning badge and listed under **Missing**;
   one on a drive that is not connected is **Offline**. **Locate…** points to it, and the others that moved with it
   are found too; **Find missing…** searches a folder for all of them. Tools and the workflow that use those files

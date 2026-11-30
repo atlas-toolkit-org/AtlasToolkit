@@ -10,7 +10,8 @@ Two sections, kept apart:
     rail     ATLAS CATALOGUE: All models, the categories, Recently used            (each heading folds)
              MY ASSETS: All assets with the Library folders under it, Favourites, Recently used, Missing (only
              when some are), New folder… (ui/library/rail.py)
-    centre   the cards; "Also 3 in My assets ›" when the search finds things in the other section
+    centre   the cards, in the order the sort menu picks (remembered for each section; Recently used keeps its
+             own, newest first); "Also 3 in My assets ›" when the search finds things in the other section
     right    the chosen one, large: the catalogue's credit and licence, or the asset's name, type, tags, notes, stats
     footer   status · Show folder · the host's buttons (Cancel and Use in a picker; Open in… on the page)
 
@@ -30,6 +31,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QFileDi
                                QWidget)
 
 from ...core import catalogue as core
+from ...core import library as lib_core
+from ...core import sorting
 from ...core.library import KINDS, ORDER, kind_label
 from ...core.paths import display_path, open_url, reveal
 from ...geom.asset_preview import summary
@@ -112,6 +115,8 @@ class LibraryBrowser(QWidget):
         split.setSizes([236, 620, 330])
         lay.addWidget(split, 1)
         lay.addWidget(self._footer())
+        self._resort_timer = QTimer(self, singleShot=True, interval=250)     # numbers read: the order again
+        self._resort_timer.timeout.connect(self._resort_assets)
         self._ticker = QTimer(self, interval=60)
         self._ticker.timeout.connect(lambda: self.grid.viewport().update())
         self.hub.changed.connect(self._assets_changed)
@@ -148,6 +153,7 @@ class LibraryBrowser(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icon("search", self.theme["text-3"], 16), QLineEdit.LeadingPosition)
         self.search.setMinimumWidth(260)
+        self.search.setToolTip(sorting.SEARCH_TIP)
         self.search.textChanged.connect(self._search_changed)
         hl.addWidget(self.search)
         self.show_seg = Segmented([("all", "All"), ("app", "In the app"), ("download", "To download"),
@@ -235,6 +241,20 @@ class LibraryBrowser(QWidget):
         for b in (self.b_add, self.b_add_dir, self.b_find):
             mb.addWidget(b)
         top.addWidget(self.mine_bar)
+        glyph = QLabel()
+        glyph.setPixmap(icon("sort", self.theme["text-3"], 14).pixmap(14, 14))
+        top.addWidget(glyph)
+        self.sort_box = QComboBox()
+        self.sort_box.setToolTip("The order of the cards")
+        self.sort_box.setMinimumWidth(140)
+        self.sort_box.activated.connect(self._sort_picked)
+        top.addWidget(self.sort_box)
+        self.sort_dir = QToolButton()
+        self.sort_dir.setAutoRaise(True)
+        self.sort_dir.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.sort_dir.clicked.connect(self._sort_flipped)
+        top.addWidget(self.sort_dir)
+        top.addSpacing(10)
         small = QLabel()
         small.setPixmap(icon("zoomout", self.theme["text-3"], 14).pixmap(14, 14))
         top.addWidget(small)
@@ -287,7 +307,6 @@ class LibraryBrowser(QWidget):
         self.a_proxy = A.AssetFilter(self.hub)
         self.a_proxy.exts = self.accept.exts
         self.a_proxy.setSourceModel(self.a_model)
-        self.a_proxy.sort(0)
         self.a_grid = self._grid_view()
         self.a_grid.setDragEnabled(True)                 # cards drag onto a Library folder in the rail
         self.a_grid.setDragDropMode(QAbstractItemView.DragOnly)
@@ -530,6 +549,7 @@ class LibraryBrowser(QWidget):
 
     def _set_section(self, section: str) -> None:
         self.section = section
+        self._sort_for_view()
         cat = section == CATALOGUE
         self.grids.setCurrentIndex(0 if cat else 1)
         self.details.setCurrentIndex(0 if cat else 1)
@@ -537,13 +557,106 @@ class LibraryBrowser(QWidget):
         self.type_seg.setVisible(not cat)
         self.mine_bar.setVisible(not cat)
         self.b_folder.setVisible(cat)
-        self.search.setPlaceholderText("Search names, artists, tags…" if cat else
-                                       "Search names, files, folders, tags, notes…  type:dem  tag:…")
+        self.search.setPlaceholderText("Search names, artists, tags…  tris<100k" if cat else
+                                       "Search names, files, folders, tags, notes…  type:dem  tag:…  size>10mb")
         n = len(self.cat.models())
         if cat:
             self.sub.setText(f"Atlas catalogue: {n} models to try the tools with. Pick a category, then a model.")
         else:
             self.sub.setText("My assets: your own files, kept where they are. Drop files or folders here to add them.")
+
+    # ------------------------------------------------------------------ the order of the cards
+    def sort_keys(self, section: str | None = None) -> tuple:
+        return core.SORTS if (section or self.section) == CATALOGUE else lib_core.SORTS
+
+    def _recent_view(self) -> bool:
+        cur = self.rail.currentItem() if hasattr(self, "rail") else None
+        return cur is not None and cur.data(0, Qt.UserRole) in (RECENT, A.RECENT)
+
+    def saved_sort(self, section: str) -> tuple:
+        """The section's remembered (key, descending); a key this version does not know falls back to the first."""
+        saved = self.view_state.get("sort")
+        saved = saved.get(section) if isinstance(saved, dict) else None
+        saved = saved if isinstance(saved, dict) else {}
+        key = sorting.pick(self.sort_keys(section), saved.get("by"))
+        desc = saved.get("desc")
+        return key, (key.descending if not isinstance(desc, bool) or saved.get("by") != key.id else desc)
+
+    def _sort_for_view(self) -> None:
+        """Recently used shows its own order, newest first; every other view the section's remembered sort."""
+        proxy = self.proxy if self.section == CATALOGUE else self.a_proxy
+        if self._recent_view():
+            proxy.set(sort_by=None, descending=False)
+        else:
+            key, desc = self.saved_sort(self.section)
+            if proxy.sort_by is not key or proxy.descending != desc:
+                proxy.set(sort_by=key, descending=desc)
+        self._fill_sort()
+
+    def _fill_sort(self) -> None:
+        proxy = self.proxy if self.section == CATALOGUE else self.a_proxy
+        box = self.sort_box
+        box.blockSignals(True)
+        box.clear()
+        if self._recent_view():
+            box.addItem("Most recent", "")
+            box.setItemData(0, "The order you used them in, newest first", Qt.ToolTipRole)
+        for k in self.sort_keys():
+            box.addItem(k.label, k.id)
+            box.setItemData(box.count() - 1, k.tip, Qt.ToolTipRole)
+        box.setCurrentIndex(max(0, box.findData(proxy.sort_by.id if proxy.sort_by else "")))
+        box.blockSignals(False)
+        key = proxy.sort_by
+        self.sort_dir.setEnabled(key is not None)
+        if key is None:
+            self.sort_dir.setText("Newest first")
+            self.sort_dir.setIcon(icon("down", self.theme["text-3"], 14))
+            self.sort_dir.setToolTip("Recently used keeps the order you used them in")
+            return
+        now, other = (key.down, key.up) if proxy.descending else (key.up, key.down)
+        self.sort_dir.setText(now)
+        self.sort_dir.setIcon(icon("down" if proxy.descending else "up", self.theme["text-2"], 14))
+        self.sort_dir.setToolTip(f"{now}. Click for {other.lower()}.")
+
+    def _apply_sort(self, key, descending: bool) -> None:
+        """Sort the section's cards; outside Recently used the choice is remembered for the section."""
+        proxy, grid = (self.proxy, self.grid) if self.section == CATALOGUE else (self.a_proxy, self.a_grid)
+        proxy.set(sort_by=key, descending=descending)
+        if key is not None and not self._recent_view():
+            self.view_state.setdefault("sort", {})[self.section] = {"by": key.id, "desc": descending}
+            self.ctx.settings.set(self.state_key, self.view_state)
+        self._fill_sort()
+        cur = grid.currentIndex()
+        if cur.isValid():
+            grid.scrollTo(cur)
+        grid.viewport().update()                            # the cards' number follows the key
+
+    def set_sort(self, key_id: str, descending: bool | None = None) -> None:
+        """Sort the section shown by this key (its own direction unless told); "" : Recently used's order."""
+        if not key_id:
+            self._apply_sort(None, False)
+            return
+        key = sorting.pick(self.sort_keys(), key_id)
+        self._apply_sort(key, key.descending if descending is None else descending)
+
+    def _sort_picked(self, i: int) -> None:
+        self.set_sort(self.sort_box.itemData(i) or "")
+
+    def _sort_flipped(self) -> None:
+        proxy = self.proxy if self.section == CATALOGUE else self.a_proxy
+        if proxy.sort_by is not None:
+            self._apply_sort(proxy.sort_by, not proxy.descending)
+
+    def _resort_assets(self) -> None:
+        self.a_proxy.resort()
+        cur = self.a_grid.currentIndex()
+        if cur.isValid() and self.a_grid.selectionModel().isSelected(cur):
+            self.a_grid.scrollTo(cur)
+
+    def _resort_models(self) -> None:
+        """The models' state changed (fetched, removed): Ready first ranks again."""
+        if self.proxy.sort_by is not None and self.proxy.sort_by.id == "ready":
+            self.proxy.resort()
 
     def _say(self, text: str, tone: str = "") -> None:
         self.status.setText(text)
@@ -1100,7 +1213,7 @@ class LibraryBrowser(QWidget):
     def _assets_changed(self) -> None:
         keep = [a.id for a in self.selected_assets()]
         self.a_model.reset()
-        self.a_proxy.sort(0)
+        self.a_proxy.resort()
         for aid in keep:
             self.select_asset(aid)
         self._rail_counts()
@@ -1110,6 +1223,7 @@ class LibraryBrowser(QWidget):
 
     def _asset_changed(self, aid: str) -> None:
         self.a_model.refresh(aid)
+        self._resort_timer.start()               # its numbers were read, or it was renamed: its place may change
         self.a_grid.viewport().update()
         if any(a.id == aid for a in self.selected_assets()) and not self.a_notes.hasFocus() \
                 and not self.a_name.hasFocus() and not self.a_tags.hasFocus():
@@ -1545,6 +1659,7 @@ class LibraryBrowser(QWidget):
         self._worker = None
         self._ticker.stop()
         self.list_model.busy.clear()
+        self._resort_models()
         self.grid.viewport().update()
         self.b_cancel.setText("Cancel")
         self.b_cancel.setVisible(self.mode == "picker")
@@ -1557,7 +1672,7 @@ class LibraryBrowser(QWidget):
         if ok and not self._errors and self._then_use:
             self.paths = [self._fetched_paths[i] for i in self._order if i in self._fetched_paths]
             recent = list(self._order) + [i for i in self.proxy.recent if i not in self._order]
-            self.proxy.recent = recent[:RECENT_MAX]
+            self.proxy.set(recent=recent[:RECENT_MAX])
             self.ctx.settings.set("catalogue_recent", recent[:RECENT_MAX])
             self.save_state()
             if self.mode == "picker":
@@ -1586,6 +1701,7 @@ class LibraryBrowser(QWidget):
             if self.list_model.state.get(m.id) == "local" and m.kind == "remote":
                 self.cat.remove(m)
                 self.list_model.refresh(m.id)
+        self._resort_models()
         self._selection_changed()
 
     def _show_folder(self) -> None:

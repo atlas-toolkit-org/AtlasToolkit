@@ -16,6 +16,7 @@ from PySide6.QtGui import QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QWidget
 
 from ..core import catalogue as core
+from ..core import sorting
 from .theme import icon, label_font, mono, qcolor, sans
 
 APP_CONTEXT = None            # the shell's AppContext (set_context); entry points without one pass theirs
@@ -36,8 +37,7 @@ def pick_models(parent=None, multiple: bool = True, ctx=None, title: str = "", a
     return pick_assets(parent, accept or MESH_EXTS, multiple=multiple, ctx=ctx or APP_CONTEXT, title=title)
 
 
-def size_text(n: int) -> str:
-    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{max(1, round(n / 1e3))} KB"
+size_text = sorting.size_text
 
 
 def tri_text(n: int) -> str:
@@ -97,12 +97,22 @@ class ModelList(QAbstractListModel):
 
 
 class ModelFilter(QSortFilterProxyModel):
+    """The cards shown (category, where they come from, the search) and their order: `sort_by` (a key of
+    core/catalogue.SORTS, None for Recently used's own order, newest first) in its direction or `descending`."""
+
     def __init__(self):
         super().__init__()
         self.category = ALL
         self.query = ""
         self.show = "all"                         # all | app | download | local
         self.recent: list = []
+        self.sort_by: sorting.SortKey | None = core.SORTS[0]
+        self.descending = False
+        self.rank: dict = {}
+
+    def setSourceModel(self, model) -> None:
+        super().setSourceModel(model)
+        self.resort()
 
     def set(self, **kw) -> None:
         if hasattr(self, "beginFilterChange"):           # Qt 6.9+: invalidateFilter() is deprecated
@@ -112,9 +122,27 @@ class ModelFilter(QSortFilterProxyModel):
         else:
             self.__dict__.update(kw)
             self.invalidateFilter()
-        if self.category == RECENT:
-            self.invalidate()
-            self.sort(0)
+        if {"sort_by", "descending", "recent"} & set(kw):
+            self.resort()
+
+    def ranked(self) -> list:
+        """Every model of the catalogue in the order asked (shown or not)."""
+        src = self.sourceModel()
+        items = list(src.items)
+        if self.sort_by is None:                          # Recently used: newest first, then the rest
+            pos = {mid: i for i, mid in enumerate(self.recent)}
+            return sorted(items, key=lambda m: (pos.get(m.id, len(pos)), src.row_of(m.id)))
+        c = sorting.ctx(index={m.id: i for i, m in enumerate(items)}, status=lambda m: src.state.get(m.id),
+                        categories=[x.id for x in src.cat.categories])
+        return sorting.order(items, self.sort_by, self.descending, c, name=lambda m: m.name, tie=lambda m: m.id)
+
+    def resort(self) -> None:
+        """Rank again (the key, its direction or the models' state changed) and put the cards in that order."""
+        if self.sourceModel() is None:
+            return
+        self.rank = {m.id: i for i, m in enumerate(self.ranked())}
+        self.invalidate()
+        self.sort(0)
 
     def filterAcceptsRow(self, row, parent):
         src = self.sourceModel()
@@ -133,10 +161,8 @@ class ModelFilter(QSortFilterProxyModel):
         return m.matches(self.query)
 
     def lessThan(self, a, b):
-        if self.category == RECENT:
-            ra, rb = (self.recent.index(self.sourceModel().items[i.row()].id) for i in (a, b))
-            return ra < rb
-        return a.row() < b.row()
+        items, end = self.sourceModel().items, len(self.rank)
+        return self.rank.get(items[a.row()].id, end) < self.rank.get(items[b.row()].id, end)
 
 
 class CardDelegate(QStyledItemDelegate):
@@ -192,8 +218,11 @@ class CardDelegate(QStyledItemDelegate):
         meta_r = QRectF(r.left() + 10, name_r.bottom() + 2, r.width() - 20, 16)
         p.setFont(mono(10.5))
         p.setPen(qcolor(th["text-3"]))
-        what = {"local": "on this computer", "bundled": "in the app", "remote": size_text(m.bytes)}[state]
-        p.drawText(meta_r, Qt.AlignLeft | Qt.AlignVCenter, f"{tri_text(m.triangles)} △")
+        key = self.d.proxy.sort_by
+        left = key.text(m) if key else ""                     # the value sorted by, when it is not the usual one
+        what = {"local": "on this computer", "bundled": "in the app",
+                "remote": "to download" if key is not None and key.id == "size" else size_text(m.bytes)}[state]
+        p.drawText(meta_r, Qt.AlignLeft | Qt.AlignVCenter, left or f"{tri_text(m.triangles)} △")
         p.setPen(qcolor(th["success"] if state == "local" else th["text-3"]))
         ic_name = {"local": "check", "remote": "download", "bundled": "archive"}[state]
         ic = icon(ic_name, th["success"] if state == "local" else th["text-3"], 12)
