@@ -23,7 +23,7 @@ def focused(v):
 TOOL = Tool(
     id="sketch-hatching",
     name="Sketch Hatching",
-    version="1.2.0",
+    version="1.3.0",
     category="mesh2svg", group="tone",
     icon="sketch",
     action="Draw",

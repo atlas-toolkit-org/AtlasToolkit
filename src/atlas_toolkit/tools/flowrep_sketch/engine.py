@@ -7,7 +7,7 @@ from pathlib import Path
 
 from atlas_toolkit.core import Result, Stat
 from atlas_toolkit.core.paths import cache_dir
-from atlas_toolkit.geom.camera import camera_from,frame_for
+from atlas_toolkit.geom.camera import camera_from,frame_of
 from atlas_toolkit.geom.drawing import Drawing as AtlasDrawing,Pen,plot_tiles,saved_lines
 from atlas_toolkit.geom.svgout import Layer,arrange,dashed,pen_mode,write_pens
 
@@ -69,7 +69,7 @@ def run(ctx,src,dst,p):
     # Roll turns the model about the line of sight; FlowRep draws only the model's own lines, so turning the camera
     # gives the same picture and keeps the network (cached for the mesh as it is in the file)
     cam=camera_from(p); cam.roll=float(p.get("roll",0.0) or 0.0)
-    drawing=render_network(mesh,net,cam,frame_for(p.paper,p.orientation,float(p.margin)),options,
+    drawing=render_network(mesh,net,cam,frame_of(p),options,
                            lambda f,m:ctx.progress(0.78+0.20*f,m),ctx.check_cancel)
     mode=pen_mode(p)
     layers=pen_layers(drawing,mode)

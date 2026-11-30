@@ -149,8 +149,11 @@ the wording. A hosted viewer with a `stage_note() -> (a few words, tooltip) | No
 - `sample=".engine:make_sample"` writes a typical input for the tests and self-test.
 - `input_dependencies=".engine:input_dependencies"` optionally returns additional input paths from `(src, values)`.
   Workflow cache keys include these files; use this for masks or metadata sidecars read implicitly by a library.
-- `paper_params(..., custom=True)` adds Custom width/height controls. Pass `(paper_width, paper_height)` as
-  `custom` to `geom.paper.sheet/fit` or `geom.camera.frame_for`; existing tools keep their current defaults.
+- `paper_params(default, orientation, margin)` gives Paper (every sheet of `geom/paper.py` and Custom size), its
+  custom Width and Height, Orientation and Margin. The lengths are `Length` parameters: always mm in the values, shown
+  in the user's units (Setup › General › Units). Read the sheet with `geom.paper.sheet_of(p)` or
+  `geom.camera.frame_of(p)` (or pass `geom.paper.custom_of(p)` as `custom`), never from `p.paper` alone, and name it in
+  logs with `geom.paper.describe(p)`.
 - The `image2mesh` category is **Image → Mesh**. Numeric raster tools can use restricted `Inputs("image", exts=...)`
   with a tool-owned inspector, preserving ordinary photo inspection elsewhere. `assets=("dem",)` tells the Library's
   picker which of My assets' types to show first (default from the kind: mesh, image + dem, svg).

@@ -11,10 +11,12 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget)
 
-from ...core.params import AUTO, Bool, Choice, FileRef, Float, Int, Section, Seed, Text, Vec3
+from ...core import units
+from ...core.params import AUTO, Bool, Choice, FileRef, Float, Int, Length, Section, Seed, Text, Vec3
 from ..theme import icon, label_font
 from .common import Segmented, apply_icon, hint, icon_button, repolish
 from .spin import DoubleSpin, IntSpin
+from .units import unit_state
 
 SLIDER_STEPS = 1000
 
@@ -39,6 +41,8 @@ class Field(QWidget):
         self.theme = theme
         self.auto_btn: QToolButton | None = None
         self.info = None
+        self.unit_combo: Combo | None = None     # a Length's unit picker (mm / cm, or in)
+        self._mm: float | None = None            # a Length's exact value: the field shows it rounded in its unit
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
@@ -61,7 +65,7 @@ class Field(QWidget):
         if p.unit:
             sb.setSuffix(f" {p.unit}")
         sb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        sb.valueChanged.connect(self._on_edit)
+        sb.valueChanged.connect(self._on_spin)
         return sb
 
     def _build(self) -> None:
@@ -82,6 +86,17 @@ class Field(QWidget):
                 dice = icon_button("dice", "New random seed", self.theme, size=16)
                 dice.clicked.connect(lambda: sb.setValue(random.randint(0, 99999)))
                 self.lay.addWidget(dice)
+            if isinstance(p, Length):
+                self._mm = float(p.default)
+                if p.unit_picker:
+                    self.unit_combo = Combo()
+                    self.unit_combo.setFocusPolicy(Qt.StrongFocus)
+                    self.unit_combo.setToolTip("The unit to type this size in (Setup › General › Units sets "
+                                               "the system). The value is kept in millimetres.")
+                    self.unit_combo.activated.connect(self._on_unit_picked)
+                    self.lay.addWidget(self.unit_combo)
+                unit_state().changed.connect(self._units_changed)
+                self._apply_unit()
         elif isinstance(p, Vec3):
             for axis in p.axes:
                 sb = self._spin(p, p.integer)
@@ -105,8 +120,9 @@ class Field(QWidget):
                 cb.setFocusPolicy(Qt.StrongFocus)
                 cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
                 cb.setMinimumContentsLength(8)
-                for v, lab in p.pairs():
-                    cb.addItem(lab, v)
+                self._fill_choice(cb)
+                if p.unit_pairs is not None:
+                    unit_state().changed.connect(self._units_changed)
                 cb.currentIndexChanged.connect(self._on_edit)
                 self.widgets = [cb]
                 self.lay.addWidget(cb, 1)
@@ -144,6 +160,77 @@ class Field(QWidget):
             self.auto_btn.toggled.connect(self._on_auto)
             self.lay.addWidget(self.auto_btn)
 
+    # ------------------------------------------------------------------ units (lengths on paper, core/units.py)
+    def _fill_choice(self, cb: QComboBox) -> None:
+        """A menu's items; a choice with `unit_pairs` lists them for the measurement system, separators between
+        groups (the paper sizes: the system's own first, each shown in its units)."""
+        p = self.param
+        items = p.unit_pairs(unit_state().system) if p.unit_pairs is not None else p.pairs()
+        for item in items:
+            if item is None:
+                cb.insertSeparator(cb.count())
+            else:
+                cb.addItem(item[1], item[0])
+
+    def _unit(self) -> str:
+        """The unit a Length shows: the picked one with a picker, else the system's own."""
+        st = unit_state()
+        return st.picked_unit() if self.param.unit_picker else st.base()
+
+    def _apply_unit(self) -> None:
+        """Show a Length in the current unit: range, decimals, step and the picker follow; the value does not."""
+        p, sb, u = self.param, self.widgets[0], self._unit()
+        choices = unit_state().choices()
+        picker = self.unit_combo is not None and len(choices) > 1
+        sb.blockSignals(True)
+        try:
+            sb.setDecimals(units.decimals(u, p.decimals))
+            sb.setRange(units.from_mm(max(p.min, -1e12), u), units.from_mm(min(p.max, 1e12), u))
+            sb.setSingleStep(units.step(u, p.step))
+            sb.setSuffix("" if picker else f" {units.UNIT_NAMES[u]}")
+            sb.setValue(units.from_mm(self._mm, u))
+        finally:
+            sb.blockSignals(False)
+        if self.unit_combo is not None:
+            cb = self.unit_combo
+            cb.blockSignals(True)
+            cb.clear()
+            for c in choices:
+                cb.addItem(units.UNIT_NAMES[c], c)
+            cb.setCurrentIndex(max(0, cb.findData(u)))
+            cb.blockSignals(False)
+            cb.setVisible(picker)                    # one unit (inches): the field's own suffix says it
+        self._sync_slider()
+
+    def _on_unit_picked(self, index: int) -> None:
+        unit_state().set_picked(self.unit_combo.itemData(index))    # every picker and length follows (_units_changed)
+
+    def _units_changed(self) -> None:
+        p = self.param
+        if isinstance(p, Length):
+            self._apply_unit()
+        elif isinstance(p, Choice) and p.unit_pairs is not None and not isinstance(self.widgets[0], Segmented):
+            cb = self.widgets[0]
+            cur = cb.currentData()
+            cb.blockSignals(True)
+            cb.clear()
+            self._fill_choice(cb)
+            cb.setCurrentIndex(max(0, cb.findData(cur)))
+            cb.blockSignals(False)
+
+    def _on_spin(self, v) -> None:
+        if isinstance(self.param, Length):
+            self._mm = units.to_mm(v, self._unit())
+        self._on_edit()
+
+    def _range(self) -> tuple[float, float]:
+        """The field's range in the unit it shows (a slider spans it)."""
+        p = self.param
+        if isinstance(p, Length):
+            u = self._unit()
+            return units.from_mm(p.min, u), units.from_mm(p.max, u)
+        return p.min, p.max
+
     # ------------------------------------------------------------------ value
     def _pick_file(self) -> None:
         exts = " ".join(f"*{e}" for e in self.param.exts) or "*.*"
@@ -160,17 +247,16 @@ class Field(QWidget):
             self._on_edit()
 
     def _on_slider(self, pos: int) -> None:
-        p = self.param
-        lo, hi = p.min, p.max
+        lo, hi = self._range()
         sb = self.widgets[0]
         sb.setValue(lo + (hi - lo) * pos / SLIDER_STEPS)
 
     def _sync_slider(self) -> None:
         if hasattr(self, "slider") and self.widgets:
-            p = self.param
+            lo, hi = self._range()
             v = self.widgets[0].value()
             self.slider.blockSignals(True)
-            self.slider.setValue(int(round((v - p.min) / ((p.max - p.min) or 1) * SLIDER_STEPS)))
+            self.slider.setValue(int(round((v - lo) / ((hi - lo) or 1) * SLIDER_STEPS)))
             self.slider.blockSignals(False)
 
     def _on_edit(self, *_):
@@ -221,6 +307,8 @@ class Field(QWidget):
         if self.is_auto():
             return AUTO
         p, w = self.param, self.widgets
+        if isinstance(p, Length):
+            return self._mm                       # exact: never the rounded number the field shows
         if isinstance(p, (Float, Int)):
             return w[0].value()
         if isinstance(p, Vec3):
@@ -236,7 +324,12 @@ class Field(QWidget):
         for x in w:
             x.blockSignals(quiet)
         try:
-            if isinstance(p, (Float, Int)):
+            if isinstance(p, Length):
+                mm = float(p.coerce(v))
+                w[0].setValue(units.from_mm(mm, self._unit()))
+                self._mm = mm                     # after: a signal from setValue would leave the rounded one
+                self._sync_slider()
+            elif isinstance(p, (Float, Int)):
                 w[0].setValue(v)
                 self._sync_slider()
             elif isinstance(p, Vec3):

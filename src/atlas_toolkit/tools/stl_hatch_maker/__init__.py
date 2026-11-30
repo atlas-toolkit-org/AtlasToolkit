@@ -44,7 +44,7 @@ def view_params() -> list:
 TOOL = Tool(
     id="stl-hatch-maker",
     name="Hatch Maker",
-    version="7.1.0",
+    version="7.2.0",
     category="mesh2svg", group="tone",
     icon="hatch",
     action="Draw",

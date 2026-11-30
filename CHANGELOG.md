@@ -88,6 +88,16 @@ never published on its own.
   valid one. Two inputs with the same name from different folders saved into one folder used to write one file, the
   second over the first; each now gets its number. Setup's rule for files that exist applies as before. The command
   line has the same option: `--out-name` (`core/io.py`: `plan_outputs`).
+- **The same paper sizes in every tool, a custom size in each, and inches if you like.** Every tool that lays a
+  drawing out on paper (the six Mesh → SVG tools, Photo Hatching, Image to Mesh and Raster DEM to Mesh) offers one
+  list of sheets: A5 to A1, 30 × 40 and 50 × 70 cm, and now Letter, Tabloid and the 9 × 12, 11 × 14 and 18 × 24 in
+  art pads, plus **Custom size**, which Sketch Hatching, Stipple, Hatch Maker, FlowRep Sketch and Photo Hatching
+  lacked. Custom shows Width and Height with a unit menu (mm or cm), shared by both and remembered. **Setup › General ›
+  Units** switches to imperial: sheets are listed US sizes first with their sizes in inches, and custom sizes and
+  margins are typed in inches. Values are still kept in mm, so presets, projects, workflows and the command line read
+  the same in either, and nothing is rounded by being shown in other units. Tool versions: Contour Lines 1.2.1,
+  Plotter Vision 1.7.1, Sketch Hatching 1.3.0, Stipple 1.3, Hatch Maker 7.2.0, FlowRep Sketch 0.4.0, Photo Hatching
+  1.3.0, Image to Mesh 0.1.3, Raster DEM to Mesh 0.3.3.
 - **The repair messages say where Repair Mesh is now.** A tool that needs a closed solid pointed to "Mesh · Prepare and
   cut", the list's name before 2.5.2; it now says Mesh → Mesh › Prepare and cut.
 - **Motion Sculpture 0.6.3 sweeps models with hollows.** A closed hollow within one layer (a bubble in a sphere, the

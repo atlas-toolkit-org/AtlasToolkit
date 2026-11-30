@@ -6,6 +6,7 @@ outputs that already exist. No Qt: the CLI and the tests use it too.
     theme_start        last | dark | light | system            the theme the app opens in
     art_start          last | paper | blueprint
     tool_nav           side | top                              the tool list: a side bar or a bar along the top
+    units              metric | imperial                       lengths on paper: mm (and cm), or inches (core/units.py)
     start_page         home | last | project                   reopen the last tool or workflow, or the last project
     show_welcome       the welcome window when the app opens (ui/welcome.py)
     default_out_mode   next | folder                           for tools that have no output setting saved yet
@@ -29,6 +30,8 @@ import os
 import time
 from pathlib import Path
 
+from .units import SYSTEMS as UNIT_SYSTEMS
+
 ON_EXISTING = {"overwrite": "Overwrite, without asking",
                "ask": "Ask before overwriting",
                "suffix": "Keep both: add the date and time to the new file's name"}
@@ -45,6 +48,7 @@ DEFAULTS = {
     "theme_start": "last",
     "art_start": "last",
     "tool_nav": "side",
+    "units": "metric",
     "start_page": "home",
     "show_welcome": True,
     "default_out_mode": "next",
@@ -60,6 +64,7 @@ DEFAULTS = {
     "catalogue_dir": "",
 }
 CHOICES = {"on_existing": ON_EXISTING, "theme_start": THEMES, "art_start": ARTS, "start_page": START_PAGES, "tool_nav": TOOL_NAVS,
+           "units": UNIT_SYSTEMS,
            "update_check": UPDATE_CHECKS,
            "default_out_mode": {"next": "", "folder": ""}}
 RANGES = {"workers": (1, MAX_WORKERS), "preview_delay_ms": (100, 3000), "ui_scale": (UI_SCALES[0], UI_SCALES[-1])}
@@ -67,7 +72,8 @@ RANGES = {"workers": (1, MAX_WORKERS), "preview_delay_ms": (100, 3000), "ui_scal
 STATE_KEYS = ("theme", "art", "geometry", "sidebar_on", "last_tool", "last_page", "last_workflow", "recent",
               "workflow_dir", "library_collapsed", "library_folded", "sidebar_folded", "home_folded",
               "update_last", "update_latest", "update_skip",
-              "catalogue_recent", "catalogue_view", "welcome_tip", "recent_projects", "last_project")
+              "catalogue_recent", "catalogue_view", "welcome_tip", "recent_projects", "last_project",
+              "paper_unit")
 
 
 def max_workers() -> int:

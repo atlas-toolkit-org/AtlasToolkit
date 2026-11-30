@@ -6,11 +6,12 @@ from pathlib import Path
 
 import numpy as np
 
+from atlas_toolkit.geom.paper import describe as paper_name
 from atlas_toolkit.core import Result, Stat
 from atlas_toolkit.geom import frame3d
 from atlas_toolkit.geom import mesh as gm
 from atlas_toolkit.geom import raycast as rc
-from atlas_toolkit.geom.camera import camera_from, frame_for, turn_in_view
+from atlas_toolkit.geom.camera import camera_from, frame_of, turn_in_view
 from atlas_toolkit.geom.drawing import Drawing, Pen, fmt_duration, fmt_length, plot_tiles
 from atlas_toolkit.geom.svgout import Layer, write_svg
 
@@ -34,7 +35,7 @@ def run(ctx, src: Path, dst: Path | None, p) -> Result:
     draft = ctx.draft
     if draft:
         V, F = gm.simplify_faces(V, F, int(p.draft_faces), ctx.log)
-    pf = frame_for(p.paper, p.orientation, p.margin, (p.get("paper_width", 200.), p.get("paper_height", 200.)))
+    pf = frame_of(p)
     mpu = cam.mm_per_unit(pf)
     spacing = float(p.spacing_mm) * (1.6 if draft else 1.0)
     step = float(p.step_mm) * (2.0 if draft else 1.0)
@@ -90,7 +91,7 @@ def run(ctx, src: Path, dst: Path | None, p) -> Result:
              f"{n(len(contours))} contours" + ("  (draft: wider)" if draft else ""),
              f"  scale      {mpu:.3g} mm per unit at the look-at point; the model is "
              f"{frame.height * mpu:.0f} mm tall there",
-             f"  paper      {p.paper} {p.orientation}, margin {p.margin:g} mm, {p.line_width:g} mm pen",
+             f"  paper      {paper_name(p)}, margin {p.margin:g} mm, {p.line_width:g} mm pen",
              f"  strokes    {n(len(pls))} (shortest {p.min_len:g} mm), ink {fmt_length(st.ink)}, travel "
              f"{fmt_length(before)} -> {fmt_length(after)}",
              f"  plot time  about {fmt_duration(st.seconds())}",

@@ -214,6 +214,10 @@ class SetupDialog(QDialog):
         scale.currentIndexChanged.connect(lambda _i: self._set("ui_scale", scale.currentData()))
         self._option(g, "Interface scale", "Text and controls larger or smaller. Applies the next time the app "
                                            "starts.", scale)
+        self._option(g, "Units", "Paper sizes, custom sizes and margins in millimetres (or centimetres) or in inches. "
+                                 "Pen widths and spacings stay in mm, as pens are sold. Settings are kept in mm, so "
+                                 "presets and projects read the same in either.",
+                     self._combo("units", prefs.CHOICES["units"]))
         cl.addLayout(g)
         lay.addWidget(card)
 

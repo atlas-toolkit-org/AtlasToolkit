@@ -40,6 +40,11 @@ class AppContext(QObject):
         # at once in a workflow step.
         self.presets = PresetLibrary()
         self._lacking: dict | None = None   # tool id -> runtimes it requires that cannot be found
+        # The units lengths on paper are shown in (Setup › General › Units), for every form; the unit picked for a
+        # custom paper size is remembered like the window layout
+        from .widgets.units import unit_state
+        unit_state().configure(self.pref("units"), settings.get("paper_unit"), self._remember_paper_unit)
+        self.prefs_changed.connect(self._units_pref)
         # set by the shell
         self.toast = lambda text, tone="", action_text="", on_action=None, ms=3200: None
         self.open_tool = lambda tool_id, paths=None, values=None: None
@@ -69,6 +74,18 @@ class AppContext(QObject):
         except OSError:
             pass
         self.prefs_changed.emit(key)
+
+    def _units_pref(self, key: str) -> None:
+        if key == "units":                         # set in Setup, or by Reset options
+            from .widgets.units import unit_state
+            unit_state().set_system(self.pref("units"))
+
+    def _remember_paper_unit(self, unit: str) -> None:
+        self.settings.set("paper_unit", unit)
+        try:
+            self.settings.save()
+        except OSError:
+            pass
 
     @staticmethod
     def system_theme() -> str | None:

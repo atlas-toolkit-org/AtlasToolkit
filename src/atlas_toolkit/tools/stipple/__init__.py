@@ -15,7 +15,7 @@ def outlined(v):
 TOOL = Tool(
     id="stipple",
     name="Stipple",
-    version="1.2",
+    version="1.3",
     category="mesh2svg", group="tone",
     icon="stipple",
     action="Draw",
