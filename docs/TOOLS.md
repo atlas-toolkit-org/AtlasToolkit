@@ -874,6 +874,18 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
   are extra input dots another step can feed.
 - **Tick the files to run.** The Inputs list has a tick box for each file, as on a tool page: only ticked files run,
   and Run shows **2 / 5 files** when only some are. Each workflow keeps its own ticks while the app is open.
+- **Turn steps off, or bypass them,** to run only part of a workflow. Each card has a tick box (or press **M**):
+  a step that is off does not run, and neither does anything after it, through its main input or a side input
+  (those cards fade and say *skipped*). Turn a Save off to leave one file out, or right-click a step › **Only the
+  Saves after this step** to run one branch; **Turn everything on** brings them all back. **Bypass** (right-click
+  or **B**, tool steps only) skips the step and hands its input to the steps after it: leave out a Remesh, a
+  Repair or an Overlap Cleaner and run the rest. It works when what follows takes that file, so a mesh → mesh or
+  SVG → SVG step can always be bypassed, and a drawing step (mesh → SVG) only straight into a Save (which then
+  writes the mesh); otherwise Bypass is greyed out and says why. A bypassed step's side inputs are not used, and the
+  file names leave its part out, so a run with a bypass never overwrites the full run's files. Preview and Aim in
+  tool… still work on a step that is off or bypassed (it counts as on for them). Check and the run report say how
+  many steps are off or bypassed. A workflow with a step off or bypassed is saved in a format older versions refuse,
+  so they never run what you turned off.
 - **Each file keeps its own settings.** A step that works on the files of a run shows them as the selected file
   (Inputs tab) has them. Its view settings (Aim, Up / Front, plane, painted area) are always that file's own, so
   every model gets its own framing; right-click any other setting's name › **This file only** to give that file its

@@ -66,7 +66,9 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
   Tests: `tests/test_library.py`, `tests/test_library_ui.py`.
 - **Workflows** (`core/workflow.py`, `ui/workflow/`) reuse tools through the contract alone: a tool needs nothing
   extra to be a step. A `FileRef` parameter becomes a side port, and an engine that writes nothing in run mode passes
-  its input on. Tests: `tests/test_workflow.py`.
+  its input on. Steps turned off or bypassed are a graph rewrite (`Workflow.active`) that Check, runs, previews and
+  file names share, never a special case in the run loop. Tests: `tests/test_workflow.py`,
+  `tests/test_workflow_states.py`.
 - **The Overlap Cleaner's engine** (`tools/svg_overlap_cleaner/svg_overlap_cleaner.py`) stays a standalone,
   standard-library script with its own CLI. Its default behaviour must not change: `tests/test_svg_overlap_cleaner.py`
   is v1's suite, unchanged. New behaviour goes in as options that are off by default.

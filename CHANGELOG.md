@@ -65,6 +65,15 @@ never published on its own.
   previews on the canvas as you choose (Cancel puts the old colour back). The grid can be **Dots**, **Lines** (every
   fifth stronger) or none. On a custom colour the grid and hints take a light or dark ink to suit it, and a colour the
   cards barely stand out on gets a note. Dark and light each keep their own choice, in the app's settings.
+- **Turn workflow steps off, or bypass them.** Every card on the Workflows canvas has a tick box (**M**): a step that
+  is off does not run, nor does anything after it, so one branch, one Save or one optional step can be left out
+  without rewiring; right-click › **Only the Saves after this step** runs one branch and **Turn everything on**
+  restores the rest. **Bypass** (right-click or **B**) skips a tool step and hands its input on: a mesh → mesh or
+  SVG → SVG step always can be, a step that changes kind only where what follows takes its input (the menu says why
+  not). Check, the run, the cache and the file names all work on the graph that is left (`core/workflow.py`:
+  `activity`, `Workflow.active`, `bypass_problem`); a bypassed run's files leave that step's part out of their names.
+  Preview and Aim treat the step itself as on. Workflows with a step off or bypassed are saved as format 2, which
+  older versions refuse rather than run everything.
 - **In a workflow, each file keeps its own settings.** A step used to hold one set of settings for every file of a
   run, so aiming one model in **Aim in tool…** moved every other model's view too. Now the step shows and takes the
   selected file's settings: its view (Aim, Up / Front, plane, painted area) is always that file's own, and

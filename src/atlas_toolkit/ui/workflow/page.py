@@ -199,6 +199,7 @@ class WorkflowPage(QWidget):
         self.view.quick_add.connect(self._quick_add)
         self.view.activated.connect(self.preview_node)
         self.view.context.connect(self._context_menu)
+        self.view.toggled.connect(self.toggle_nodes)
         self.view.action.connect(self._view_action)
         self.view.files_dropped.connect(self.add_paths)
         fl.addWidget(self.view)
@@ -1356,6 +1357,74 @@ class WorkflowPage(QWidget):
         self.edit(f"Change {W.label_of(node, self.reg)}", fn, merge=f"{merge}:{nid}", structural=structural,
                   inspector=inspector)
 
+    # ------------------------------------------------------------------ on, off and bypass
+    def set_states(self, nids, state: str) -> None:
+        """Turn steps on or off, or bypass them (tool steps only), as one undoable edit. The run, Check and the file
+        names follow (core/workflow.py: activity, Workflow.active)."""
+        nodes = [self.wf.nodes[n] for n in nids if n in self.wf.nodes]
+        nodes = [n for n in nodes if n.state != state and (state != W.BYPASS or n.type == W.TOOL)]
+        if not nodes:
+            return
+
+        def fn():
+            for n in nodes:
+                n.state = state
+        what = W.label_of(nodes[0], self.reg) if len(nodes) == 1 else f"{len(nodes)} steps"
+        verb = {W.ON: "Turn on", W.OFF: "Turn off", W.BYPASS: "Bypass"}[state]
+        self.edit(f"{verb} {what}", fn, inspector=self.selected in {n.id for n in nodes})
+
+    def toggle_nodes(self, nid=None) -> None:
+        """A card's tick box (that step) or M (the selected steps): when any of them is on, they all turn off,
+        otherwise they all turn on (a bypassed step too)."""
+        nids = [nid] if isinstance(nid, str) and nid else self.view.selected_ids()
+        nids = [n for n in nids if n in self.wf.nodes]
+        if nids:
+            self.set_states(nids, W.OFF if any(self.wf.nodes[n].state == W.ON for n in nids) else W.ON)
+
+    def toggle_bypass(self, nid=None) -> None:
+        """B or the menu: bypass the selected tool steps, or stop bypassing them when they all are."""
+        nids = [nid] if isinstance(nid, str) and nid else self.view.selected_ids()
+        tools = [n for n in nids if n in self.wf.nodes and self.wf.nodes[n].type == W.TOOL]
+        if not tools:
+            if nids:
+                self.ctx.toast("Only a tool step can be bypassed: turn an input or a Save off instead.", "warning")
+            return
+        if all(self.wf.nodes[n].state == W.BYPASS for n in tools):
+            self.set_states(tools, W.ON)
+            return
+        if len(tools) == 1 and (problem := W.bypass_problem(self.wf, tools[0], self.reg)):
+            self.ctx.toast(problem, "warning")
+            return
+        self.set_states(tools, W.BYPASS)
+
+    def only_saves_after(self, nid: str) -> None:
+        """Run one branch: the Saves this step leads to on, every other Save off, and the step and the steps before
+        it that were off turned on."""
+        reach = {s.id for s in self.wf.saves() if self.wf.reaches(nid, s.id)}
+        if not reach:
+            self.ctx.toast("No Save comes after this step: right-click › Save this step's file adds one.", "warning")
+            return
+        upstream = self.wf.ancestors([nid]) | {nid}
+
+        def fn():
+            for n in self.wf.nodes.values():
+                if n.type == W.SAVE:
+                    n.state = W.ON if n.id in reach else W.OFF
+                elif n.id in upstream and n.state == W.OFF:
+                    n.state = W.ON
+        self.edit("Only the Saves after this step", fn, inspector=True)
+
+    def all_on(self) -> None:
+        def fn():
+            for n in self.wf.nodes.values():
+                n.state = W.ON
+        self.edit("Turn everything on", fn, inspector=True)
+
+    def off_cause(self, nid: str) -> str | None:
+        """The step whose being off keeps this one from running (None: it runs when it is on itself)."""
+        off, _through = W.activity(self.wf, keep=nid)
+        return off.get(nid)
+
     def set_workflow_attrs(self, name: str | None = None, description: str | None = None, merge: str = "") -> None:
         def fn():
             if name is not None:
@@ -1410,6 +1479,32 @@ class WorkflowPage(QWidget):
         return st
 
     def _card(self, node: W.Node) -> Card:
+        """The card with its on/off state: dimmed when it does not run, its chip saying why (a run's own chip wins)."""
+        card = self._card_base(node)
+        off, _through = W.activity(self.wf)
+        card.own = node.state
+        cause = off.get(node.id)
+        if node.state == W.OFF:
+            card.state, chip = "off", "off"
+            card.note = ("Turned off: it does not run, and neither do the steps after it. "
+                         "Click its tick box (or press M) to turn it on.")
+        elif node.state == W.BYPASS and cause is None:
+            card.state, chip = "bypass", "bypass"
+            problem = W.bypass_problem(self.wf, node.id, self.reg)
+            card.note = ("Bypassed: it does not run, and the steps after it get its input (B stops bypassing)."
+                         + (f"\n{problem}" if problem else ""))
+        elif cause is not None:
+            card.state, chip = "upstream", "skipped"
+            card.note = (f"Skipped: {W.label_of(self.wf.nodes[cause], self.reg)} is off"
+                         + (", and nothing comes into it to pass on." if cause == node.id else
+                            ", and it comes before this step."))
+        else:
+            return card
+        if self._state(node.id) is None:
+            card.chip, card.chip_tone = chip, ("warning" if card.state == "bypass" else "")
+        return card
+
+    def _card_base(self, node: W.Node) -> Card:
         reg = self.reg
         level = ""
         for i in self.issues:
@@ -1561,6 +1656,10 @@ class WorkflowPage(QWidget):
             self.duplicate()
         elif name == "preview" and self.selected:
             self.preview_node(self.selected)
+        elif name == "mute":
+            self.toggle_nodes()
+        elif name == "bypass":
+            self.toggle_bypass()
 
     def _context_menu(self, nid, gpos, spos) -> None:
         th = self.theme["text-2"]
@@ -1575,12 +1674,16 @@ class WorkflowPage(QWidget):
             if node.type != W.SAVE:
                 m.addAction(icon("save", th, 16), "Save this step's file", lambda: self.save_step(nid))
             m.addSeparator()
+            self._state_actions(m, node, th)
+            m.addSeparator()
             m.addAction(icon("copy", th, 16), "Duplicate\tCtrl+D", lambda: self.duplicate(nid))
             m.addAction(icon("trash", th, 16), "Delete\tDel", lambda: self.delete([nid]))
         else:
             m.addAction(icon("plus", th, 16), "Add a step…\tTab", lambda: self._quick_add(spos, None))
             m.addAction(icon("pipeline", th, 16), "Lay out\tL", self.layout_graph)
             m.addAction(icon("expand", th, 16), "Fit\tF", self.view_fit)
+            if any(n.state != W.ON for n in self.wf.nodes.values()):
+                m.addAction(icon("check", th, 16), "Turn everything on", self.all_on)
             m.addSeparator()
             other = "stacked" if self.layout_mode == "side" else "side"
             m.addAction(icon("sidebar", th, 16), "Stacked layout" if other == "stacked" else "Side-by-side layout",
@@ -1591,6 +1694,32 @@ class WorkflowPage(QWidget):
             m.addSeparator()
             self.backdrop.add_menu(m)              # Canvas background ›: tones, Custom colour…, grid (backdrop.py)
         m.exec(gpos)
+
+    def _state_actions(self, m: QMenu, node: W.Node, th) -> None:
+        """Turn off / on, Bypass, Only the Saves after this step, Turn everything on: for the step, or the selection."""
+        nid = node.id
+        sel = [n for n in self.view.selected_ids() if n in self.wf.nodes]
+        many = len(sel) > 1 and nid in sel
+        ids = sel if many else [nid]
+        m.setToolTipsVisible(True)
+        those = " the selected steps" if many else ""
+        if any(self.wf.nodes[n].state == W.ON for n in ids):
+            m.addAction(icon("close", th, 16), f"Turn off{those}\tM", lambda: self.set_states(ids, W.OFF))
+        else:
+            m.addAction(icon("check", th, 16), f"Turn on{those}\tM", lambda: self.set_states(ids, W.ON))
+        tools = [n for n in ids if self.wf.nodes[n].type == W.TOOL]
+        if tools:
+            if all(self.wf.nodes[n].state == W.BYPASS for n in tools):
+                m.addAction(icon("arrow", th, 16), "Stop bypassing\tB", lambda: self.set_states(tools, W.ON))
+            else:
+                problem = None if many else W.bypass_problem(self.wf, nid, self.reg)
+                a = m.addAction(icon("arrow", th, 16), f"Bypass{those}\tB", lambda: self.set_states(tools, W.BYPASS))
+                a.setEnabled(problem is None)
+                a.setToolTip(problem or "It does not run; the steps after it get its input.")
+        if node.type != W.SAVE and not many:
+            m.addAction(icon("filter", th, 16), "Only the Saves after this step", lambda: self.only_saves_after(nid))
+        if any(n.state != W.ON for n in self.wf.nodes.values()):
+            m.addAction(icon("check", th, 16), "Turn everything on", self.all_on)
 
     # ================================================================== input files
     def batch_kind(self) -> str | None:
@@ -1978,7 +2107,7 @@ class WorkflowPage(QWidget):
                 return
         self.batch = {"total": len(files), "done": 0, "saved": 0, "failed": 0, "t0": time.monotonic(),
                       "outputs": [], "seeds": variant[1] if variant else None}
-        needed = self.wf.needed()
+        needed = self.wf.active().needed()              # steps that are off, or after one, are not queued
         for f in files:
             for nid in needed:
                 if self.wf.nodes[nid].type != W.INPUT:
@@ -2003,7 +2132,14 @@ class WorkflowPage(QWidget):
         node = self.wf.nodes.get(nid)
         if node is None:
             return
-        needed = self.wf.needed("preview", nid)
+        cause = self.off_cause(nid)
+        if cause is not None:
+            if not quiet:
+                self.ctx.toast(f"Turn on {W.label_of(self.wf.nodes[cause], self.reg)} first: it comes before this "
+                               "step.", "warning")
+            return
+        _off, through = W.activity(self.wf, keep=nid)
+        needed = self.wf.active(keep=nid).needed("preview", nid)    # the step itself previews as if it were on
         needs_file = any(self.wf.nodes[n].type == W.INPUT and self.wf.nodes[n].mode == "batch" for n in needed)
         file = self.current_file() if needs_file else ""
         if needs_file and not file:
@@ -2015,7 +2151,8 @@ class WorkflowPage(QWidget):
             if not quiet:
                 self._wrong_kind(file)
             return
-        errs =[i for i in W.errors(W.check(self.wf, self.reg)) if i.node in needed]
+        relevant = needed | {b for b in through if self.wf.reaches(b, nid)}
+        errs = [i for i in W.errors(W.check(self.wf, self.reg, keep=nid)) if i.node in relevant]
         if errs:
             if not quiet:
                 self.ctx.toast(errs[0].message, "warning")
@@ -2046,10 +2183,15 @@ class WorkflowPage(QWidget):
         node = self.wf.nodes.get(nid)
         if node is None or node.tool not in self.reg.tools:
             return
-        needed = self.wf.needed("prepare", nid)
         if self.wf.edge_into(nid) is None:
             self.ctx.toast("Connect an input to this step first.", "warning")
             return
+        cause = self.off_cause(nid)
+        if cause is not None:
+            self.ctx.toast(f"Turn on {W.label_of(self.wf.nodes[cause], self.reg)} first: it comes before this step.",
+                           "warning")
+            return
+        needed = self.wf.active(keep=nid).needed("prepare", nid)
         needs_file = any(self.wf.nodes[n].type == W.INPUT and self.wf.nodes[n].mode == "batch" for n in needed)
         file = self.current_file() if needs_file else ""
         if needs_file and not file:

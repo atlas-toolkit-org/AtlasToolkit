@@ -72,6 +72,7 @@ class NodeInspector(QWidget):
                            Qt.AlignVCenter)
         head.addStretch(1)
         lay.addLayout(head)
+        self._state_notice(node)
         self.name = QLineEdit(node.label)
         self.name.setPlaceholderText(W.label_of(W.Node("", node.type, tool=node.tool, kind=node.kind), reg))
         self.name.setToolTip("The step's name on the canvas (and {node} in Save file names).")
@@ -85,6 +86,33 @@ class NodeInspector(QWidget):
         else:
             self._save()
         lay.addStretch(1)
+
+    def _state_notice(self, node: W.Node) -> None:
+        """A line saying the step does not run (off, skipped or bypassed), with the button that turns it back on."""
+        reg = self.ctx.registry
+        off, _through = W.activity(self.page.wf)
+        cause = off.get(node.id)
+        if node.state == W.OFF:
+            text, target, button = ("This step is off: it does not run, and neither do the steps after it.", node.id,
+                                    "Turn on")
+        elif node.state == W.BYPASS:
+            text = ("This step is bypassed, but nothing comes into it: the steps after it are off." if cause == node.id
+                    else "This step is bypassed: it does not run, and the steps after it get its input."
+                    if cause is None else
+                    f"This step is bypassed, and {W.label_of(self.page.wf.nodes[cause], reg)} before it is off.")
+            target, button = node.id, "Stop bypassing"
+        elif cause is not None:
+            name = W.label_of(self.page.wf.nodes[cause], reg)
+            text, target, button = f"{name} is off, so this step is skipped.", cause, f"Turn on {name}"
+        else:
+            return
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(hint(text), 1)
+        b = QPushButton(button)
+        b.clicked.connect(lambda: (self.page.set_states([target], W.ON), self.page._show_inspector()))
+        row.addWidget(b, 0, Qt.AlignVCenter)
+        self.lay.addLayout(row)
 
     # ------------------------------------------------------------------ tool steps
     def _tool(self, tool) -> None:

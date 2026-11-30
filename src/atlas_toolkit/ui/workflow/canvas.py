@@ -7,6 +7,7 @@ violet), edges as arrows.
     drag an input's arrow away  unplug it, or move it to another input
     let go on empty canvas      pick a step to add there, already connected
     wheel · middle/Space-drag   zoom · pan          F fit · L lay out · Tab add · Del delete · P preview
+    the tick box on a card      turn the step on or off (M); B bypasses a tool step (it passes its input on)
 
 The canvas only draws and reports: the page owns the workflow and rebuilds the canvas after each change.
 
@@ -56,6 +57,17 @@ class Card:
     level: str = ""                               # "", warning, error (from Check)
     missing: bool = False                         # the tool is not installed
     progress: float = -1.0                        # 0..1 while running
+    state: str = "on"                             # on | off | upstream (a step before it is off) | bypass
+    own: str = "on"                               # the node's own setting, which its tick box shows: on | off | bypass
+    note: str = ""                                # why it is off or bypassed (the card's tooltip)
+
+
+DIMMED = ("off", "upstream")
+BOX = 16.0                                        # the on/off tick box, top right of the header
+
+
+def box_rect() -> QRectF:
+    return QRectF(NODE_W - BOX - 12, 13, BOX, BOX)
 
 
 def kind_color(theme, kind) -> QColor:
@@ -85,6 +97,8 @@ class PortItem(QGraphicsItem):
         col = kind_color(th, self.kind)
         if self.dim:
             col.setAlphaF(0.22)
+        elif self.node.card.state in DIMMED:
+            col.setAlphaF(0.4)
         r = PORT_R + (1.5 if self.hover and not self.dim else 0)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QPen(col, 1.6))
@@ -112,10 +126,11 @@ class NodeItem(QGraphicsObject):
         super().__init__()
         self.canvas = canvas
         self.card = card
+        self.setToolTip(card.note)
         self.edges: list = []
         self.ports_in: dict[str, PortItem] = {}
         self.port_out: PortItem | None = None
-        self.hover = False
+        self.hover = self.box_hover = False
         self.setFlags(QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemIsSelectable
                       | QGraphicsItem.ItemSendsGeometryChanges)
         self.setAcceptHoverEvents(True)
@@ -155,6 +170,7 @@ class NodeItem(QGraphicsObject):
             card.has_output != self.card.has_output or card.out_kind != self.card.out_kind
         self.prepareGeometryChange()
         self.card = card
+        self.setToolTip(card.note)
         if reshape:
             connected = {k for k, it in self.ports_in.items() if it.connected}
             self._build_ports()
@@ -186,9 +202,18 @@ class NodeItem(QGraphicsObject):
             border, width = qcolor(th["warning"]), 1.3
         elif sel:
             border = qcolor(th["accent"])
-        p.setPen(QPen(border, width))
+        dimmed, bypass = c.state in DIMMED, c.state == "bypass"
+        p.setOpacity(0.42 if dimmed else 0.62 if bypass else 1.0)   # the tick box stays at full strength
+        p.setPen(QPen(border, width, Qt.DashLine if (bypass or dimmed) else Qt.SolidLine))
         p.setBrush(qcolor(th["bg-2"] if sel else th["bg-1"]))
         p.drawRoundedRect(r, 10, 10)
+        if bypass:                             # the file goes straight through, from the input to the output
+            a, b = ((QPointF(PORT_X_V, 0), QPointF(PORT_X_V, h)) if self.canvas.vertical
+                    else (QPointF(0, HEAD_H / 2), QPointF(NODE_W, HEAD_H / 2)))
+            through = qcolor(th["warning"])
+            through.setAlphaF(0.55)
+            p.setPen(QPen(through, 1.4, Qt.DashLine, Qt.RoundCap))
+            p.drawLine(a, b)
         if c.missing:
             p.setBrush(QBrush(qcolor(th["line-2"]), Qt.BDiagPattern))
             p.setPen(Qt.NoPen)
@@ -199,7 +224,7 @@ class NodeItem(QGraphicsObject):
         tf = sans(13.5, 500)
         p.setFont(tf)
         p.setPen(qcolor(th["text"] if not c.missing else th["text-3"]))
-        tw = NODE_W - 50
+        tw = NODE_W - 50 - BOX - 8
         p.drawText(QRectF(40, 8, tw, 22), Qt.AlignLeft | Qt.AlignVCenter,
                    QFontMetricsF(tf).elidedText(c.title, Qt.ElideRight, tw))
         sf = mono(10.5)
@@ -231,8 +256,38 @@ class NodeItem(QGraphicsObject):
             p.drawRoundedRect(chip, 5, 5)
             p.setPen(tone)
             p.drawText(chip, Qt.AlignCenter, c.chip.upper())
+        p.setOpacity(1.0)
+        self._paint_box(p, th, c.own)
         if sel:
             draw_reg_marks(p, r, qcolor(th["highlight"]), arm=10, inset=-6)
+
+    def _paint_box(self, p, th, state: str) -> None:
+        """The on/off tick box: ticked (on, also when a step before it is off), empty (off), ↷ (bypassed)."""
+        b = box_rect()
+        hot = self.box_hover
+        if state == "on":
+            p.setPen(Qt.NoPen)
+            p.setBrush(qcolor(th["highlight"]))
+            p.drawRoundedRect(b, 4, 4)
+            tick = QPainterPath(QPointF(b.left() + 4, b.center().y() + 0.5))
+            tick.lineTo(QPointF(b.left() + 7, b.bottom() - 4.5))
+            tick.lineTo(QPointF(b.right() - 3.5, b.top() + 4.5))
+            p.setPen(QPen(qcolor(th["bg-1"]), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(tick)
+            return
+        tone = qcolor(th["warning"] if state == "bypass" else th["text-2" if hot else "text-3"])
+        p.setPen(QPen(tone, 1.3))
+        p.setBrush(qcolor(th["bg-1"]))
+        p.drawRoundedRect(b.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+        if state == "bypass":                  # a hooked arrow: over the step and on
+            x0, x1, y = b.left() + 4, b.right() - 4, b.bottom() - 4.5
+            hook = QPainterPath(QPointF(x0, y))
+            hook.cubicTo(QPointF(x0, b.top() + 3.5), QPointF(x1, b.top() + 3.5), QPointF(x1, y - 1))
+            p.setPen(QPen(tone, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(hook)
+            p.drawPolyline(QPolygonF([QPointF(x1 - 2.6, y - 3), QPointF(x1, y - 0.5), QPointF(x1 + 2.4, y - 3.2)]))
 
     # ------------------------------------------------------------------ events
     def itemChange(self, change, value):
@@ -246,10 +301,31 @@ class NodeItem(QGraphicsObject):
         self.update()
 
     def hoverLeaveEvent(self, e):
-        self.hover = False
+        self.hover = self.box_hover = False
+        self.unsetCursor()
         self.update()
 
+    def hoverMoveEvent(self, e):
+        over = box_rect().adjusted(-4, -4, 4, 4).contains(e.pos())
+        if over != self.box_hover:
+            self.box_hover = over
+            if over:
+                self.setCursor(Qt.PointingHandCursor)
+            else:
+                self.unsetCursor()
+            self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and box_rect().adjusted(-4, -4, 4, 4).contains(e.pos()):
+            self.canvas.toggled.emit(self.card.id)   # neither selects nor drags the card
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
     def mouseDoubleClickEvent(self, e):
+        if box_rect().adjusted(-4, -4, 4, 4).contains(e.pos()):
+            self.canvas.toggled.emit(self.card.id)   # a quick second click toggles again, not a preview
+            return
         self.canvas.activated.emit(self.card.id)
 
 
@@ -290,12 +366,17 @@ class EdgeItem(QGraphicsPathItem):
         th = self.canvas.theme
         col = kind_color(th, self.src.card.out_kind)
         sel = self.isSelected()
+        states = (self.src.card.state, self.dst.card.state)
+        quiet = any(s in DIMMED for s in states)          # nothing runs along it
         if sel:
             col = qcolor(th["highlight"])
+        elif quiet:
+            col.setAlphaF(0.28)
         elif not self.hover:
             col.setAlphaF(0.75)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(col, 2.4 if (sel or self.hover) else 1.6, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(col, 2.4 if (sel or self.hover) else 1.6,
+                      Qt.DashLine if (quiet or "bypass" in states) else Qt.SolidLine, Qt.RoundCap))
         p.setBrush(Qt.NoBrush)
         p.drawPath(self.path())
         _a, b = self.ends()
@@ -337,6 +418,7 @@ class WorkflowView(QGraphicsView):
     context = Signal(object, QPoint, QPointF)     # node id or None, global position, scene position
     action = Signal(str)                          # layout, duplicate, preview
     files_dropped = Signal(list)
+    toggled = Signal(str)                         # a card's on/off tick box was clicked
 
     def __init__(self, theme):
         super().__init__()
@@ -430,6 +512,9 @@ class WorkflowView(QGraphicsView):
             if isinstance(it, NodeItem):
                 return it.card.id
         return None
+
+    def selected_ids(self) -> list[str]:
+        return [it.card.id for it in self.scene_.selectedItems() if isinstance(it, NodeItem)]
 
     def _selection_changed(self) -> None:
         if not self._rebuilding:
@@ -688,6 +773,12 @@ class WorkflowView(QGraphicsView):
             return
         if k == Qt.Key_P:
             self.action.emit("preview")
+            return
+        if k == Qt.Key_M:
+            self.action.emit("mute")           # turn the selected steps on or off (as in Blender's node editor)
+            return
+        if k == Qt.Key_B:
+            self.action.emit("bypass")
             return
         if k == Qt.Key_Escape and self.scene_.selectedItems():
             self.scene_.clearSelection()
