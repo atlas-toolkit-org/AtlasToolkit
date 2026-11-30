@@ -893,6 +893,11 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
 - **Fold the tabs away** with the arrow beside Inputs, for a wider preview (Stacked) or a taller pipeline (Side by
   side). A slim strip keeps one button per tab. While they are folded, a picker beside the preview's title chooses
   the file to preview. A Check that finds errors brings the tabs back on Problems.
+- **Canvas background.** Right-click empty canvas › **Canvas background** picks a tone (eight per theme, each keeping
+  the cards, arrows and text readable), one of your recent colours, or **Custom colour…**: a colour picker that shows
+  the colour on the canvas as you choose, and Cancel puts the old one back. The same menu sets the grid (**Dots**,
+  **Lines** with every fifth stronger, or **No grid**) and **Reset to the theme's default**. The dark and light themes
+  each keep their own choice. It is a view setting, kept with the app's settings, not in workflows or projects.
 - **New variation** (under Run, for workflows with seeded steps) runs again with new random seeds and the same
   settings; its files get the date and time, so every variation is kept, and the log lists the seeds drawn.
 - **Only Save writes files.** Intermediate results stay in a cache, so steps that did not change are not run again

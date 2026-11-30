@@ -60,6 +60,11 @@ never published on its own.
   time while the others can be shown and edited (the running one's tab has a dot). The Project tab lists each one:
   double-click opens it, and right-click › Remove from project…, the trash button or Del takes it out after asking.
   Projects save every workflow and the one shown (`active_workflow`); one this version cannot read is kept as it is.
+- **Choose the Workflows canvas's background.** Right-click empty canvas › **Canvas background**: eight tones for
+  each theme, chosen so cards, arrows and text stay readable, your recent colours, and **Custom colour…**, a picker that
+  previews on the canvas as you choose (Cancel puts the old colour back). The grid can be **Dots**, **Lines** (every
+  fifth stronger) or none. On a custom colour the grid and hints take a light or dark ink to suit it, and a colour the
+  cards barely stand out on gets a note. Dark and light each keep their own choice, in the app's settings.
 - **In a workflow, each file keeps its own settings.** A step used to hold one set of settings for every file of a
   run, so aiming one model in **Aim in tool…** moved every other model's view too. Now the step shows and takes the
   selected file's settings: its view (Aim, Up / Front, plane, painted area) is always that file's own, and

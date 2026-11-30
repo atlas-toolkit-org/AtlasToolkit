@@ -48,6 +48,7 @@ from ..widgets.common import (ElidedLabel, Segmented, apply_icon, badge, hint, i
                               set_variant)
 from ..widgets.file_queue import FileQueue, run_label
 from ..widgets.preview import PreviewStage
+from .backdrop import BackdropController
 from .canvas import HEAD_H, NODE_W, Card, WorkflowView
 from .doc import WorkflowDoc
 from .inspector import NodeInspector, WorkflowPanel
@@ -201,6 +202,7 @@ class WorkflowPage(QWidget):
         self.view.action.connect(self._view_action)
         self.view.files_dropped.connect(self.add_paths)
         fl.addWidget(self.view)
+        self.backdrop = BackdropController(self.view, self.ctx, self)   # the canvas's colour and grid, per theme
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
@@ -1586,6 +1588,8 @@ class WorkflowPage(QWidget):
             m.addAction(icon("right" if self.tabs_folded else "left", th, 16),
                         "Show the tabs" if self.tabs_folded else "Fold the tabs away",
                         lambda: self.set_tabs_folded(not self.tabs_folded))
+            m.addSeparator()
+            self.backdrop.add_menu(m)              # Canvas background ›: tones, Custom colour…, grid (backdrop.py)
         m.exec(gpos)
 
     # ================================================================== input files
@@ -2401,6 +2405,7 @@ class WorkflowPage(QWidget):
     def retheme(self, theme) -> None:
         self.theme = theme
         self.view.set_theme(theme)
+        self.backdrop.apply()                      # each theme keeps its own canvas colour
         self.stage.set_theme(theme)
         self.queue.retheme(theme)
         self.library.retheme(theme)

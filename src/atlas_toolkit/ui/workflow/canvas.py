@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsPathItem,
 
 from ..theme import icon, label_font, mono, qcolor, sans
 from ..widgets.common import draw_reg_marks
+from .backdrop import grid_color, hint_color
 
 NODE_W = 224.0
 HEAD_H = 58.0
@@ -362,6 +363,7 @@ class WorkflowView(QGraphicsView):
         self._press_pos: dict = {}
         self._rebuilding = False
         self.vertical = False
+        self.backdrop: tuple = (None, "dots")   # (QColor or None: the theme's, grid) — set_backdrop, ui/workflow/backdrop.py
         self.scene_.selectionChanged.connect(self._selection_changed)
 
     # ------------------------------------------------------------------ orientation
@@ -455,15 +457,51 @@ class WorkflowView(QGraphicsView):
         self.viewport().update()
         self.scene_.update()
 
+    def set_backdrop(self, color: QColor | None, grid: str = "dots") -> None:
+        """The canvas's colour (None: the theme's background) and grid: dots, lines or none."""
+        self.backdrop = (QColor(color) if color is not None and QColor(color).isValid() else None,
+                         grid if grid in ("dots", "lines", "none") else "dots")
+        self.resetCachedContent()
+        self.viewport().update()
+
+    def _ground(self) -> tuple[QColor, QColor, QColor]:
+        """(background, grid, hint text): the theme's own colours, or inks that read on a custom background."""
+        color = self.backdrop[0]
+        if color is None:
+            th = self.theme
+            return qcolor(th["bg"]), qcolor(th["line-2"]), qcolor(th["text-3"])
+        return color, grid_color(color), hint_color(color)
+
     # ------------------------------------------------------------------ painting
     def drawBackground(self, p, rect):
-        th = self.theme
-        p.fillRect(rect, qcolor(th["bg"]))
-        step = GRID * (2 if self.transform().m11() < 0.55 else 1)
-        dot = qcolor(th["line-2"])
-        p.setPen(QPen(dot, 1.6 / max(self.transform().m11(), 0.3), Qt.SolidLine, Qt.RoundCap))
+        bg, ink, _hint = self._ground()
+        p.fillRect(rect, bg)
+        grid = self.backdrop[1]
+        if grid == "none":
+            return
+        scale = self.transform().m11()
+        step = GRID * (2 if scale < 0.55 else 1)
         x0 = int(rect.left() // step) * step
         y0 = int(rect.top() // step) * step
+        if grid == "lines":                    # a fine grid, every fifth line stronger
+            if (rect.width() / step) + (rect.height() / step) > 2000:
+                return
+            minor = QColor(ink)
+            minor.setAlphaF(ink.alphaF() * 0.5)
+            for strong in (False, True):
+                p.setPen(QPen(ink if strong else minor, 1.0 / max(scale, 0.3)))
+                x = x0
+                while x < rect.right():
+                    if (round(x / step) % 5 == 0) == strong:
+                        p.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
+                    x += step
+                y = y0
+                while y < rect.bottom():
+                    if (round(y / step) % 5 == 0) == strong:
+                        p.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
+                    y += step
+            return
+        p.setPen(QPen(ink, 1.6 / max(scale, 0.3), Qt.SolidLine, Qt.RoundCap))
         pts = []
         y = y0
         while y < rect.bottom():
@@ -481,7 +519,7 @@ class WorkflowView(QGraphicsView):
         p.save()
         p.resetTransform()
         vr = QRectF(self.viewport().rect())
-        p.setPen(qcolor(self.theme["text-3"]))
+        p.setPen(self._ground()[2])
         p.setFont(sans(14))
         p.drawText(vr.adjusted(0, -16, 0, -16), Qt.AlignCenter,
                    "Drag tools here from the list, or press Tab to add one.")
