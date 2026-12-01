@@ -1,11 +1,16 @@
-"""Shared controls for viewers that place a box, sphere, cylinder or pyramid on a model (geom/region.py).
+"""Shared controls for viewers that place a shape on a model (geom/region.py): a box, sphere, cylinder, pyramid,
+prism, Platonic or faceted solid, or a model from a file.
 
-The model is clipped live on the GPU by the shape's inside test, so moving, turning and resizing it stay instant
-whatever the model's size (the editor draws the input's light preview copy); Preview computes the exact result.
-It reads and writes these settings: `shape`, `operation` (intersect, subtract, union, xor), `reference`,
-`position`, `rotation`, `size_unit` and `size`. This widget knows no tool IDs.
+The model is clipped live on the GPU by the shape's inside test (its planes, and a sphere or cylinder), so moving,
+turning and resizing it stay instant whatever the model's size (the editor draws the input's light preview copy);
+Preview computes the exact result. A shape from a file has no such test: it is drawn over the model, whole, and
+Preview shows its cut. It reads and writes these settings: `shape` and the shape's own (`pyramid_sides`,
+`prism_sides`, `facets`, `irregularity`, `seed`, `shape_file`, `file_fit`), `operation` (intersect, subtract, union,
+xor), `reference`, `position`, `rotation`, `size_unit` and `size`. This widget knows no tool IDs.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -14,6 +19,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QHBoxLayout
 
+from atlas_toolkit.geom import mesh as gm
 from atlas_toolkit.geom import region as R
 from atlas_toolkit.geom.plane import reference_origin
 from atlas_toolkit.ui.keys import shown
@@ -41,7 +47,8 @@ if gl is not None:
             precision highp float;
             #endif
             uniform float frame[12];   // world -> unit shape: three rows of (x, y, z, offset)
-            uniform float shape[3];    // kind (0 box, 1 sphere, 2 cylinder, 3 pyramid), keep (1 in, -1 out, 0 all), band
+            uniform float planes[%(floats)d];  // the shape's planes: rows of (nx, ny, nz, d), n.q <= d inside
+            uniform float shape[4];    // planes, round (0 none, 1 sphere, 2 cylinder), keep (1 in, -1 out, 0 all), band
             uniform float tint[4];
             varying vec3 pos;
             varying vec3 norm;
@@ -49,37 +56,25 @@ if gl is not None:
                 vec3 q = vec3(dot(vec3(frame[0], frame[1], frame[2]), pos) + frame[3],
                               dot(vec3(frame[4], frame[5], frame[6]), pos) + frame[7],
                               dot(vec3(frame[8], frame[9], frame[10]), pos) + frame[11]);
-                float d;
-                if (shape[0] < .5) d = max(max(abs(q.x), abs(q.y)), abs(q.z)) - .5;
-                else if (shape[0] < 1.5) d = length(q) - .5;
-                else if (shape[0] < 2.5) d = max(length(q.xy) - .5, abs(q.z) - .5);
-                else d = max(-q.z - .5, max(2.0 * abs(q.x) + q.z, 2.0 * abs(q.y) + q.z) - .5);
-                if (shape[1] > .5 && d > 0.0) discard;
-                if (shape[1] < -.5 && d < 0.0) discard;
+                float d = -1.0e9;
+                for (int i = 0; i < %(rows)d; i++) {
+                    if (float(i) >= shape[0]) break;
+                    d = max(d, dot(vec3(planes[4 * i], planes[4 * i + 1], planes[4 * i + 2]), q) - planes[4 * i + 3]);
+                }
+                if (shape[1] > .5 && shape[1] < 1.5) d = max(d, length(q) - .5);
+                if (shape[1] > 1.5) d = max(d, length(q.xy) - .5);
+                if (shape[2] > .5 && d > 0.0) discard;
+                if (shape[2] < -.5 && d < 0.0) discard;
                 vec3 n = normalize(norm);
                 float light = .35 + .5 * abs(dot(n, normalize(vec3(.55,.45,.7))))
                                   + .15 * abs(dot(n, normalize(vec3(-.6,-.2,.45))));
                 vec3 rgb = vec3(tint[0],tint[1],tint[2]) * light;
-                if (shape[1] != 0.0 && abs(d) < shape[2]) rgb = mix(rgb, vec3(tint[0],tint[1],tint[2]), .8);
+                if (shape[2] != 0.0 && abs(d) < shape[3]) rgb = mix(rgb, vec3(tint[0],tint[1],tint[2]), .8);
                 gl_FragColor = vec4(rgb, tint[3]);
             }
-        """)])
+        """ % {"floats": 4 * R.MAX_PLANES, "rows": R.MAX_PLANES})])
 
-
-def unit_mesh(kind: str, segments: int = 48):
-    """The unit shape (geom/region.py) as (vertices, faces) for drawing."""
-    import trimesh
-    if kind == "box":
-        m = trimesh.creation.box((1.0, 1.0, 1.0))
-    elif kind == "sphere":
-        m = trimesh.creation.icosphere(subdivisions=3, radius=.5)
-    elif kind == "cylinder":
-        m = trimesh.creation.cylinder(radius=.5, height=1.0, sections=segments)
-    else:
-        m = trimesh.Trimesh(np.array([[-.5, -.5, -.5], [.5, -.5, -.5], [.5, .5, -.5], [-.5, .5, -.5], [0, 0, .5]]),
-                            np.array([[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]),
-                            process=False)
-    return np.asarray(m.vertices, np.float32), np.asarray(m.faces, np.int32)
+SHAPE_KEYS = ("shape", "pyramid_sides", "prism_sides", "facets", "irregularity", "seed", "shape_file", "file_fit")
 
 
 class ShapeEditor(GizmoEditor):
@@ -111,6 +106,8 @@ class ShapeEditor(GizmoEditor):
     def __init__(self, page):
         self.shape_item = None
         self._shape_kind = None
+        self._shape_cache = (None, None)
+        self.shape_problem = ""
         super().__init__(page)
 
     # ------------------------------------------------------------------ controls
@@ -120,6 +117,10 @@ class ShapeEditor(GizmoEditor):
         self._button(row, "Fit to model", self.fit_to_model, "Turn the shape square and size it to the model's bounds.")
         self._button(row, "Reset turn", self.reset_rotation, "Turn the shape back to the model's axes.")
         self._button(row, self.flip_text, self.flip, self.flip_help)
+        self.native_button = self._button(row, "Place as in file", self.place_as_in_file,
+                                          "Put the shape from a file where it was modelled: at its own centre and "
+                                          "size, not turned, in model units from the world origin.")
+        self.native_button.setVisible(False)
         self.undo_button = self._button(row, "Undo", self.undo,
                                         shown("Undo the last editor gesture. Ctrl+Z in the viewport."))
         self.layout_editor.addLayout(row)
@@ -128,6 +129,39 @@ class ShapeEditor(GizmoEditor):
         return _shader(name)
 
     # ------------------------------------------------------------------ values
+    def _file_key(self):
+        path = str(self.values.get("shape_file") or "")
+        if not path:
+            return None
+        try:
+            st = Path(path).stat()
+        except OSError:
+            return (path, None)
+        return (path, st.st_size, st.st_mtime_ns)
+
+    def shape(self):
+        """The unit shape the settings describe, or None (a shape from a file not chosen, or unreadable; then
+        `shape_problem` says why)."""
+        key = tuple(self.values.get(k) for k in SHAPE_KEYS)
+        if self.values.get("shape") == "file":
+            key += (self._file_key(),)
+        if self._shape_cache[0] == key:
+            return self._shape_cache[1]
+        self.shape_problem = ""
+        try:
+            if self.values.get("shape") == "file":
+                path = str(self.values.get("shape_file") or "")
+                if not path:
+                    raise ValueError("choose a shape file")
+                s = R.file_shape(*gm.load_arrays_cached(path), fit=self.values.get("file_fit", "contain"),
+                                 name=Path(path).name)
+            else:
+                s = R.shape(self.values)
+        except Exception as e:  # noqa: BLE001 (a missing or unreadable file: say so, draw no shape)
+            s, self.shape_problem = None, (str(e) or type(e).__name__)
+        self._shape_cache = (key, s)
+        return s
+
     def frame(self):
         return R.frame(self.bounds, self.values)
 
@@ -160,6 +194,16 @@ class ShapeEditor(GizmoEditor):
 
     def reset_rotation(self):
         self.commit({"rotation": (0.0, 0.0, 0.0)})
+
+    def place_as_in_file(self):
+        """A shape from a file where it was modelled (geom/region.native_placement)."""
+        s = self.shape()
+        if s is None or s.mesh is None:
+            return
+        V, _ = gm.load_arrays_cached(str(self.values.get("shape_file")))
+        centre, size = R.native_placement(V, self.values.get("file_fit", "contain"))
+        self.commit({"reference": "world", "position": tuple(float(x) for x in centre), "rotation": (0.0, 0.0, 0.0),
+                     "size_unit": "units", "size": tuple(float(max(x, 1e-9)) for x in size)})
 
     def flip(self):
         swap = {"intersect": "subtract", "subtract": "intersect"}
@@ -259,7 +303,8 @@ class ShapeEditor(GizmoEditor):
 
     def paint_guides(self, canvas, painter):
         m = self.frame()
-        lines = R.to_world(R.outline(self.values.get("shape", "box")).reshape(-1, 3), m)
+        s = self.shape()
+        lines = R.to_world(R.outline(s if s is not None else "box").reshape(-1, 3), m)
         points = canvas.project(lines)
         color = self.theme.q("accent")
         painter.setPen(QPen(color, 1.6))
@@ -273,15 +318,20 @@ class ShapeEditor(GizmoEditor):
         self.shape_item, self._shape_kind = None, None
         super().rebuild_meshes()
 
-    def _sync_shape_item(self):
-        """The shape as a solid (for Add the shape and Both remainders), rebuilt when its kind changes."""
+    def _sync_shape_item(self, s):
+        """The shape as a solid (for Add the shape, Both remainders and a shape from a file), rebuilt when it
+        changes."""
         if not self.canvas or self.canvas.gl_failure or self.data is None:
             return None
-        kind = self.values.get("shape", "box")
+        if s is None:
+            if self.shape_item is not None:
+                self.shape_item.setVisible(False)
+            return None
+        kind = self._shape_cache[0]
         if self.shape_item is None or self._shape_kind != kind:
             if self.shape_item is not None:
                 self.canvas.removeItem(self.shape_item)
-            v, f = unit_mesh(kind)
+            v, f = R.unit_mesh(s)
             self.shape_item = gl.GLMeshItem(vertexes=v, faces=f, smooth=False, glOptions="opaque",
                                             shader=self.make_shader(f"atlas-shape-editor-{id(self)}-shape"))
             self._shape_kind = kind
@@ -300,10 +350,14 @@ class ShapeEditor(GizmoEditor):
             return
         m = self.frame()
         sizes = np.linalg.norm(m[:3, :3], axis=0)
-        kind = self.values.get("shape", "box")
-        self.status.setText(f"{kind.capitalize()} at " + ", ".join(f"{v:.4g}" for v in m[:3, 3]) + " · size "
-                            + " × ".join(f"{v:.4g}" for v in sizes) + " units\n" + self.describe_scene()
-                            + " · " + self.preview_note)
+        s = self.shape()
+        is_file = self.values.get("shape") == "file"
+        self.native_button.setVisible(is_file)
+        name = s.label if s is not None else "from a file: " + self.shape_problem
+        note = "The cut of a shape from a file shows on Preview" if is_file else self.preview_note
+        self.status.setText(f"{name[:1].upper()}{name[1:]} at " + ", ".join(f"{v:.4g}" for v in m[:3, 3])
+                            + " · size " + " × ".join(f"{v:.4g}" for v in sizes) + " units\n"
+                            + self.describe_scene() + " · " + note)
         self.info_changed.emit(self.info_text())
         if not self.canvas:
             return
@@ -312,25 +366,31 @@ class ShapeEditor(GizmoEditor):
         except np.linalg.LinAlgError:
             return
         op = self.values.get("operation", "intersect")
-        keep = {"intersect": 1.0, "subtract": -1.0, "union": 0.0, "xor": -1.0}.get(op, 1.0)
+        live = s is not None and s.live        # a shape from a file: the model whole, the shape drawn over it
+        keep = {"intersect": 1.0, "subtract": -1.0, "union": 0.0, "xor": -1.0}.get(op, 1.0) if live else 0.0
         band = 0.004
-        code = float(R.KIND_CODE.get(kind, 0))
+        planes = R.shader_planes(s) if live else [0.0] * (4 * R.MAX_PLANES)
+        count = float(len(s.planes)) if live else 0.0
+        round_code = {None: 0.0, "sphere": 1.0, "cylinder": 2.0}[s.round] if live else 0.0
         for index, item in enumerate(self.mesh_items):
             shader = item.shader()
             shader["frame"] = [float(v) for v in inverse.reshape(-1)]
+            shader["planes"] = planes
             ghost = index == 1
-            shader["shape"] = [code, -keep if ghost else keep, band]
-            self.style_item(item, "highlight" if ghost else "paper", .12 if ghost else 1.0)
+            shader["shape"] = [count, round_code, -keep if ghost else keep, band]
+            # a shape from a file is drawn whole: the model, see-through, shows where it lies within it
+            self.style_item(item, "highlight" if ghost else "paper", .12 if ghost else (1.0 if live else .45))
             item.setVisible(not ghost or (keep != 0.0 and self.ghost.isChecked()))
-        shape = self._sync_shape_item()
+        shape = self._sync_shape_item(s)
         if shape is not None:
             from PySide6.QtGui import QMatrix4x4
             shape.setTransform(QMatrix4x4(*[float(v) for v in m.reshape(-1)]))
             shader = shape.shader()
             shader["frame"] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.]
-            shader["shape"] = [code, 0.0, 0.0]
-            self.style_item(shape, "accent", 1.0 if op == "union" else .35)
-            shape.setVisible(op in ("union", "xor"))
+            shader["planes"] = planes
+            shader["shape"] = [0.0, 0.0, 0.0, 0.0]
+            self.style_item(shape, "accent", 1.0 if op == "union" or not live else .35)
+            shape.setVisible(op in ("union", "xor") or not live)
         self.canvas.update()
 
     def info_text(self):

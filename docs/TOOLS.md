@@ -12,8 +12,9 @@ preset packs, loaded separately from the app; see [Presets](PRESETS.md).
 
 ## Tools
 
-**Shape Crop 0.1.0** keeps the part of a model inside a box, sphere, cylinder or pyramid that you move, turn and size
-in its Shape tab (handles, a rectangle drawn over the view, or numbers), with the crop shown live whatever the model's
+**Shape Crop 0.2.0** keeps the part of a model inside a shape that you move, turn and size in its Shape tab: a box,
+sphere, cylinder, a pyramid or prism of any number of sides, a Platonic solid, a faceted solid (from an even ball of
+faces to a chipped stone) or any closed model from a file (handles, a rectangle drawn over the view, or numbers), with the crop shown live whatever the model's
 size. **Cut away** removes the region instead; **Add the shape** unites model and shape (a plinth, a block) and **Both
 remainders** keeps the model without the shape and the shape without the model, as one file or two. Closed models get
 closed cuts (manifold3d booleans); open scans are clipped exactly along the shape and stay open. Sizes are % of the
@@ -202,7 +203,7 @@ See [Surface Stripes](SURFACE_STRIPES.md) for controls, build instructions and l
 | **Raster DEM to Mesh** 0.3.3 | Image → mesh | R 3d_DEM prototype | Geographic numeric DEM to faithful, smooth, faceted or terraced terrain. CRS, elevation units and masks; adaptive detail, plate sizing and validated printable solids or open drawing surfaces. `<name>_dem_solid.stl` / `<name>_dem_surface.stl` |
 | **Image to Mesh** 0.1.3 | Image → mesh | DEM heightfield foundation | Non-geographic photos and grayscale images to calibrated relief. Grayscale/channel selection, tonal preparation, alpha masks, neutral placement and seven presets; printable solids or open surfaces for pen drawings. `<name>_image_solid.stl` / `<name>_image_surface.stl` |
 | **Remesh/Decimate** 0.2.0 | Mesh → mesh | new | Constrained decimation, uniform/adaptive and directional triangles, aligned quads, native dual cells, planar dissolve and voxel rebuilding. Regional detail, source projection, measured surface error, ten presets. Signed `<name>_remesh.obj` (also PLY or triangulated STL). |
-| **[Shape Crop](SHAPE_CROP.md)** 0.1.0 | Mesh → mesh | new | Keeps the part of a model inside a box, sphere, cylinder or pyramid placed live in the Shape tab, cuts it away, adds the shape or keeps both remainders. Closed models get closed cuts; open scans are clipped exactly and stay open. Quick on millions of faces; no presets (placements belong to each model). Signed `<name>_crop.stl` (also OBJ or PLY). |
+| **[Shape Crop](SHAPE_CROP.md)** 0.2.0 | Mesh → mesh | new | Keeps the part of a model inside a box, sphere, cylinder, pyramid, prism, Platonic or faceted solid, or a model from a file, placed live in the Shape tab, cuts it away, adds the shape or keeps both remainders. Closed models get closed cuts; open scans are clipped exactly and stay open. Quick on millions of faces; no presets (placements belong to each model). Signed `<name>_crop.stl` (also OBJ or PLY). |
 | **[Plane Cut](PLANE_CUT.md)** 0.1.2 | Mesh → mesh | new | Trims or splits a model with a plane drawn and refined in the Plane tab: kept side, capped or open cut, both halves together or apart. Signed `<name>_plane-cut.stl` (also OBJ or PLY). |
 | **[Mirror](MIRROR.md)** 0.1.0 | Mesh → mesh | new | Reflects a whole model through a plane placed in the Plane tab; keeps the original or saves only the reflection, as one file or two. Signed `<name>_mirror.stl` (also OBJ or PLY). |
 | **[Repair Mesh](REPAIR_MESH.md)** 1.0.1 | Mesh → mesh | new | Fixes what stops the sculpting tools: back-to-back faces, crumbs, holes, non-manifold edges and bow-ties, wrongly wound or inside-out faces; rebuilds only if still not a solid. Before/after table and the tools it is ready for. Signed `<name>_repaired.ply` (also STL or OBJ). |

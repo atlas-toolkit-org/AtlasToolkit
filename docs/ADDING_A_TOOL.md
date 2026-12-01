@@ -61,7 +61,7 @@ the wording. A hosted viewer with a `stage_note() -> (a few words, tooltip) | No
 | `Float`, `Int` | `slider=True` adds a slider; `suggest=fn(info)` allows **auto**, a value computed per input file |
 | `Seed` | adds a dice button |
 | `Bool` | |
-| `Choice` | `segmented=True` for a few short options; `options_from=fn(info)` builds them from the input, for example its layers |
+| `Choice` | `segmented=True` for a few short options; `None` between choices is a separator in the menu (groups of a long list); `options_from=fn(info)` builds them from the input, for example its layers |
 | `Vec3` | x, y, z; `integer=True` for counts |
 | `Text` | |
 | `FileRef` | a second input file |

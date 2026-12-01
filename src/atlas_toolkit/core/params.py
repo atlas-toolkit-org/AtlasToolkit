@@ -199,7 +199,7 @@ class Bool(Param):
 
 @dataclass
 class Choice(Param):
-    choices: list = field(default_factory=list)       # values, or (value, label) pairs
+    choices: list = field(default_factory=list)       # values, or (value, label) pairs; None: a menu separator
     options_from: Callable | None = None              # fn(info) -> list of choices, from the selected input
     segmented: bool = False                           # few short options: segmented control instead of a menu
     # fn(system) -> the inspector's (value, label) list for a measurement system ("metric", "imperial"), the same values
@@ -208,8 +208,13 @@ class Choice(Param):
     kind = "choice"
 
     def pairs(self, info=None) -> list[tuple[Any, str]]:
+        return [item for item in self.menu(info) if item is not None]
+
+    def menu(self, info=None) -> list[tuple[Any, str] | None]:
+        """The (value, label) pairs as a menu lists them, None between groups (a separator)."""
         items = self.options_from(info) if (self.options_from and info is not None) else self.choices
-        return [c if isinstance(c, tuple) else (c, str(c).replace("_", " ").capitalize()) for c in items]
+        return [c if (c is None or isinstance(c, tuple)) else (c, str(c).replace("_", " ").capitalize())
+                for c in items]
 
     def coerce(self, v):
         if self.options_from:          # dynamic: validated against the input at run time

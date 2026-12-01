@@ -162,10 +162,10 @@ class Field(QWidget):
 
     # ------------------------------------------------------------------ units (lengths on paper, core/units.py)
     def _fill_choice(self, cb: QComboBox) -> None:
-        """A menu's items; a choice with `unit_pairs` lists them for the measurement system, separators between
-        groups (the paper sizes: the system's own first, each shown in its units)."""
+        """A menu's items, with separators between groups (None in `choices`); a choice with `unit_pairs` lists them
+        for the measurement system (the paper sizes: the system's own first, each shown in its units)."""
         p = self.param
-        items = p.unit_pairs(unit_state().system) if p.unit_pairs is not None else p.pairs()
+        items = p.unit_pairs(unit_state().system) if p.unit_pairs is not None else p.menu()
         for item in items:
             if item is None:
                 cb.insertSeparator(cb.count())

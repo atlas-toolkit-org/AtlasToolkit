@@ -141,9 +141,78 @@ class ShapeEditorTests(unittest.TestCase):
 
     def test_every_operation_and_shape_draws(self):
         for op in ("intersect", "subtract", "union", "xor"):
-            for kind in R.SHAPES:
+            for kind in R.BUILT_IN:
                 self.view.commit({"operation": op, "shape": kind})
                 self.assertIn(kind.capitalize(), self.view.status.text())
+                shader = self.view.mesh_items[0].shader()
+                self.assertEqual(shader.uniformData["shape"][0],
+                                 float(len(R.shape(self.page.values()).planes)))
+                self.assertEqual(len(shader.uniformData["planes"]), 4 * R.MAX_PLANES)
+
+    def visible_pixels(self):
+        """How many pixels of the view are not its background (needs real OpenGL drawing)."""
+        canvas = self.view.canvas
+        self.page.show()
+        for _ in range(3):
+            self.app.processEvents()
+        if not canvas.isValid() or canvas.gl_failure:
+            self.skipTest("no OpenGL drawing here: " + (canvas.gl_failure or "the view is not valid"))
+        image = canvas.grabFramebuffer().convertToFormat(canvas.grabFramebuffer().Format.Format_RGB32)
+        self.assertEqual(canvas.gl_failure, "")
+        a = np.frombuffer(bytes(image.constBits()), np.uint8).reshape(image.height(), image.bytesPerLine() // 4, 4)
+        a = a[:, :image.width(), :3].reshape(-1, 3)
+        background = a[0]
+        return int((np.abs(a.astype(int) - background).sum(1) > 12).sum())
+
+    def test_the_gpu_clips_by_planes(self):
+        """The generic shader compiles and clips: a shape across the model keeps part of it, a large box all of it
+        (the ghost, which shows the removed part, is off)."""
+        self.view.ghost.setChecked(False)
+        self.view.commit({"shape": "box", "size": (200.0, 200.0, 200.0)})
+        whole = self.visible_pixels()
+        for kind in ("prism", "icosahedron", "faceted", "sphere"):
+            self.view.commit({"shape": kind, "size": (60.0, 60.0, 140.0)})
+            part = self.visible_pixels()
+            self.assertLess(part, whole * .8, kind)
+            self.assertGreater(part, whole * .1, kind)
+
+    def test_a_shape_from_a_file(self):
+        path = os.path.join(self.temp.name, "cutter.stl")
+        cutter = trimesh.creation.icosphere(subdivisions=2, radius=3)
+        cutter.apply_scale((1.0, 2.0, 1.0))
+        cutter.apply_translation((5.0, 1.0, -2.0))
+        gm.write_stl(path, cutter.vertices, cutter.faces, "test")
+        self.view.commit({"shape": "file"})
+        self.assertIn("choose a shape file", self.view.status.text())
+        self.view.commit({"shape_file": path})
+        self.assertIn("File cutter.stl", self.view.status.text())
+        self.assertIn("shows on Preview", self.view.status.text())
+        self.assertFalse(self.view.native_button.isHidden())
+        shader = self.view.mesh_items[0].shader()
+        self.assertEqual(shader.uniformData["shape"][2], 0.0)             # no live clip: the model is whole
+        self.assertTrue(self.view.shape_item.visible())                     # the shape over it
+        self.view.place_as_in_file()
+        v = self.page.values()
+        self.assertEqual(v["reference"], "world")
+        self.assertEqual(v["size_unit"], "units")
+        m = R.frame(self.view.bounds, v)
+        unit = R.file_shape(cutter.vertices, cutter.faces, "contain").mesh[0]
+        np.testing.assert_allclose(R.to_world(unit, m), cutter.vertices, atol=1e-6)
+        self.view.commit({"file_fit": "stretch"})
+        self.view.place_as_in_file()
+        m = R.frame(self.view.bounds, self.page.values())
+        unit = R.file_shape(cutter.vertices, cutter.faces, "stretch").mesh[0]
+        np.testing.assert_allclose(R.to_world(unit, m), cutter.vertices, atol=1e-6)
+        self.view.commit({"shape": "box"})
+        self.assertTrue(self.view.native_button.isHidden())
+
+    def test_the_shape_menu_has_groups(self):
+        combo = self.page.form.fields["shape"].widgets[0]
+        separators = [i for i in range(combo.count()) if combo.itemData(i) is None]
+        self.assertEqual(len(separators), 3)
+        self.assertEqual(combo.count() - len(separators), len(R.SHAPES))
+        self.assertEqual([combo.itemData(i) for i in range(combo.count()) if i not in separators], list(R.SHAPES))
+        self.assertEqual(combo.currentData(), "box")
 
     def test_a_big_model_costs_its_light_copy_only(self):
         big = trimesh.creation.icosphere(subdivisions=8)

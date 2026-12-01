@@ -127,6 +127,15 @@ never published on its own.
   left out. A model whose bones or folds cross themselves was refused too when the part that is inside out came to
   outweigh the rest under the wake; such a piece is now kept as it is. Any other model comes out exactly as before
   (`geom/cutting.py`: `solid_pieces`, `folds_through_itself`).
+- **Shape Crop 0.2.0: prisms, Platonic solids, faceted stones and any model as the shape.** The Shape menu, now in
+  groups, adds a **Prism** of 3 to 64 sides, a **Pyramid** of any number of sides (4 is the square one, as before),
+  the **Tetrahedron**, **Octahedron**, **Dodecahedron** and **Icosahedron**, a **Faceted solid** (4 to 64 flat faces,
+  with Irregularity and Seed: from an even ball of faces to a chipped stone) and **From a file**: any closed model, from
+  the Library, the catalogue or a workflow step, keeping its proportions or stretched to the size, and **Place as in
+  file** puts it where it was modelled. Every built-in shape is cut exactly and crops live in the Shape tab; a shape
+  from a file is drawn over the model and Preview shows its cut. Box is still the default, and saved settings keep
+  their meaning. A tool's menu can now have separators between groups (`None` in a `Choice`'s choices). New tests
+  run the tool on catalogue models from 15k to 1M faces (`tests/test_mesh_crop_catalogue.py`).
 
 ## 2.5.2 (2026-11-25)
 

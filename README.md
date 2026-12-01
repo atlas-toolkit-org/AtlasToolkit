@@ -269,8 +269,8 @@ surface where it can and rebuilds only if it must.
 <img src="docs/images/readme/mesh-crop.webp" alt="David cropped by a sphere, its cut closed by the sphere's surface" width="100%">
 
 **[Shape Crop](docs/SHAPE_CROP.md)**<br>
-Keeps the part of a model inside a box, sphere, cylinder or pyramid you move, turn and size live; or cuts it away,
-adds the shape, or keeps both remainders. Quick on scans of millions of faces.
+Keeps the part of a model inside a box, sphere, prism, Platonic or faceted solid, or any model, moved and sized live;
+or cuts it away, adds the shape, or keeps both remainders. Quick on scans of millions of faces.
 </td>
 <td width="50%"></td>
 </tr>
