@@ -102,7 +102,7 @@ The release bundles `atlas-remesh-core` 0.1.0, protocol 1: no compiler is needed
 PMP is pinned to `f2fb04f4a4188a5c1ab137e83b96e62fa99c639f` (3.0.0), with its included Eigen 3.4.0. Build
 requires CMake and C++17 tools. Generated copies add regional sizing/boundary locks, progress, an intermediate
 face limit and a zero-area collapse guard; original dependency sources stay unchanged. The helper uses doubles.
-Notices ship in `licenses/remesh-decimate.txt`. Override with About → Setup or `ATLAS_TOOLKIT_REMESH`.
+Notices ship in `licenses/remesh-decimate.txt`. Override with Setup › Components › Locate or `ATLAS_TOOLKIT_REMESH`.
 
 Blender 4.2+ is required only for voxel reconstruction, planar dissolve and QuadriFlow. Locate it through Atlas's
 standard Setup controls. Selected-method requirements are checked consistently in the UI, CLI and Workflows.

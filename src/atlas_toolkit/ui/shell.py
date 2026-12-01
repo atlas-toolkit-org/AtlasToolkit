@@ -41,6 +41,10 @@ from .welcome import WelcomeDialog
 from .workflow import WorkflowPage
 from .widgets.common import Toaster, apply_icon, badge, icon_button, label, set_badge
 
+# The top tabs: (key, label, icon). Each has a page in the About window's Guide (help/guide/*.md, test_guide checks).
+TOP_TABS = (("project", "Project", "project"), ("home", "Home", "grid"), ("tools", "Tools", "process"),
+            ("workflows", "Workflows", "pipeline"), ("library", "Library", "catalogue"), ("activity", "Activity", "activity"))
+
 SHORTCUTS = [
     ("/  or  Ctrl+K", "Search tools and actions"),
     ("Ctrl+S · Ctrl+Shift+S", "Save the project · save it as"),
@@ -121,6 +125,7 @@ class MainWindow(QMainWindow):
         ctx.open_workflow = self.open_workflow
         ctx.show_project = self.show_project
         ctx.show_library = self.show_library
+        ctx.show_page = self.show_page
         ctx.show_help = self.show_help
         ctx.show_setup = self.show_setup
         from . import catalogue as _catalogue
@@ -237,9 +242,7 @@ class MainWindow(QMainWindow):
         hl.addSpacing(22)
         self.tabs = {}
         grp = QButtonGroup(self)
-        for key, text, ic in (("project", "Project", "project"), ("home", "Home", "grid"), ("tools", "Tools", "process"),
-                              ("workflows", "Workflows", "pipeline"), ("library", "Library", "catalogue"),
-                              ("activity", "Activity", "activity")):
+        for key, text, ic in TOP_TABS:
             b = QPushButton(text, checkable=True)
             b.setProperty("tab", "true")
             b.setIconSize(QSize(16, 16))
@@ -361,7 +364,10 @@ class MainWindow(QMainWindow):
             ("Welcome window", "notes before you start, what's new, tips", "star", self.show_welcome),
             ("Keyboard shortcuts", "help", "info", lambda: self.show_help("shortcuts")),
             ("Changelog", "what's new in each version", "clock", lambda: self.show_help("changelog")),
-            ("All tools", "every tool with its icon and summary", "process", lambda: self.show_help("tools")),
+            ("Guide", "help: how Project, Home, Tools, Workflows, Library and Activity work", "doc",
+             lambda: self.show_help("guide")),
+            ("All tools", "every tool with its icon and summary, and a table of its settings", "process",
+             lambda: self.show_help("tools")),
             ("Credits", "who made it, open-source parts", "star", lambda: self.show_help("credits")),
             ("Command line", "run tools from a terminal: commands, options, examples", "code",
              lambda: self.show_help("cli")),
@@ -468,6 +474,12 @@ class MainWindow(QMainWindow):
             fn()
 
     # ================================================================== navigation
+    def show_page(self, key: str) -> None:
+        """A top tab by its key (project, home, tools, workflows, library, activity), as a click on it: the Guide's
+        buttons go there."""
+        if key in self.tabs:
+            self.tabs[key].click()
+
     def _select_tab(self, key: str) -> None:
         for k, b in self.tabs.items():
             b.setChecked(k == key)

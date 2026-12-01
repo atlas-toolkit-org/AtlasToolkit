@@ -136,6 +136,21 @@ never published on its own.
   from a file is drawn over the model and Preview shows its cut. Box is still the default, and saved settings keep
   their meaning. A tool's menu can now have separators between groups (`None` in a `Choice`'s choices). New tests
   run the tool on catalogue models from 15k to 1M faces (`tests/test_mesh_crop_catalogue.py`).
+- **A Guide to the app, in the About window.** A new **Guide** tab, before Tools, has a page for each part of the app:
+  Project, Home, Tools, Workflows, Library and Activity. Each says what it is for, gives the first steps, a tip and
+  what is good to know, shows its shortcuts as keys, and has a button that goes there; its links lead to the other
+  pages. The pages are text files shipped with the app (`help/guide/*.md`, `core/guide.py`), so they are easy to
+  keep up with the app; a top tab without one fails the tests. **Guide** in the search box opens it.
+- **Every tool's settings, as a table.** On the About window's Tools tab, **Settings** under a tool unfolds what it
+  does, takes and writes and what it needs, then its own settings by section: what each does, its values or range,
+  its default, whether it is advanced and which other setting shows it. Settings many tools share word for word (Up,
+  Front, Seed, Paper, Save pens as …) are named once under the table. It is made from the tools' own definitions, so
+  it covers plug-ins too (`core/tool_help.py`).
+- **The About window opens faster.** Each tab is built the first time it is shown, a guide page when it is chosen
+  and a settings table when it is asked for, instead of all of it at once.
+- **The documentation is up to date:** tool versions in the user guide (Shape Outline 2.0.1, Image to Mesh 0.1.3,
+  Raster DEM to Mesh 0.3.3), Setup › Components where some guides still said About › Setup, and the Activity and
+  About sections of `docs/TOOLS.md`.
 
 ## 2.5.2 (2026-11-25)
 

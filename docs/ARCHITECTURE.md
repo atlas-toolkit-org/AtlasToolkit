@@ -35,6 +35,10 @@ src/atlas_toolkit/
                    kind (a TIFF with a CRS is a DEM), search, missing/offline status, relinking, the picture cache
     paths.py       per-platform folders, portable mode, reveal/open files
     errors.py      ToolError: an expected problem the user can fix (message, hint, a tool to open): no traceback
+    guide.py       the About window's Guide: one Markdown page per top tab in help/guide/ (front matter, a small
+                   safe Markdown subset turned into themed HTML when a page is shown)
+    tool_help.py   a tool's settings as a reference table, from its spec; settings many tools share word for word
+                   are named once under it
   geom/      shared geometry, no Qt
     svg.py         SVG reading (re-exported from the Overlap Cleaner's engine), drawings for previews,
                    signing, <metadata> run records, default SVG inspect
@@ -65,7 +69,8 @@ src/atlas_toolkit/
   ui/        PySide6
     app.py         start-up, splash, snapshot mode
     shell.py       main window: top bar, sidebar, pages, footer, log, shortcuts, palette
-    about.py       the About window: tools, command line, shortcuts, changelog, credits, diagnostics
+    about.py       the About window: the Guide, tools (each with its settings table on demand), command line,
+                   shortcuts, changelog, credits, diagnostics; each tab is built when first shown
     welcome.py     the welcome window at start: the development notice, what's new, tips (its plate is
                    theme/welcome.svg, drawn by scripts/dev/welcome_art.py)
     setup.py       the Setup window (gear): options, optional components, folders and housekeeping
@@ -88,6 +93,8 @@ src/atlas_toolkit/
                    face_paint: the shared paint-a-face-area dialog (Surface Eject, Crumble, Stairs); it picks
                    in screen space through a face-id buffer (geom/screen_pick.py), so big meshes paint as fast as small
                    (a tool's own interactive view, spec `viewer`, is hosted by the stage as a "widget" view)
+  help/guide/  the Guide's pages, NN-<key>.md: text to edit, no code (core/guide.py; test_guide checks that every
+             top tab has one and every link leads somewhere)
   tools/     one folder per tool = one Atlas code unit
 ```
 

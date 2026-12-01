@@ -225,6 +225,13 @@ QDialog#welcomeDialog {{ background: {c['bg']}; }}
     padding: 0 8px; }}
 #releaseList::item:selected {{ background: {c['accent-softer']}; color: {c['text']}; }}
 #releaseNotes {{ padding: 14px 18px; color: {c['text-2']}; }}
+#guideList {{ background: {c['bg-1']}; border: 1px solid {c['line']}; border-radius: 12px; padding: 6px; }}
+#guideList::item {{ padding: 0; margin: 1px 0; color: {c['text-2']}; }}
+#guideList::item:selected {{ background: {c['accent-softer']}; color: {c['text']}; }}
+#guidePane {{ background: {c['bg-1']}; border: 1px solid {c['line']}; border-radius: 12px; }}
+#guideText {{ background: transparent; border: none; padding: 4px 24px 18px 24px; }}
+#toolSettings {{ background: {c['bg']}; border: 1px solid {c['line']}; border-radius: 10px; }}
+#toolRow[open="true"] {{ background: {c['bg-1']}; border-color: {c['line-2']}; }}
 #welcomeNotice {{ background: rgba({warn}, 0.08); border: 1px solid rgba({warn}, 0.42);
     border-left: 4px solid {c['warning']}; border-radius: 6px; }}
 #warnTile {{ background: rgba({warn}, 0.14); border: 1px solid rgba({warn}, 0.5); border-radius: 12px; }}

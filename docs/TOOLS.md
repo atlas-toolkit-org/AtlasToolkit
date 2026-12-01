@@ -127,7 +127,7 @@ with the same controls in UI, CLI and Workflows. Draw with Plotter Vision or Con
 See [Voxelize Fill methods, controls and drawing recipes](VOXELIZE_FILL.md) and
 [Cutaway blocks](workflows/voxel_fill_cutaway.atlasflow).
 
-**Image to Mesh 0.1.1** turns non-geographic photos, illustrations and grayscale heightmaps into faithful,
+**Image to Mesh 0.1.3** turns non-geographic photos, illustrations and grayscale heightmaps into faithful,
 smooth, faceted or terraced relief. Choose grayscale conversion or an RGB channel, adjust brightness, contrast,
 gamma, levels and smoothing, and preserve transparent silhouettes. Black is zero height and white is the
 requested relief; tonal changes are never stretched away. Neutral image rotation and the shared plate editor
@@ -136,7 +136,7 @@ See [preparation, height mapping and examples](IMAGE_TO_MESH.md),
 [Image Relief Contours](workflows/image_contours.atlasflow) and
 [Image Faceted Network](workflows/image_facets.atlasflow).
 
-**Raster DEM to Mesh 0.3.2** focuses on geographic numeric DEMs with a CRS in the source or override.
+**Raster DEM to Mesh 0.3.3** focuses on geographic numeric DEMs with a CRS in the source or override.
 Metric terrain scaling, masks, adaptive TIN, plate fitting and validated STL/OBJ/PLY exports remain available.
 Non-geographic heightmaps now use Image to Mesh; old heightmap workflow steps give a migration message.
 Both tools share physical layout, sampling, solid construction and the same UI/CLI/Workflow contract.
@@ -212,7 +212,7 @@ See [Surface Stripes](SURFACE_STRIPES.md) for controls, build instructions and l
 | **Line Simplify** 0.1.0 | SVG → SVG | new | Native distance-based or heap effective-area reduction, physical error cap, corner/reversal/length/area controls and conservative all-pen topology guards. `<name>_simplified.svg` |
 | **Overlap Cleaner** 1.2.1 | SVG → SVG | SVG Overlap Cleaner v1, SVG Join Paths v1/v2, svg_dedup | Cuts ink drawn twice, so every line is plotted once. Optional: join stroke ends, whole-duplicates mode, rect/circle/ellipse, stroke width as part of the pen. `<name>--nooverlap.svg` |
 | **Shape Cutter** 2.0 | SVG → SVG | svg_shape_cutter | Keeps the lines inside (or outside) a closed shape: the element or layer named “shape”, a chosen layer or another SVG. Every island and hole counts. `<name>_cutout.svg` |
-| **Shape Outline** 2.0 | SVG → SVG | SVG_Shape_outline_v1 | One closed outline around a drawing: an envelope that hugs the strokes (bridging gaps under N mm), a concave or a convex hull. All parts or the largest, optional holes, a margin in mm. Written alone on the same sheet (ready as the Shape Cutter's “Another SVG”) or as a new layer. `<name>_outline.svg` |
+| **Shape Outline** 2.0.1 | SVG → SVG | SVG_Shape_outline_v1 | One closed outline around a drawing: an envelope that hugs the strokes (bridging gaps under N mm), a concave or a convex hull. All parts or the largest, optional holes, a margin in mm. Written alone on the same sheet (ready as the Shape Cutter's “Another SVG”) or as a new layer. `<name>_outline.svg` |
 | **Hatch Maker** 7.2.0 | Mesh → SVG | STL 3D Hatch Maker v2.1, v3, v5 | Draws a model through an orthographic camera aimed in the Aim tab: seven hatching styles, outlines and creases, hidden lines removed, cut at the paper's frame in mm, a pen each (saved as [Save pens as](#pens-how-a-drawing-with-several-pens-is-saved) asks), ordered to cut pen travel. `<name>_hatch.svg` |
 | **Plotter Vision** 1.7.1 | Mesh → SVG | plotter.vision (web app, reimplemented) | A model as the edges you can see through a perspective camera, aimed live in the Aim tab: drag to orbit, wheel for distance, 1-5 views, F fit; a light trace while you aim, the exact drawing with E. Edges flatter than an angle left out (0.01° = plotter.vision, a few degrees = clean quads, 30°+ = features; the Sketch preset is the Aim tab's look), lines where parts cross, optional decimation, depth pens, outline and hidden-line pens, red/blue stereo. `<name>_vision.svg` |
 | **Contour Lines** 1.2.1 | Mesh → SVG | new | A model as horizontal slices seen through a camera, hidden lines removed by ray casting: the melting and twisting heads' line language, for any model, without Blender. Spacing in mm on paper, converging lines tapered, strokes chained for few pen lifts. Draws a Twist or Melt stage set with one frame (same scale, position and slice heights on every plate). `<name>_contours.svg` |
@@ -616,6 +616,9 @@ Mosaic.
 
 ## Using it
 
+The **Guide** in the About window (ⓘ) walks through each part of the app; this section has the details.
+
+- **Project** saves the whole session in one file (see [Projects](#projects)).
 - **Home** shows the tools. Drop files on it and it opens the tool that takes them (or asks which).
 - **A tool page:**
   - The **input queue** lists the files, each with its status and key numbers. The chevron left of **INPUTS** folds
@@ -673,7 +676,9 @@ Mosaic.
 - **Notices:** an amber ⚠ by a tool's name says it can be slow (a small clock in the lists). The ⓘ beside **Preview**
   says how a preview can differ from the final result.
 - A tool whose required program (Blender for Melt, the stripes helper) is missing is **faded** in every list, with an amber ⚠ and the reason in its tooltip; its page shows a notice under its name (Locate, Get, Setup guide) and Run waits. In Workflows its step turns amber at once. An optional program only adds a quiet note on the tool's page. The app looks again whenever its window comes back into focus.
-- **Activity** lists every run. Show an output, or open the tool again with the same file and settings.
+- **Activity** lists every run, from a tool, a workflow or the command line, with failed runs and their message.
+  Select one: **Show output** opens its folder, **Open with these settings** opens the tool again with the same file
+  and settings. **Clear history** empties the list; the files stay.
 - **Send output to** (right-click a saved file) chains tools, for example Replicator → Grid Slicer.
 - Dropping an SVG made by a tool back on that tool offers to restore the settings it was made with.
 
@@ -717,8 +722,14 @@ open something: a file, a tool, a page or a workflow.
   **export / import** the options, every tool's settings and your own presets as one file (preset packs are not
   included), reset the options.
 
-**About** (ⓘ, top right): the toolkit and its version, the tools with their icons, the command line, the shortcuts,
-the changelog, credits, and **Copy diagnostics** for a bug report. **Check for updates** there asks at any time.
+**About** (ⓘ, top right, or **Guide** and **All tools** in the search box): the toolkit and its version; the
+**Guide**, a page for each part of the app (Project, Home, Tools, Workflows, Library, Activity) with what it is for,
+first steps, tips and its shortcuts, and a button that goes there; the **Tools**, every tool with its icon, version
+and summary, where **Settings** unfolds what the tool takes and writes and a table of its own settings (what each
+does, its values and its default; settings many tools share, such as Up, Front, Seed or Paper, are named under it);
+the command line, the shortcuts, the changelog, credits, and **Copy diagnostics** for a bug report. **Check for
+updates** there asks at any time. Each tab, guide page and settings table is made when it is first shown, so the
+window opens at once.
 
 ### The Library
 

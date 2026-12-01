@@ -50,6 +50,7 @@ class AppContext(QObject):
         self.open_tool = lambda tool_id, paths=None, values=None: None
         self.open_workflow = lambda path=None, paths=None: None
         self.show_project = lambda: None
+        self.show_page = lambda key: None             # a top tab by its key: project, home, tools, workflows …
         self.status = lambda text: None
         self.log = lambda level, msg, source="": None
         self.show_help = lambda tab="about": None

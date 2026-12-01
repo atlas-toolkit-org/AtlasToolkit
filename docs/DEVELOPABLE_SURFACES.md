@@ -83,7 +83,7 @@ The separately licensed GPL-2.0-or-later helper uses upstream revision
 libigl and Eigen have MPL notices, and nlohmann JSON is MIT. Full notices and the complete corresponding
 helper source archive are bundled as `licenses/developable-surfaces.txt` and `licenses/developable-source.zip`.
 Release builds also publish both files beside the desktop executable. Extract the archive and run its `build.py --no-fetch` to rebuild; a manifest verifies dependency contents.
-Set `ATLAS_TOOLKIT_DEVELOPABLE` or use About > Setup > Locate to select another compatible helper.
+Set `ATLAS_TOOLKIT_DEVELOPABLE` or use Setup › Components › Locate to select another compatible helper.
 
 Validation script: `scripts/dev/validate_developable.py --out <folder>` generates mesh/preset diagnostics and
 A3 SVG/PNG comparisons for the supplied sphere/bunny and a local head, without writing to source libraries.

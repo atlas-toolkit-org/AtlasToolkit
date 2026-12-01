@@ -583,7 +583,9 @@ transforms.
 
 - **[Tools and user guide](docs/TOOLS.md):** every tool in depth, presets, shortcuts, the files the app keeps.
 - **[Workflows](docs/TOOLS.md#workflows):** chain tools into one visual pipeline and run it over many files.
-- **[Projects](docs/PROJECTS.md):** save the whole session (tools, files, settings, the workflow) and open it again.
+- **[Projects](docs/PROJECTS.md):** save the whole session (tools, files, settings, the workflows) and open it again.
+- **In the app:** the About window (ⓘ) has a **Guide** to each part of the app and, for every tool, a table of its
+  settings.
 - **[Command line](docs/TOOLS.md#command-line):** the same tools and settings, for scripts and batches.
 - **[Building](docs/BUILDING.md)**, **[packaging](docs/PACKAGING.md)**, **[adding a tool](docs/ADDING_A_TOOL.md)** and
   **[adding a catalogue model](docs/CATALOGUE.md)**.

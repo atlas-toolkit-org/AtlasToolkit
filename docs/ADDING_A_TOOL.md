@@ -41,7 +41,7 @@ TOOL = Tool(
     columns=("changed",),                     # Stat keys shown as queue columns
     params=[Section("Settings",
         Float("tol", "Tolerance", 0.05, unit="mm", min=0.001, max=1, step=0.01, decimals=3,
-              help="Shown as the tooltip and in `describe`."),
+              help="Shown as the tooltip, in `describe` and in About › Tools › Settings."),
         Choice("mode", "Mode", "fast", [("fast", "Fast"), ("best", "Best")], segmented=True),
         Int("passes", "Passes", 2, min=1, max=10, visible_if={"mode": "best"}),
         Bool("keep", "Keep originals", True, advanced=True),

@@ -50,6 +50,10 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
   welcome window (`ui/theme/welcome.svg`) so it shows what changed in that version: edit `RECIPE` in
   `scripts/dev/welcome_art.py` (a CC0 model the app ships, the new tools and settings, the caption), keep the contour
   style (Contour Lines draws last), look at it in the window, then `--publish`. `test_welcome` fails until it is done.
+- **The in-app Guide is text, kept true.** The About window's Guide has one page per top tab in
+  `src/atlas_toolkit/help/guide/NN-<key>.md` (`core/guide.py`). A change to how Project, Home, Tools, Workflows,
+  Library or Activity work updates its page; a new top tab gets a new file (`test_guide` fails without one). A tool's
+  settings table there is made from its spec, so a parameter's `help` is written for a reader.
 - **Every tool has its own icon.** Never reuse another tool's `icon`: draw a new glyph in `EXTRA_ICONS`
   (`src/atlas_toolkit/ui/theme/__init__.py`; 24x24 grid, stroke 1.5, round caps) and name it in the spec.
   `test_contract` fails on duplicates. Check this for tools written by other assistants too.
