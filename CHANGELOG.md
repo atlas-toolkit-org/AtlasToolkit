@@ -148,6 +148,11 @@ never published on its own.
   it covers plug-ins too (`core/tool_help.py`).
 - **The About window opens faster.** Each tab is built the first time it is shown, a guide page when it is chosen
   and a settings table when it is asked for, instead of all of it at once.
+- **A file written two ways is one file to projects and the Library.** Tool pages name a file by its full real
+  path, while workflows and the Library keep it as it was given, so a folder reached through a short Windows name
+  (`PROGRA~1`) or a link could count twice: a project opened from such a folder thought it had moved and listed its
+  files twice as missing, and relinking skipped the tools' copies. Paths are now compared by the file they lead to
+  (`core/project.py`: `real_key`, `PathMap`).
 - **The documentation is up to date:** tool versions in the user guide (Shape Outline 2.0.1, Image to Mesh 0.1.3,
   Raster DEM to Mesh 0.3.3), Setup › Components where some guides still said About › Setup, and the Activity and
   About sections of `docs/TOOLS.md`.

@@ -585,5 +585,40 @@ class CommandLine(Base):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
 
+
+class OtherSpellings(unittest.TestCase):
+    """One file written two ways (Windows' short 8.3 names, as CI's temporary folder has, or a link) is one file to
+    relinking and to the missing-files list: tool pages key files by Path.resolve(), workflows and the Library by
+    the spelling they were given."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="atlas_spelling_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.long = self.tmp / "A folder with a long name"
+        self.long.mkdir()
+        (self.long / "a.svg").write_text("<svg/>", encoding="utf-8")
+
+    def other_spelling(self) -> Path:
+        if sys.platform == "win32":
+            import ctypes
+            buf = ctypes.create_unicode_buffer(1024)
+            if ctypes.windll.kernel32.GetShortPathNameW(str(self.long), buf, 1024) and buf.value != str(self.long):
+                return Path(buf.value)
+            self.skipTest("8.3 names are turned off on this disk")
+        link = self.tmp / "link"
+        link.symlink_to(self.long, target_is_directory=True)
+        return link
+
+    def test_a_mapping_finds_a_file_written_another_way(self):
+        other = self.other_spelling()
+        old, new = str(self.long / "a.svg"), str(self.tmp / "b.svg")
+        mapping = PJ.PathMap({str(other / "a.svg"): new})
+        self.assertEqual(mapping.get(old), new)
+        self.assertIn(old, mapping)
+        self.assertIsNone(mapping.get(str(self.tmp / "c.svg")))
+        self.assertEqual(PJ.real_key(old), PJ.real_key(str(other / "a.svg")))
+        gone = str(other / "gone" / "x.svg")                   # not on disk: resolved as far as it exists
+        self.assertEqual(PJ.real_key(gone), PJ.real_key(str(self.long / "gone" / "x.svg")))
+
 if __name__ == "__main__":
     unittest.main()

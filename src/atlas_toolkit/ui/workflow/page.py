@@ -1907,6 +1907,7 @@ class WorkflowPage(QWidget):
         """Files that moved (old path -> new), in every workflow: its steps, its own settings and its files. How
         many places changed; a workflow that changed is marked unsaved."""
         from ...core import project as PJ
+        mapping = mapping if isinstance(mapping, PJ.PathMap) else PJ.PathMap(mapping)
         n = 0
         for doc in list(self.docs):
             if doc.empty() or doc.batch is not None:

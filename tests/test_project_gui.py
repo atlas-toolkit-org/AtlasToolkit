@@ -149,7 +149,9 @@ class ProjectGuiTests(unittest.TestCase):
         mirror = self.win.page("mesh-mirror")
         self.assertEqual(tuple(mirror.values_for(str(mesh))["rotation"]), (0.0, 45.0, 0.0))
         self.assertEqual([n.type for n in self.win.workflows.wf.nodes.values()], ["input", "tool"])
-        self.assertEqual(list(self.win.workflows.files), [str(a)])
+        # the workflow keeps the file as it was given (a short 8.3 name on CI's temporary folder), a and the
+        # tool rows are resolved: the same file
+        self.assertEqual([str(Path(f).resolve()) for f in self.win.workflows.files], [str(a)])
         self.assertFalse(self.session.dirty, "a project that was just opened has nothing to save")
         self.assertEqual(set(self.session.members), {"svg-shape-cutter", "mesh-mirror"})
         recent = [Path(r["path"]) for r in self.session.recent() if not r["pinned"]]

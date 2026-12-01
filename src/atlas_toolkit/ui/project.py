@@ -495,13 +495,14 @@ class ProjectSession(QObject):
         """Files found somewhere else ({old: new}): the pages use them from now on. How many places changed."""
         if not mapping:
             return 0
+        mapping = PJ.PathMap(mapping)        # a file the pages spell another way is still found
         n = 0
         self._loading = True
         try:
             for page in self.win.pages.values():
                 n += page.relocate(mapping)
                 values = page.values()
-                fix = {k: mapping[v] for k, v in values.items() if isinstance(v, str) and v in mapping}
+                fix = {k: mapping.get(v) for k, v in values.items() if isinstance(v, str) and v in mapping}
                 if fix:
                     page.set_values({**values, **fix})
                     n += len(fix)

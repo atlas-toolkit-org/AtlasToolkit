@@ -1797,7 +1797,9 @@ class ToolPage(QWidget):
     def relocate(self, mapping: dict) -> int:
         """Rows renamed {old key: new path} (a file found elsewhere), keeping their place, own values and the
         selection. How many rows changed."""
-        if not any(k in self.rows for k in mapping):
+        from ..core.project import PathMap
+        mapping = mapping if isinstance(mapping, PathMap) else PathMap(mapping)
+        if not any(k in mapping for k in self.rows):
             return 0
         order = self._list_keys()
         cur = self._current_row()

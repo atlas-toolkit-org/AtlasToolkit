@@ -451,6 +451,37 @@ def same_key(text: str) -> str:
     return text if sys.platform.startswith("linux") else text.lower()
 
 
+def real_key(text: str) -> str:
+    """One spelling for a file however it was written, to compare paths from different places: links and Windows'
+    short 8.3 names (PROGRA~1) resolved as far as the path exists, then same_key. Tool pages key their
+    files by Path.resolve(), the Library and workflows as they were given: this is where they meet."""
+    if not text:
+        return text
+    try:
+        return same_key(os.path.realpath(text))
+    except (OSError, ValueError):
+        return same_key(text)
+
+
+class PathMap(dict):
+    """{old path: new path} (files found somewhere else) that also finds an old path written another way: a short
+    8.3 name, through a link, or in other case where the disk ignores it. get() and `in` look it up both ways."""
+
+    def __init__(self, mapping=()):
+        super().__init__(mapping)
+        self._canon = {real_key(k): v for k, v in self.items() if isinstance(k, str)}
+
+    def get(self, path, default=None):
+        if not isinstance(path, str) or not path:
+            return default
+        if dict.__contains__(self, path):
+            return self[path]
+        return self._canon.get(real_key(path), default)
+
+    def __contains__(self, path) -> bool:
+        return self.get(path) is not None
+
+
 def foreign(path: str) -> bool:
     """A Windows path read on Linux or macOS (or a POSIX one on Windows): it cannot be opened as it is."""
     if not path:
@@ -607,12 +638,13 @@ def locate(project: Project, project_path=None, reg=None) -> list[FileStatus]:
     """Where each path of `project` is now. Absolute first, then relative to the project's folder; relative first
     when the project file is no longer where it was saved (its files have probably travelled with it)."""
     here = Path(project_path).absolute() if project_path else None
-    moved = bool(here and project.saved_as and same_key(project.saved_as) != same_key(str(here)))
-    out: dict[str, FileStatus] = {}
+    moved = bool(here and project.saved_as and real_key(project.saved_as) != real_key(str(here)))
+    out: dict[str, FileStatus] = {}          # one per file, however each place spells it
     for s in slots(project, reg):
-        st = out.get(s.path)
+        key = real_key(s.path)
+        st = out.get(key)
         if st is None:
-            st = out[s.path] = FileStatus(s.path, folder=s.is_folder)
+            st = out[key] = FileStatus(s.path, folder=s.is_folder)
             entry = project.files.get(s.path)
             absolute = native(s.path)
             rel = (here.parent / entry.rel) if (here and entry and entry.rel) else None
@@ -703,16 +735,19 @@ def remap(project: Project, mapping: dict[str, str], reg=None) -> int:
     """Rewrite every path of `project` that `mapping` names; the files table follows. How many places changed."""
     if not mapping:
         return 0
+    mapping = mapping if isinstance(mapping, PathMap) else PathMap(mapping)
     n = 0
     for s in list(slots(project, reg)):
         new = mapping.get(s.path)
         if new and new != s.path:
             s.set(new)
             n += 1
-    for old, new in mapping.items():
-        entry = project.files.pop(old, None)
-        if entry is not None and new not in project.files:
-            project.files[new] = FileEntry(size=entry.size, mtime=entry.mtime, extra=entry.extra)
+    for old in list(project.files):
+        new = mapping.get(old)
+        if new and new != old:
+            entry = project.files.pop(old)
+            if new not in project.files:
+                project.files[new] = FileEntry(size=entry.size, mtime=entry.mtime, extra=entry.extra)
     return n
 
 
