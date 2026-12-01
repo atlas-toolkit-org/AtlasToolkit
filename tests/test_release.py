@@ -28,7 +28,13 @@ class ReleaseEditTests(unittest.TestCase):
         self.assertIn("and 2.3.1 was used by hand", new, "what a version was tested on stays true")
 
     def test_the_guides_in_the_repository_name_this_version(self):
+        """The guides name this version once it is released (prepare moves them); while the changelog still calls it
+        unreleased, they name the newest release, whose files can be downloaded."""
+        import re
         version = rel.app_version()
+        text = rel.CHANGELOG.read_text(encoding="utf-8")
+        if re.search(rf"^## {re.escape(version)} \(unreleased\)", text, re.M):
+            version = re.search(r"^## (\d+\.\d+\.\d+) \(\d{4}-\d\d-\d\d", text, re.M).group(1)
         for f in rel.INSTALL_DOCS:
             self.assertIn(f"**{version}**:", f.read_text(encoding="utf-8"), f.name)
 
