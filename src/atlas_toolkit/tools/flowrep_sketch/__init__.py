@@ -6,7 +6,7 @@ from atlas_toolkit.core import (CAMERA_KEYS, CAMERA_NOTE, FRAME_KEYS, Bool, Choi
 TOOL = Tool(
     id="flowrep-sketch",
     name="FlowRep Sketch",
-    version="0.3.1",
+    version="0.4.0",
     category="mesh2svg", group="lines",
     slow="It takes about a minute, and several at a high remesh resolution.",
     draft_note="The draft remeshes to at most 1,500 quads and skips the later passes, so its network of curves "

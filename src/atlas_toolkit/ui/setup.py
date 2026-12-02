@@ -178,6 +178,12 @@ class SetupDialog(QDialog):
         self.nav_combo.setCurrentIndex(max(0, self.nav_combo.findData(self.ctx.pref("tool_nav"))))
         self.nav_combo.blockSignals(False)
 
+    def show_welcome_pref(self) -> None:
+        """The welcome window's own box was changed: the choice here follows."""
+        self.welcome_check.blockSignals(True)
+        self.welcome_check.setChecked(bool(self.ctx.pref("show_welcome")))
+        self.welcome_check.blockSignals(False)
+
     def _set(self, key: str, value) -> None:
         self.ctx.set_pref(key, value)
         if key == "theme_start" and value != "last":              # see it now, not only at the next start
@@ -208,13 +214,21 @@ class SetupDialog(QDialog):
         scale.currentIndexChanged.connect(lambda _i: self._set("ui_scale", scale.currentData()))
         self._option(g, "Interface scale", "Text and controls larger or smaller. Applies the next time the app "
                                            "starts.", scale)
+        self._option(g, "Units", "Paper sizes, custom sizes and margins in millimetres (or centimetres) or in inches. "
+                                 "Pen widths and spacings stay in mm, as pens are sold. Settings are kept in mm, so "
+                                 "presets and projects read the same in either.",
+                     self._combo("units", prefs.CHOICES["units"]))
         cl.addLayout(g)
         lay.addWidget(card)
 
         card, cl = _card("Start and quit")
         g = self._grid()
-        self._option(g, "Open at start", "Home, or the tool, workflow or page the app was closed on.",
+        self._option(g, "Open at start", "Home, the tool, workflow or page the app was closed on, or the last "
+                                         "project.",
                      self._combo("start_page", prefs.START_PAGES))
+        self.welcome_check = self._check("show_welcome", "Show it when the app opens")
+        self._option(g, "Welcome window", "Notes before you start, what's new and tips. The search box opens it at any "
+                                          "time.", self.welcome_check)
         self._option(g, "Quitting during a run", "", self._check("confirm_quit", "Ask before stopping it"))
         cl.addLayout(g)
         lay.addWidget(card)
@@ -719,6 +733,7 @@ class SetupDialog(QDialog):
         cl.addLayout(grid)
         lay.addWidget(card)
         lay.addWidget(self._catalogue_card())
+        lay.addWidget(self._library_card())
 
         card, cl = _card("Housekeeping")
         g = self._grid()
@@ -727,6 +742,8 @@ class SetupDialog(QDialog):
                  "Clear cache", "trash", self.clear_cache),
                 ("History", "The Activity page's past runs and the recent files list. Your outputs stay.",
                  "Clear history", "trash", self.clear_history),
+                ("Project back-ups", "The earlier versions each project save keeps (the last ten of each). Your "
+                                     "project files stay.", "Clear back-ups", "trash", self.clear_backups),
                 ("Settings", "Options, every tool's last settings and your own presets, as one file: to keep or "
                              "to move to another computer (preset packs are not included).", "Export…", "save",
                  self.export_settings),
@@ -776,6 +793,39 @@ class SetupDialog(QDialog):
         self._catalogue = lambda: catalogue.Catalogue.load(settings=self.ctx.settings)
         self._refresh_catalogue_card()
         return card
+
+    def _library_card(self) -> QWidget:
+        """My assets in the Library: how many, and the pictures cached for them."""
+        from .library import hub
+        card, cl = _card("Library · My assets")
+        cl.addWidget(hint("Your own files in the Library stay where they are: the Library keeps a link to each, with "
+                          "its name, tags and notes, and a picture made once and kept in the cache."))
+        g = self._grid()
+        self.lib_size = _text("", "mono", wrap=False)
+        b = QPushButton("Clear pictures")
+        b.setIcon(icon("trash", self.theme["text-2"], 14))
+        b.setMinimumWidth(150)
+        b.clicked.connect(lambda: self.clear_library_pictures())
+        self._option(g, "Pictures", "They are made again when the Library shows them. Your assets, names, tags "
+                                    "and notes stay.", b)
+        cl.addWidget(self.lib_size)
+        cl.addLayout(g)
+        self._hub = lambda: hub(self.ctx)
+        self._refresh_library_card()
+        return card
+
+    def _refresh_library_card(self) -> None:
+        lib = self._hub().lib
+        n = len(lib.assets)
+        self.lib_size.setText(f"{n} asset{'s' if n != 1 else ''} · pictures {human_size(lib.thumbs_size())}")
+
+    def clear_library_pictures(self) -> int:
+        h = self._hub()
+        n = h.lib.clear_thumbs()
+        h.check()
+        self._refresh_library_card()
+        self.ctx.toast(f"Cleared {n} picture{'s' if n != 1 else ''}; they are made again when needed.", "success")
+        return n
 
     def _refresh_catalogue_card(self) -> None:
         try:
@@ -865,6 +915,14 @@ class SetupDialog(QDialog):
         self.ctx.settings.save()
         self.ctx.history_changed.emit()
         self.ctx.toast("History cleared.", "success")
+        return True
+
+    def clear_backups(self, ask: bool = True) -> bool:
+        from ..core.project import backups_root
+        if not self._confirm("Delete every project's earlier versions (back-ups)? Your project files stay.", ask):
+            return False
+        shutil.rmtree(backups_root(), ignore_errors=True)
+        self.ctx.toast("Project back-ups cleared.", "success")
         return True
 
     def export_settings(self, path: str | None = None) -> bool:

@@ -44,13 +44,14 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import QPushButton, QWidget
 
+from atlas_toolkit.geom.paper import describe as paper_name
 from atlas_toolkit.core.params import Params
 from atlas_toolkit.ui.theme import mono, qcolor
 from atlas_toolkit.ui.widgets.plot_view import BLUEPRINT_BG, BLUEPRINT_GRID, blueprint_color
 
 from . import model as pm
 from . import plotter_vision as pv
-from .camera import NEAR, Camera, fit_view, frame_for, roll_screen, wrap
+from .camera import NEAR, Camera, fit_view, frame_of, roll_screen, wrap
 
 try:   # numpy -> QPainterPath in one call
     from pyqtgraph.functions import arrayToQPath
@@ -325,8 +326,8 @@ class VisionView(QWidget):
     def info_text(self) -> str:
         p = self._p(self.values)
         if self.model is None:
-            return f"{p.paper} {p.orientation}"
-        return f"{p.paper} {p.orientation}   {self.edges:,} edges".replace(",", " ")
+            return f"{paper_name(p)}"
+        return f"{paper_name(p)}   {self.edges:,} edges".replace(",", " ")
 
     def set_theme(self, theme) -> None:
         self.theme = theme
@@ -415,7 +416,7 @@ class VisionView(QWidget):
 
     def _paper_frame(self, p=None):
         p = p if p is not None else self._p(self.values)
-        return frame_for(p.paper, p.orientation, p.margin, (p.get("paper_width", 200.), p.get("paper_height", 200.)))
+        return frame_of(p)
 
     def _fit_cam(self) -> None:
         if self.model is not None and len(self.model.V):
@@ -578,7 +579,7 @@ class VisionView(QWidget):
         self.state, self.frac, self.t0 = "computing", 0.0, time.perf_counter()
         p = self._p(self.values)
         cams, model, region = self._cams(), self.model, self._region()
-        frame = frame_for(p.paper, p.orientation, p.margin, (p.get("paper_width", 200.), p.get("paper_height", 200.)))
+        frame = frame_of(p)
         min_s = max(float(p.min_piece), 0.0) / frame.half
 
         def check():
@@ -834,7 +835,7 @@ class VisionView(QWidget):
     def _layout(self):
         """(frame, px per mm, x offset, y offset): the sheet fitted in the widget."""
         p = self._p(self.values)
-        frame = frame_for(p.paper, p.orientation, p.margin, (p.get("paper_width", 200.), p.get("paper_height", 200.)))
+        frame = frame_of(p)
         W, H = frame.sheet
         side, top, bottom = 24, 46, 30                 # room for the read-out above and the keys below
         s = max(min((self.width() - 2 * side) / W, (self.height() - top - bottom) / H), 1e-3)

@@ -6,7 +6,7 @@ When you finish, record the result in `docs/PLATFORMS.md`: the date, the Mac mod
 
 ## Before you start
 
-Get the DMG from a `full-ci` run (the `installers-macos` artifact, kept for three days) or build it:
+Get the DMG from a pull request's `build` run (the `installers-macos` artifact, kept for three days) or build it:
 
 ```bash
 python3 scripts/setup_env.py

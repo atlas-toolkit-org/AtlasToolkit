@@ -212,7 +212,7 @@ def _mesh_for(m):
     import numpy as np
     import trimesh
 
-    from atlas_toolkit.geom import frame3d, shapes
+    from atlas_toolkit.geom import frame3d, orient, shapes
     from atlas_toolkit.geom.mesh import load_mesh
     if m.get("generator"):
         mesh = shapes.build(m["generator"], **m.get("params", {}))
@@ -228,7 +228,7 @@ def _mesh_for(m):
     R = frame3d.rotation(up, front, (0.0, 0.0, 0.0))
     mesh.vertices = mesh.vertices @ R.T
     if m.get("upright") == "base":                       # scans stored at a slant: stand them on their plinth
-        mesh.vertices = mesh.vertices @ _base_rotation(mesh).T
+        mesh.vertices = mesh.vertices @ orient.stand_on_base(mesh.vertices, mesh.faces).T
     E = frame3d.euler_xyz(tuple(m.get("rotate", (0.0, 0.0, 0.0))))
     mesh.vertices = mesh.vertices @ E.T
     for axis, lo_frac, hi_frac in _crops(m):
@@ -282,40 +282,6 @@ def _repaired(m, V, F):
     for note in notes:
         print(f"    {m['id']}: {note}")
     return V, F
-
-
-def _base_rotation(mesh):
-    """The turn that stands a slanted scan on its plinth: the largest flat region whose normal points away from the
-    model's mass (a plinth's underside, not its top) is made to face straight down."""
-    import numpy as np
-    n = np.asarray(mesh.face_normals)
-    a = np.asarray(mesh.area_faces)
-    centres = np.asarray(mesh.triangles_center)
-    theta = np.degrees(np.arccos(np.clip(n[:, 2], -1, 1)))
-    phi = np.degrees(np.arctan2(n[:, 1], n[:, 0]))
-    key = np.round(theta / 1.5).astype(np.int64) * 1000 + np.round(phi / 3).astype(np.int64)
-    _keys, inv = np.unique(key, return_inverse=True)
-    area = np.bincount(inv, weights=a)
-    mass = np.asarray(mesh.vertices).mean(0)
-    size = float(mesh.extents.max())
-    best, best_area = None, 0.0
-    for b in np.argsort(area)[::-1][:12]:
-        sel = inv == b
-        v = (n[sel] * a[sel, None]).sum(0)
-        v /= np.linalg.norm(v)
-        p = (centres[sel] * a[sel, None]).sum(0) / a[sel].sum()
-        if (mass - p) @ v < -0.15 * size and area[b] > best_area:    # the model lies behind it: an underside
-            best, best_area = v, area[b]
-    if best is None:
-        return np.eye(3)
-    target = np.array([0.0, 0.0, -1.0])
-    axis = np.cross(best, target)
-    s, c = np.linalg.norm(axis), float(best @ target)
-    if s < 1e-9:
-        return np.eye(3) if c > 0 else np.diag([1.0, -1.0, -1.0])
-    k = axis / s
-    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
-    return np.eye(3) + s * K + (1 - c) * (K @ K)
 
 
 def _crops(m):

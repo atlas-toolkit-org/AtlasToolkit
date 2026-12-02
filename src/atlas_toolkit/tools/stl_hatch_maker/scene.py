@@ -65,7 +65,7 @@ def camera_basis(azimuth: float, elevation: float, roll: float = 0.0) -> np.ndar
 
 class Scene:
     def __init__(self, mesh, cam: Camera | None = None, roll=0.0, paper="A3", orientation="portrait",
-                 margin=20.0, light="front", bounds=None):
+                 margin=20.0, light="front", bounds=None, custom=None):
         import trimesh
         cam = cam if cam is not None else Camera(80.0, 180.0, 130.0, (0.0, 0.0, 0.0), FOV, True)
         R = view_basis(cam, roll)
@@ -82,8 +82,8 @@ class Scene:
         self.L = L / np.linalg.norm(L)
         self.vtone = np.clip(self.VN @ self.L, 0.0, 1.0)
         self.ftone = np.clip(self.FN @ self.L, 0.0, 1.0)
-        self.sheet = sheet(paper, orientation)
-        frame = frame_for(paper, orientation, margin)
+        self.sheet = sheet(paper, orientation, custom)          # custom: (width, height) mm of a Custom sheet
+        frame = frame_for(paper, orientation, margin, custom)
         self.area = frame.area                       # the drawing area (x0, y0, w, h) mm: lines are cut at it
         lo, hi = (V0.min(0), V0.max(0)) if bounds is None else (np.asarray(bounds[0]), np.asarray(bounds[1]))
         unit = SIZE / (float((hi - lo).max()) or 1.0)                 # plotter.vision units per model unit

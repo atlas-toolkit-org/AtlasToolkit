@@ -2,8 +2,8 @@
 #
 #   git tag v2.0.0 && git push origin v2.0.0
 #
-# It publishes nothing: a person reads the draft and clicks Publish. It runs the same freeze, gates and install tests as the
-# label `full-ci`, and takes as long as they do, so the first job stops a mistyped tag before any of that starts.
+# It publishes nothing: a person reads the draft and clicks Publish. It runs the same freeze, gates and install tests as
+# every pull request (build.yml), and takes as long as they do, so the first job stops a mistyped tag before any of that starts.
 name: release
 
 on:

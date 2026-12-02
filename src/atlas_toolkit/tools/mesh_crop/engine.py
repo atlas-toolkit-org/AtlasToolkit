@@ -29,13 +29,44 @@ def _area(V, F) -> float:
     return float(np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1).sum() / 2)
 
 
+def shape_of(ctx, p):
+    """The unit shape the settings describe; a shape from a file is read (and tidied when it needs it)."""
+    if p["shape"] != "file":
+        return R.shape(p)
+    path = Path(p.get("shape_file") or "")
+    if not str(p.get("shape_file") or ""):
+        raise ToolError("Choose a shape file: the model to crop with.",
+                        hint="Shape › Shape file: any closed model, from the Library or your own files.")
+    if not path.is_file():
+        raise ToolError(f"The shape file {path.name} is missing.", hint=f"It was at {path}. Choose it again.")
+    try:
+        V, F = gm.load_arrays_cached(path)
+    except Exception as e:  # noqa: BLE001 (any reader error: say which file)
+        raise ToolError(f"The shape file {path.name} cannot be read: {e}",
+                        hint="Choose a mesh file (STL, OBJ, PLY, GLB, glTF or OFF).") from None
+    if repair.solid_body(V, F) is None:
+        tidied, notes, _ = repair.prepare(_trimesh(np.array(V), np.array(F)), "solid", raise_error=False)
+        V2, F2 = np.asarray(tidied.vertices, np.float64), np.asarray(tidied.faces, np.int64)
+        if notes and repair.solid_body(V2, F2) is not None:
+            ctx.note(f"Tidied the shape file {path.name} before using it: " + "; ".join(notes) + ".")
+            V, F = V2, F2
+    return R.file_shape(V, F, p.get("file_fit", "contain"), path.name)
+
+
+def _not_solid(op):
+    hint = ("Run Repair Mesh on the shape file and use its result, or choose a built-in shape"
+            + ("." if op in ("union", "xor") else ", or Leave open (Cut faces)."))
+    return ToolError("The shape file is not a closed solid, so it cannot close the cut.", hint=hint)
+
+
 def crop(ctx, mesh, p, log=None):
     """The cropped pieces of a loaded mesh: ([(label, V, F)], info). Shared by the engine and the checks."""
     V, F = np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces, dtype=np.int64)
     bounds = np.asarray(mesh.bounds, dtype=float)
     m = R.frame(bounds, p)
-    op, kind = p["operation"], p["shape"]
-    info = {"frame": m, "path": "closed", "times": {}, "notes": [], "segments": None}
+    op = p["operation"]
+    kind = shape_of(ctx, p)
+    info = {"frame": m, "path": "closed", "times": {}, "notes": [], "segments": None, "shape": kind.label}
     times = info["times"]
     sb = R.world_bounds(kind, m)
     touches = bool(np.all(sb[1] >= bounds[0]) and np.all(sb[0] <= bounds[1]))
@@ -71,9 +102,12 @@ def crop(ctx, mesh, p, log=None):
     t = time.perf_counter()
     if closed:
         segments = int(p.get("segments") or 0) or R.auto_segments(kind, m, median_edge(V, F))
-        info["segments"] = segments if kind in R.CURVED else None
+        info["segments"] = segments if kind.round else None
         ctx.progress(0.5, f"{WORDS[op]}: solid boolean")
-        pieces, shape_volume = boolean(body, kind, m, op, segments)
+        try:
+            pieces, shape_volume = boolean(body, kind, m, op, segments)
+        except R.NotSolid:
+            raise _not_solid(op) from None
         info["model_volume"] = float(body.volume())
         info["shape_volume"] = shape_volume
         info["kept"] = sum(v for *_, v in pieces) / info["model_volume"] if info["model_volume"] else None
@@ -136,7 +170,7 @@ def run(ctx, src: Path, dst: Path | None, p):
     size = np.linalg.norm(m[:3, :3], axis=0)
     kept = info.get("kept")
     lines = [src.name,
-             f"  operation  {dict(TOOL.param('operation').pairs())[p.operation]}, {p.shape}",
+             f"  operation  {dict(TOOL.param('operation').pairs())[p.operation]}, {info['shape']}",
              "  centre     " + " / ".join(f"{x:.6g}" for x in m[:3, 3]),
              "  size       " + " x ".join(f"{x:.6g}" for x in size) + " units",
              "  rotation   " + " / ".join(f"{x:.4g}" for x in p.rotation) + " °",

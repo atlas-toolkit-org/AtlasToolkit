@@ -41,7 +41,7 @@ TOOL = Tool(
     columns=("changed",),                     # Stat keys shown as queue columns
     params=[Section("Settings",
         Float("tol", "Tolerance", 0.05, unit="mm", min=0.001, max=1, step=0.01, decimals=3,
-              help="Shown as the tooltip and in `describe`."),
+              help="Shown as the tooltip, in `describe` and in About › Tools › Settings."),
         Choice("mode", "Mode", "fast", [("fast", "Fast"), ("best", "Best")], segmented=True),
         Int("passes", "Passes", 2, min=1, max=10, visible_if={"mode": "best"}),
         Bool("keep", "Keep originals", True, advanced=True),
@@ -61,7 +61,7 @@ the wording. A hosted viewer with a `stage_note() -> (a few words, tooltip) | No
 | `Float`, `Int` | `slider=True` adds a slider; `suggest=fn(info)` allows **auto**, a value computed per input file |
 | `Seed` | adds a dice button |
 | `Bool` | |
-| `Choice` | `segmented=True` for a few short options; `options_from=fn(info)` builds them from the input, for example its layers |
+| `Choice` | `segmented=True` for a few short options; `None` between choices is a separator in the menu (groups of a long list); `options_from=fn(info)` builds them from the input, for example its layers |
 | `Vec3` | x, y, z; `integer=True` for counts |
 | `Text` | |
 | `FileRef` | a second input file |
@@ -149,10 +149,14 @@ the wording. A hosted viewer with a `stage_note() -> (a few words, tooltip) | No
 - `sample=".engine:make_sample"` writes a typical input for the tests and self-test.
 - `input_dependencies=".engine:input_dependencies"` optionally returns additional input paths from `(src, values)`.
   Workflow cache keys include these files; use this for masks or metadata sidecars read implicitly by a library.
-- `paper_params(..., custom=True)` adds Custom width/height controls. Pass `(paper_width, paper_height)` as
-  `custom` to `geom.paper.sheet/fit` or `geom.camera.frame_for`; existing tools keep their current defaults.
+- `paper_params(default, orientation, margin)` gives Paper (every sheet of `geom/paper.py` and Custom size), its
+  custom Width and Height, Orientation and Margin. The lengths are `Length` parameters: always mm in the values, shown
+  in the user's units (Setup › General › Units). Read the sheet with `geom.paper.sheet_of(p)` or
+  `geom.camera.frame_of(p)` (or pass `geom.paper.custom_of(p)` as `custom`), never from `p.paper` alone, and name it in
+  logs with `geom.paper.describe(p)`.
 - The `image2mesh` category is **Image → Mesh**. Numeric raster tools can use restricted `Inputs("image", exts=...)`
-  with a tool-owned inspector, preserving ordinary photo inspection elsewhere.
+  with a tool-owned inspector, preserving ordinary photo inspection elsewhere. `assets=("dem",)` tells the Library's
+  picker which of My assets' types to show first (default from the kind: mesh, image + dem, svg).
 - `geom.mesh_export.publish_meshes(..., validator=fn)` optionally checks each staged output path before publication.
   Mesh surfaces with a zero-rotation frame embed compact up/front axes in STL as well as OBJ/PLY frame metadata.
 - `test_values={...}` keeps that run quick.

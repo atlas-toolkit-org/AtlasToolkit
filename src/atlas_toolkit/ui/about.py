@@ -2,13 +2,18 @@
 The About window (the ⓘ button, or "About" in the palette): a resizable, modeless window with tabs.
 
     About      what the toolkit is; version, system and runtimes; copy diagnostics
-    Tools      every tool with its icon, version, input → output and summary, grouped and filterable
+    Guide      a page for each part of the app (Project, Home, Tools, Workflows, Library, Activity): what it is for,
+               first steps and good-to-know, from the Markdown files in help/guide (core/guide.py)
+    Tools      every tool with its icon, version, input → output and summary, grouped and filterable; Settings under
+               a tool unfolds what it takes and writes and a table of its own settings (core/tool_help.py)
     Command line  the commands and options of core/cli, with examples built from the installed tools
     Shortcuts  the keyboard
     Changelog  CHANGELOG.md, one release at a time (shipped inside the exe as a package resource)
     Credits    who made it and the open-source parts it is built on
 
-Every tab scrolls; the window has minimise and maximise buttons and a size grip. Setting things up (options,
+Every tab scrolls; the window has minimise and maximise buttons and a size grip. Only the tab shown is built: the
+others are built when first shown, a guide page's text when it is chosen and a tool's settings table when it is asked
+for, so the window opens at once whatever the number of tools. Setting things up (options,
 optional components, the app's folders and cache) is the Setup window's (ui/setup.py), which uses the helpers here.
 
 The window shows nothing particular to the computer it runs on (no resolved paths, user names, drives or operating
@@ -28,18 +33,21 @@ from pathlib import Path
 from PySide6 import __version__ as pyside_version
 from PySide6.QtCore import QSize, Qt, qVersion
 from shiboken6 import isValid
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtGui import QColor, QFont, QGuiApplication
 from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
                                QSplitter, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from ..core import runtimes
+import html as _html
+
+from ..core import guide as guide_pages
+from ..core import runtimes, tool_help
 from .keys import shown
 from ..core.paths import (PORTABLE_DIR, app_home, cache_dir, config_dir, display_path, frozen,  # noqa: F401 (re-exported)
                           ml_runtime_dir, resource)
 from ..version import APP_NAME, COPYRIGHT, HOMEPAGE, LICENSE_ID, SOURCE_URL, SUPPORT_URL, __version__
 from .theme import icon, label_font, logo_icon, make_logo, mono, sans
-from .widgets.common import badge, hairline, hint, label
+from .widgets.common import badge, hairline, hint, label, repolish
 
 TAGLINE = "Pen-plotter drawing, terrain modelling and image reliefs from SVGs, meshes, DEMs and images"
 STUDIO = "sci.co.plot"
@@ -165,6 +173,8 @@ CLI_COMMANDS = [   # (command, what it does), after core/cli.build_parser
 
 CLI_OPTIONS = [   # (option, what it does) for run
     ("--out-dir DIR", "write the outputs into this folder (default: next to each input)"),
+    ("--out-name NAME", "name the outputs: {name} the tool's name, {stem} the input's, {index} its number, {date}; "
+                        "one name for several inputs numbers them (plot-1, plot-2 …)"),
     ("-o, --output FILE", "the output file, for a single input"),
     ("--preset NAME", "start from one of the tool's presets; any --setting given as well wins over it"),
     ("--SETTING VALUE", "any setting that describe lists, e.g. --spacing 2; a value that starts with a minus "
@@ -377,7 +387,10 @@ def _kbd(text: str) -> QLabel:
 
 # ---------------------------------------------------------------------- the window
 class AboutDialog(QDialog):
-    TABS = ("about", "tools", "cli", "shortcuts", "changelog", "credits")
+    TABS = ("about", "guide", "tools", "cli", "shortcuts", "changelog", "credits")
+    TAB_HEADS = {"about": ("info", "About"), "guide": ("doc", "Guide"), "tools": ("process", "Tools"),
+                 "cli": ("code", "Command line"), "shortcuts": ("grid", "Shortcuts"), "changelog": ("", "Changelog"),
+                 "credits": ("", "Credits")}
 
     def __init__(self, ctx, shortcuts: list, parent=None):
         super().__init__(parent)
@@ -398,20 +411,53 @@ class AboutDialog(QDialog):
         lay.addWidget(self._header())
         self.tabs = QTabWidget(objectName="aboutTabs")
         self.tabs.setDocumentMode(True)
-        self.tabs.addTab(self._about_tab(), icon("info", self.theme["text-3"], 16), "About")
-        self.tabs.addTab(self._tools_tab(), icon("process", self.theme["text-3"], 16), "Tools")
-        self.tabs.addTab(self._cli_tab(), icon("code", self.theme["text-3"], 16), "Command line")
-        self.tabs.addTab(self._shortcuts_tab(), icon("grid", self.theme["text-3"], 16), "Shortcuts")
-        self.tabs.addTab(self._changelog_tab(), logo_icon(), "Changelog")
-        self.tabs.addTab(self._credits_tab(), logo_icon(), "Credits")
+        self.built: set[str] = set()           # the tabs made so far: each is made when first shown
+        self._tool_panels: dict = {}            # tool id -> its settings panel, made when first asked for
+        self._shared: frozenset | None = None
+        self._guide_html: dict[str, str] = {}   # guide page key -> its HTML, made when first chosen
+        for key in self.TABS:
+            glyph, title = self.TAB_HEADS[key]
+            self.tabs.addTab(QWidget(objectName="transparent"),
+                             icon(glyph, self.theme["text-3"], 16) if glyph else logo_icon(), title)
         self.tabs.setIconSize(QSize(16, 16))
         self.tabs.tabBar().setDrawBase(False)
+        self.tabs.currentChanged.connect(self._build_tab)
+        self._build_tab(0)
         lay.addWidget(self.tabs, 1)
         lay.addWidget(self._footer())
 
     def show_tab(self, key: str) -> None:
         if key in self.TABS:
             self.tabs.setCurrentIndex(self.TABS.index(key))
+            self._build_tab(self.TABS.index(key))
+
+    def _build_tab(self, i: int) -> None:
+        """Make tab `i` the first time it is shown, in place of its empty stand-in."""
+        if not 0 <= i < len(self.TABS) or self.TABS[i] in self.built:
+            return
+        key = self.TABS[i]
+        self.built.add(key)
+        page = getattr(self, f"_{key}_tab")()
+        stand_in, glyph, title = self.tabs.widget(i), self.tabs.tabIcon(i), self.tabs.tabText(i)
+        blocked = self.tabs.blockSignals(True)
+        self.tabs.removeTab(i)
+        self.tabs.insertTab(i, page, glyph, title)
+        self.tabs.setCurrentIndex(i)
+        self.tabs.blockSignals(blocked)
+        stand_in.deleteLater()
+
+    def html_colors(self, over: str = "bg-1") -> dict:
+        """The theme's colours for rich text drawn on `over`, as plain #rrggbb (rich text has no alpha)."""
+        base = self.theme.q(over)
+
+        def solid(key: str) -> str:
+            c = self.theme.q(key)
+            a = c.alphaF()
+            return QColor(round(c.red() * a + base.red() * (1 - a)), round(c.green() * a + base.green() * (1 - a)),
+                          round(c.blue() * a + base.blue() * (1 - a))).name()
+        return {"text": solid("text"), "text2": solid("text-2"), "text3": solid("text-3"), "accent": solid("highlight"),
+                "link": solid("accent-text"), "code": solid("bg-3"), "tip": solid("accent-soft"),
+                "tip_line": solid("line-2"), "line": solid("line"), "stripe": solid("bg-1")}
 
     # ------------------------------------------------------------------ frame
     def _header(self) -> QWidget:
@@ -551,6 +597,127 @@ class AboutDialog(QDialog):
         from ..core.paths import open_url
         open_url(url)
 
+    # ------------------------------------------------------------------ Guide
+    def _guide_tab(self) -> QWidget:
+        w, lay = _page((28, 22, 28, 20), 14)
+        pages = guide_pages.topics()
+        lay.addWidget(_brand_head("Guide", "What each part of the app is for, how to start, and what is good to "
+                                           "know. Pick a part on the left."))
+        split = QSplitter(Qt.Horizontal, objectName="releaseSplit")
+        split.setChildrenCollapsible(False)
+        split.setHandleWidth(10)
+        self.guide_list = QListWidget(objectName="guideList")
+        self.guide_list.setMinimumWidth(170)
+        self.guide_list.setMaximumWidth(230)
+        for page in pages:
+            it = QListWidgetItem()
+            it.setData(Qt.UserRole, page.key)
+            it.setToolTip(page.summary)
+            cell = QWidget(objectName="transparent")
+            hl = QHBoxLayout(cell)
+            hl.setContentsMargins(10, 8, 10, 8)
+            hl.setSpacing(10)
+            glyph = QLabel()
+            glyph.setPixmap(icon(page.icon, self.theme["highlight"], 16).pixmap(16, 16))
+            hl.addWidget(glyph)
+            name = QLabel(page.title)
+            name.setProperty("class", "h3")
+            hl.addWidget(name, 1)
+            it.setSizeHint(QSize(0, 40))
+            self.guide_list.addItem(it)
+            self.guide_list.setItemWidget(it, cell)
+        split.addWidget(self.guide_list)
+
+        pane = QFrame(objectName="guidePane")
+        pl = QVBoxLayout(pane)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(0)
+        head = QWidget(objectName="transparent")
+        hl = QHBoxLayout(head)
+        hl.setContentsMargins(24, 20, 20, 14)
+        hl.setSpacing(14)
+        self.guide_tile = QLabel(objectName="iconTile")
+        self.guide_tile.setFixedSize(44, 44)
+        self.guide_tile.setAlignment(Qt.AlignCenter)
+        hl.addWidget(self.guide_tile, 0, Qt.AlignTop)
+        col = QVBoxLayout()
+        col.setSpacing(4)
+        self.guide_title = _text("", "h2", wrap=False)
+        col.addWidget(self.guide_title)
+        self.guide_summary = _text("", "muted")
+        col.addWidget(self.guide_summary)
+        self.guide_keys = QHBoxLayout()
+        self.guide_keys.setSpacing(5)
+        self.guide_keys.setContentsMargins(0, 4, 0, 0)
+        col.addLayout(self.guide_keys)
+        hl.addLayout(col, 1)
+        self.guide_go = QPushButton()
+        self.guide_go.setIcon(icon("right", self.theme["text-2"], 14))
+        self.guide_go.clicked.connect(self._guide_go)
+        hl.addWidget(self.guide_go, 0, Qt.AlignTop)
+        pl.addWidget(head)
+        pl.addWidget(hairline())
+        self.guide_text = QTextBrowser(objectName="guideText")
+        self.guide_text.setOpenLinks(False)
+        self.guide_text.anchorClicked.connect(lambda url: self.follow_guide_link(url.toString()))
+        pl.addWidget(self.guide_text, 1)
+        split.addWidget(pane)
+        split.setStretchFactor(1, 1)
+        lay.addWidget(split, 1)
+        self.guide_list.currentItemChanged.connect(self._show_guide)
+        if pages:
+            self.guide_list.setCurrentRow(0)
+        return w
+
+    def show_guide(self, key: str) -> None:
+        """The Guide tab, on one part of the app."""
+        self.show_tab("guide")
+        for i in range(self.guide_list.count()):
+            if self.guide_list.item(i).data(Qt.UserRole) == key:
+                self.guide_list.setCurrentRow(i)
+
+    def _show_guide(self, it, _prev=None) -> None:
+        if it is None:
+            return
+        page = guide_pages.topic(it.data(Qt.UserRole))
+        if page is None:
+            return
+        self.guide_tile.setPixmap(icon(page.icon, self.theme["highlight"], 22).pixmap(22, 22))
+        self.guide_title.setText(page.title)
+        self.guide_summary.setText(page.summary)
+        while self.guide_keys.count():
+            old = self.guide_keys.takeAt(0).widget()
+            if old is not None:
+                old.hide()                     # at once: deleteLater waits for the event loop
+                old.deleteLater()
+        for k in page.keys:
+            self.guide_keys.addWidget(_kbd(shown(k)))
+        self.guide_keys.addStretch(1)
+        self.guide_go.setText(page.go)
+        self.guide_go.setVisible(bool(page.go) and callable(getattr(self.ctx, "show_page", None)))
+        if page.key not in self._guide_html:
+            self._guide_html[page.key] = guide_pages.to_html(page.body(), self.html_colors("bg-1"))
+        self.guide_text.setHtml(self._guide_html[page.key])
+        self.guide_text.verticalScrollBar().setValue(0)
+
+    def _guide_go(self) -> None:
+        it = self.guide_list.currentItem()
+        if it is not None and callable(getattr(self.ctx, "show_page", None)):
+            self.ctx.show_page(it.data(Qt.UserRole))
+            self.showMinimized()        # out of the way of the page, a click away on the taskbar
+
+    def follow_guide_link(self, target: str) -> None:
+        """A link in a guide page: another page, another tab, the Setup window or a web page."""
+        place, _, rest = target.partition(":")
+        if place == "guide":
+            self.show_guide(rest)
+        elif place == "help":
+            self.show_tab(rest)
+        elif place == "setup" and callable(getattr(self.ctx, "show_setup", None)):
+            self.ctx.show_setup(rest)
+        elif place in ("https", "http"):
+            self._open_url(target)
+
     # ------------------------------------------------------------------ Tools
     def _tools_tab(self) -> QWidget:
         outer = QWidget(objectName="transparent")
@@ -564,6 +731,7 @@ class AboutDialog(QDialog):
         ol.addWidget(self.tool_filter)
         w, lay = _page((0, 14, 0, 24), 4)
         self.tool_rows: list[tuple[QWidget, str]] = []
+        self.tool_more: dict[str, QPushButton] = {}       # tool id -> its Settings button
         self.tool_heads: list[tuple[QWidget, list]] = []
         for cat, tools in ((f"{cat} · {title}" if title else cat, tools)
                            for cat, subs in self.ctx.registry.by_group() for _key, title, tools in subs):
@@ -622,10 +790,90 @@ class AboutDialog(QDialog):
             b.setToolTip(tool.slow_text)
             top.addWidget(b)
         top.addStretch(1)
+        more = QPushButton("Settings")
+        more.setProperty("variant", "ghost")
+        more.setCheckable(True)
+        more.setIcon(icon("down", self.theme["text-3"], 14))
+        more.setToolTip(f"What {tool.name} takes and writes, and a table of its settings")
+        more.toggled.connect(lambda on, t=tool, r=row, c=col, b=more: self.toggle_settings(t, r, c, b, on))
+        self.tool_more[tool.id] = more
+        top.addWidget(more)
         col.addLayout(top)
         col.addWidget(_text(tool.summary, "muted"))
         hl.addLayout(col, 1)
         return row
+
+    def toggle_settings(self, tool, row: QWidget, col: QVBoxLayout, button: QPushButton, on: bool) -> None:
+        """Unfold or fold a tool's settings; the panel is made the first time it is unfolded."""
+        panel = self._tool_panels.get(tool.id)
+        if panel is None and on:
+            panel = self._settings_panel(tool)
+            col.addWidget(panel)
+            self._tool_panels[tool.id] = panel
+        if panel is not None:
+            panel.setVisible(on)
+        button.setText("Hide settings" if on else "Settings")
+        button.setIcon(icon("up" if on else "down", self.theme["text-3"], 14))
+        row.setProperty("open", "true" if on else "false")
+        repolish(row)
+
+    def settings_html(self, tool) -> str:
+        """What a tool does, takes and writes, and its own settings as a table (the shared ones named under it)."""
+        if self._shared is None:
+            self._shared = tool_help.shared_settings(self.ctx.registry.ordered())
+        c = self.html_colors("bg")
+        esc = _html.escape
+        small = "font-family:'Geist Mono';font-size:10.5px"
+        none = f'<span style="color:{c["text3"]}">—</span>'
+        parts = []
+        for para in (tool.description or tool.summary).split("\n\n"):
+            if para.strip():
+                parts.append(f'<p style="margin:0 0 10px 0;color:{c["text2"]}">{esc(" ".join(para.split()))}</p>')
+        facts = "".join(f'<tr><td style="padding:0 16px 3px 0;color:{c["text3"]};{small}">{esc(k.upper())}</td>'
+                        f'<td style="padding:0 0 3px 0;color:{c["text2"]}">{esc(v)}</td></tr>'
+                        for k, v in tool_help.facts(tool))
+        parts.append(f'<table cellspacing="0" cellpadding="0" style="margin:2px 0 14px 0">{facts}</table>')
+        groups, common = tool_help.settings(tool, self._shared)
+        if groups:
+            head = "".join(f'<td width="{w}" style="padding:6px 8px;color:{c["text3"]};{small}">{t}</td>'
+                           for t, w in (("SETTING", "22%"), ("WHAT IT DOES", "46%"), ("VALUES", "20%"),
+                                        ("DEFAULT", "12%")))
+            rows = [f"<tr>{head}</tr>"]
+            for g in groups:
+                rows.append(f'<tr><td colspan="4" style="padding:14px 8px 5px 8px;color:{c["accent"]};{small};'
+                            f'font-weight:600">{esc(g.title.upper())}</td></tr>')
+                for i, r in enumerate(g.rows):
+                    notes = "".join(f'<br><span style="color:{c["text3"]};font-size:11px">{esc(n)}</span>'
+                                    for n in ("Advanced" if r.advanced else "", f"With {r.when}" if r.when else "")
+                                    if n)
+                    shade = f' bgcolor="{c["stripe"]}"' if i % 2 == 0 else ""
+                    rows.append(
+                        f"<tr{shade}>"
+                        f'<td valign="top" style="padding:6px 8px;color:{c["text"]}">{esc(r.label)}{notes}</td>'
+                        f'<td valign="top" style="padding:6px 8px;color:{c["text2"]}">{esc(r.what) or none}</td>'
+                        f'<td valign="top" style="padding:6px 8px;color:{c["text2"]}">{esc(r.values) or none}</td>'
+                        f'<td valign="top" style="padding:6px 8px;color:{c["text"]}'
+                        f'{";" + small if r.default[:1].isdigit() or r.default[:1] == "-" else ""}">'
+                        f"{esc(r.default)}</td>"
+                        "</tr>")
+            parts.append(f'<table width="100%" cellspacing="0" cellpadding="0">{"".join(rows)}</table>')
+        else:
+            parts.append(f'<p style="color:{c["text3"]}">It has no settings of its own.</p>')
+        if common:
+            parts.append(f'<p style="margin:12px 0 0 0;color:{c["text3"]}">Also the settings many tools share, which '
+                         f'work the same in each: {esc(", ".join(common))}.</p>')
+        return "".join(parts)
+
+    def _settings_panel(self, tool) -> QWidget:
+        panel = QFrame(objectName="toolSettings")
+        pl = QVBoxLayout(panel)
+        pl.setContentsMargins(16, 14, 16, 14)
+        text = QLabel(self.settings_html(tool), objectName="transparent")
+        text.setTextFormat(Qt.RichText)
+        text.setWordWrap(True)
+        text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        pl.addWidget(text)
+        return panel
 
     def _filter_tools(self, text: str) -> None:
         words = text.lower().split()

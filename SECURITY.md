@@ -13,7 +13,7 @@ Useful things to include:
 
 ## In scope
 
-- **Files the app opens:** SVG, meshes, images, rasters, `.atlasflow` workflows, `.atlaspreset` presets,
+- **Files the app opens:** SVG, meshes, images, rasters, `.atlasproject` projects, `.atlasflow` workflows, `.atlaspreset` presets,
   `.atlaspack` preset packs and `.zip` files holding them. A crafted file should never write outside the app's own
   folders or run code.
 - **Preset pack signatures** (`core/ed25519.py`, `core/presets.py`): a pack must never show **Official** unless a

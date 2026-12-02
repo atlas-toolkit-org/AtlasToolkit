@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from atlas_toolkit.geom.paper import describe as paper_name
 from atlas_toolkit.core import Result, Stat
 from atlas_toolkit.geom import mesh as gm
 from atlas_toolkit.geom.drawing import Drawing, Pen, fmt_duration, fmt_length, plot_tiles, saved_lines
@@ -46,7 +47,7 @@ def run(ctx, src: Path, dst: Path | None, p) -> Result:
     lines = [src.name,
              f"  view       θ {p.theta:g}°, ψ {p.psi:g}°, distance {p.radius:g}, look at "
              f"({', '.join(f'{x:g}' for x in p.lookat)}), roll {p.roll:g}°, orthographic; light {p.light}",
-             f"  paper      {p.paper} {p.orientation}, margin {p.margin:g} mm" + ("  (draft)" if ctx.draft else ""),
+             f"  paper      {paper_name(p)}, margin {p.margin:g} mm" + ("  (draft)" if ctx.draft else ""),
              f"  style      {hm.STYLES[p.style][0]}"]
     for l in layers:
         n = sum(len(pl) for pl in l.polylines)

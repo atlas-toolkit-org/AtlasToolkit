@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from atlas_toolkit.geom.paper import describe as paper_name
 from atlas_toolkit.core import Result, Stat
 from atlas_toolkit.geom import depth as gdepth
 from atlas_toolkit.geom.drawing import Drawing, Pen, fmt_duration, fmt_length, plot_tiles, saved_lines
@@ -47,7 +48,7 @@ def run(ctx, src: Path, dst: Path | None, p) -> Result:
     tm = out["timings"]
     lines = [src.name,
              f"  picture    {out['size'][0]} × {out['size'][1]} px worked, {out['mm_per_px']:.3f} mm per px, "
-             f"{p.paper} {p.orientation}" + ("  (draft)" if ctx.draft else ""),
+             f"{paper_name(p)}" + ("  (draft)" if ctx.draft else ""),
              "  depth      " + (out["depth_note"] or p.depth_source
                                     + (f": {p.model}, {p.detail} detail" if p.depth_source == "model" else "")),
              f"  style      {p.style}, {p.direction} direction, {p.layers} layer(s), {p.spacing_dark:g}–"

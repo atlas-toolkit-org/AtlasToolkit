@@ -5,8 +5,11 @@ Two ways, chosen by the engine:
 * **Closed (solids).** manifold3d intersects, subtracts or unites the model with the shape (geom/region.solid). The
   cut is filled by the shape's own surface, so the result is closed.
 * **Open (any surface).** `clip` keeps the model's own faces inside (or outside) the shape and splits the faces that
-  cross it, with the new vertices exactly on the shape (geom/region.crossing). Only faces near the shape are looked
-  at; the rest are kept or dropped whole. Crossing points are made once per edge, so the result has no cracks.
+  cross it, with the new vertices exactly on the shape (geom/region.crossing; on a shape from a file, to 2^-30 of the
+  edge). Only faces near the shape are looked at; the rest are kept or dropped whole. Crossing points are made once
+  per edge, so the result has no cracks.
+
+`shape` is a geom.region.Shape (or a built-in shape's name).
 """
 from __future__ import annotations
 
@@ -141,9 +144,10 @@ def refine(V, L, F, budget=REFINE_BUDGET, edge=REFINE_EDGE, half=REFINE):
     return V, L, F, True
 
 
-def clip(V, F, kind, m, keep="inside"):
+def clip(V, F, shape, m, keep="inside"):
     """The model's own surface inside (or outside) the placed shape, split exactly along it. Returns
     (vertices, faces, notes); the faces keep their winding and the result has no unreferenced vertices."""
+    shape = R.shape(shape)
     V = np.asarray(V, dtype=np.float64)
     F = np.asarray(F, dtype=np.int64)
     L = R.to_local(V, m)
@@ -152,12 +156,12 @@ def clip(V, F, kind, m, keep="inside"):
     near = np.all(tri.max(1) >= -NEAR, axis=1) & np.all(tri.min(1) <= NEAR, axis=1)
     del tri
     far, work = F[~near], F[near]
-    if len(work) and kind in R.CURVED:
+    if len(work) and shape.curved:
         V, L, work, limited = refine(V, L, work)
         if limited:
-            notes.append("The model's faces near the shape are very large; the cut follows the curve less closely.")
+            notes.append("The model's faces near the shape are very large; the cut follows the shape less closely.")
     kept_out = [far] if keep == "outside" else []
-    for c in R.constraints(kind):
+    for c in R.constraints(shape):
         if not len(work):
             break
         V, L, inner, outer = _split(V, L, work, c)
@@ -192,9 +196,10 @@ def to_arrays(body):
     return np.asarray(data.vert_properties, dtype=np.float64)[:, :3], np.asarray(data.tri_verts, dtype=np.int64)
 
 
-def boolean(body, kind, m, operation, segments):
-    """manifold3d's result: [(label, vertices, faces)], one piece, or two for the symmetric difference."""
-    shape = R.solid(kind, m, segments)
+def boolean(body, shape, m, operation, segments):
+    """manifold3d's result: [(label, vertices, faces)], one piece, or two for the symmetric difference. A shape from a
+    file that is not a closed solid raises region.NotSolid."""
+    shape = R.solid(shape, m, segments)
     if operation == "intersect":
         pieces = [("model", body ^ shape)]
     elif operation == "subtract":

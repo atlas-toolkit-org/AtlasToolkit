@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from . import paths
+from . import sorting as S
 
 INDEX = "index.json"
 STATE = ".catalogue.json"
@@ -86,7 +87,10 @@ class Model:
         return self.sha256
 
     def matches(self, query: str) -> bool:
-        q = query.strip().lower()
+        """All words must match; number words (tris>100k, size<20mb) narrow by the model's numbers."""
+        q, conds = S.split_query(query.strip(), FIELDS)
+        if conds and not S.conditions_ok(self, conds, FIELDS):
+            return False
         if not q:
             return True
         text = " ".join([self.name, self.description, self.author, self.credit, " ".join(self.tags)]).lower()
@@ -299,6 +303,33 @@ class Catalogue:
                 except OSError:
                     pass
         return total
+
+
+# ----------------------------------------------------------------------------- sorting and number words
+# The Library browser's sort menu for the catalogue (core/sorting.py). A sort's ctx (sorting.ctx) brings what the
+# models alone do not know: `index` {id: position in the catalogue}, `categories` [ids in order], `status` (model → local |
+# bundled | remote).
+READY = {"local": 0, "bundled": 1, "remote": 2}
+SORTS = (
+    S.SortKey("catalogue", "Catalogue order", "The catalogue's own order: by category, as the models were chosen",
+              lambda m, c: c.index.get(m.id), up="Catalogue order", down="Reversed"),
+    S.SortKey("name", "Name", "By name, A to Z", lambda m, c: S.natural_key(m.name), up="A to Z", down="Z to A"),
+    S.SortKey("triangles", "Triangles", "By how many triangles the model has: lighter models are quicker in every "
+              "tool", lambda m, c: m.triangles or None, up="Fewest first", down="Most first"),
+    S.SortKey("size", "Download size", "By the size of the model's file", lambda m, c: m.bytes or None,
+              show=lambda m, c: S.size_text(m.bytes) if m.bytes else "", up="Smallest first", down="Largest first"),
+    S.SortKey("category", "Category", "By category, in the rail's order, then by name",
+              lambda m, c: c.categories.index(m.category) if m.category in c.categories else None,
+              up="Rail order", down="Reversed"),
+    S.SortKey("ready", "Ready first", "Those on this computer first, then those in the app, then those to download",
+              lambda m, c: READY.get(c.status(m)), up="Ready first", down="To download first"),
+)
+FIELDS = {
+    "tris": S.Field("count", lambda m: m.triangles or None),
+    "size": S.Field("bytes", lambda m: m.bytes or None),
+}
+FIELDS["triangles"] = FIELDS["faces"] = FIELDS["tris"]
+SORTS_BY = {k.id: k for k in SORTS}
 
 
 def _model(d: dict) -> Model:

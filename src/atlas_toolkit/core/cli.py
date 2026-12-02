@@ -12,6 +12,7 @@ Command line, generated from the tool specs (no tool writes its own parser):
     atlas-toolkit self-test
     atlas-toolkit components [list | install KEY | check KEY | remove KEY]   the optional components (core/components)
     atlas-toolkit catalogue [list [CATEGORY] | get ID... | remove [ID...]]   the model catalogue (core/catalogue)
+    atlas-toolkit project check FILE           a project's tools and files, and which files are missing (core/project)
 
 Runs happen in this process, one input after the other, with progress on stderr.
 """
@@ -25,7 +26,7 @@ from pathlib import Path
 
 from ..version import __version__
 from .history import History, RunRecord
-from .io import expand_inputs, output_path
+from .io import expand_inputs, name_error, plan_outputs
 from .job import Job, execute
 from . import prefs, runtimes
 from .params import ParamError, Section, resolve
@@ -63,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_components(sub)
     from .catalogue import add_parser as add_catalogue
     add_catalogue(sub)
+    from .project import add_parser as add_project
+    add_project(sub)
     run = sub.add_parser("run", help="run a tool on files")
     tools = run.add_subparsers(dest="tool", required=True, metavar="TOOL")
     for t in reg.ordered():
@@ -71,6 +74,9 @@ def build_parser() -> argparse.ArgumentParser:
         tp.add_argument("inputs", nargs="+", help="input files or folders (globs allowed)")
         tp.add_argument("-o", "--output", help="output file (single input only)")
         tp.add_argument("--out-dir", help="write outputs into this folder (default: next to each input)")
+        tp.add_argument("--out-name", help="name the outputs: {name} the tool's name, {stem} the input's, {index} its "
+                                           "number, {date}, or a setting's key; one name for several inputs numbers "
+                                           "them (name-1, name-2 …). The extension is the tool's")
         tp.add_argument("--format", help="output format for mesh tools: " + " ".join(t.output.formats)
                         if t.output.formats else argparse.SUPPRESS)
         tp.add_argument("--preset", help="start from a preset: its name, 'source:name' (source: mine or a "
@@ -121,6 +127,9 @@ def main(argv: list | None = None) -> int:
     if args.command == "catalogue":
         from .catalogue import command as catalogue_command
         return catalogue_command(args)
+    if args.command == "project":
+        from .project import command as project_command
+        return project_command(args, reg)
     if args.command == "self-test":
         from .selftest import run_all
         return run_all(keep=args.keep, tools=args.tools, report=args.report, strict=args.strict)
@@ -286,13 +295,18 @@ def run(t, args) -> int:
         print(f"no {t.inputs.kind} inputs found", file=sys.stderr)
         return 2
     if args.output and len(inputs) > 1:
-        print("-o/--output needs a single input; use --out-dir", file=sys.stderr)
+        print("-o/--output needs a single input; use --out-dir and --out-name", file=sys.stderr)
         return 2
+    bad_name = name_error(t, args.out_name)
+    if bad_name:
+        print(f"error: --out-name: {bad_name}", file=sys.stderr)
+        return 2
+    planned = plan_outputs(t, [(src, values) for src in inputs], "folder" if args.out_dir else "next",
+                           args.out_dir or "", getattr(args, "format", "") or "", args.out_name or "")
     hist, failures = History(), 0
     mark = prefs.stamp()                   # one --suffix stamp for the whole run
-    for src in inputs:
-        dst = Path(args.output) if args.output else output_path(
-            t, src, values, "folder" if args.out_dir else "next", args.out_dir or "", getattr(args, "format", "") or "")
+    for src, planned_dst in zip(inputs, planned):
+        dst = Path(args.output) if args.output else planned_dst
         if not args.dry_run and dst.exists() and not args.force:
             if not args.suffix:
                 print(f"skip {src.name}: {dst.name} exists (use --force or --suffix)", file=sys.stderr)

@@ -2,7 +2,7 @@
 
 One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the front page, `docs/TOOLS.md` the user guide, `docs/BUILDING.md` covers building it,
 `docs/PACKAGING.md` the installers, `docs/PLATFORMS.md` what each OS has proven, `docs/ARCHITECTURE.md` how it fits together,
-`docs/ADDING_A_TOOL.md` adding a tool, `docs/PRESETS.md` presets and preset packs, `docs/CATALOGUE.md` the model catalogue, and `native/README.md` the C++ helpers. `AGENTS.md` holds the same rules for other coding agents (Codex): keep the two in sync.
+`docs/ADDING_A_TOOL.md` adding a tool, `docs/PRESETS.md` presets and preset packs, `docs/PROJECTS.md` Atlas projects, `docs/CATALOGUE.md` the model catalogue, and `native/README.md` the C++ helpers. `AGENTS.md` holds the same rules for other coding agents (Codex): keep the two in sync.
 
 ## Rules
 
@@ -46,12 +46,34 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
   `LEFT_OUT`). Preset packs are separate works with their own licence: **paid preset values never enter this
   repository** (specs, tests, docs, workflows, scripts); `scripts/dev/preset_leak_check.py` checks, locally. Only
   Basic-tier presets may appear in docs and examples.
+- **Every X.Y version gets a new welcome plate.** When the second number of X.Y.Z changes, redraw the drawing in the
+  welcome window (`ui/theme/welcome.svg`) so it shows what changed in that version: edit `RECIPE` in
+  `scripts/dev/welcome_art.py` (a CC0 model the app ships, the new tools and settings, the caption), keep the contour
+  style (Contour Lines draws last), look at it in the window, then `--publish`. `test_welcome` fails until it is done.
+- **The in-app Guide is text, kept true.** The About window's Guide has one page per top tab in
+  `src/atlas_toolkit/help/guide/NN-<key>.md` (`core/guide.py`). A change to how Project, Home, Tools, Workflows,
+  Library or Activity work updates its page; a new top tab gets a new file (`test_guide` fails without one). A tool's
+  settings table there is made from its spec, so a parameter's `help` is written for a reader.
 - **Every tool has its own icon.** Never reuse another tool's `icon`: draw a new glyph in `EXTRA_ICONS`
   (`src/atlas_toolkit/ui/theme/__init__.py`; 24x24 grid, stroke 1.5, round caps) and name it in the spec.
   `test_contract` fails on duplicates. Check this for tools written by other assistants too.
+- **Projects** (`core/project.py`, `ui/project.py`, `docs/PROJECTS.md`) save a session through the contract alone:
+  `ToolPage.session_state` / `restore_session`, no tool special cases. A setting that holds a path must be a `FileRef`,
+  so projects can find and relink it. The format only grows by optional keys (readers keep unknown ones); a change
+  older readers would get wrong bumps `format_version` and adds a `MIGRATIONS` step. Missing files never run.
+  Tests: `tests/test_project.py`, `tests/test_project_gui.py`.
+- **The Library** (`core/library.py`, `ui/library/`, `docs/TOOLS.md#the-library`) has two sections kept apart: the
+  Atlas catalogue (`core/catalogue.py`) and My assets, the user's files referenced where they are, never copied,
+  changed or deleted (the one file it writes is an upright copy the user asks for, beside the original, which stays
+  as it was: `geom/orient.py`); Library folders are the Library's own, never folders on disk. `library.json` only grows by
+  optional keys. Every file chooser opens the Library through `pick_assets`; a tool says which asset types it takes
+  with `Inputs.assets`, never a tool check in `ui/`.
+  Tests: `tests/test_library.py`, `tests/test_library_ui.py`.
 - **Workflows** (`core/workflow.py`, `ui/workflow/`) reuse tools through the contract alone: a tool needs nothing
   extra to be a step. A `FileRef` parameter becomes a side port, and an engine that writes nothing in run mode passes
-  its input on. Tests: `tests/test_workflow.py`.
+  its input on. Steps turned off or bypassed are a graph rewrite (`Workflow.active`) that Check, runs, previews and
+  file names share, never a special case in the run loop. Tests: `tests/test_workflow.py`,
+  `tests/test_workflow_states.py`.
 - **The Overlap Cleaner's engine** (`tools/svg_overlap_cleaner/svg_overlap_cleaner.py`) stays a standalone,
   standard-library script with its own CLI. Its default behaviour must not change: `tests/test_svg_overlap_cleaner.py`
   is v1's suite, unchanged. New behaviour goes in as options that are off by default.
@@ -84,16 +106,14 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
 - **Child processes start through `core/procs.py`** (`spawn`, `finish`), and web pages and files open through
   `paths.open_url`, never `QDesktopServices`. A child then gets a clean environment and dies with its job on every OS
   (`test_portability` checks, `test_procs` proves it). A new helper uses `runtimes.find_helper` and `check_helper`.
-- **CI is rationed.** The public repository's runners are free, but full runs are long and the private presets
-  repository's are not. Test locally first (Windows, then Linux in WSL) and push batches that already pass. Pull requests run Linux and Windows (only the
-  documentation tests when just Markdown changed); the label `full-ci` runs macOS and the oldest Python, once per
-  milestone before merging. Every run ends in `ci-ok`, the check the `main` ruleset requires with DCO. Every
-  milestone ends with a full run on all three OSes.
-- **No full preset testing, for now (decided 2026-11-11).** It takes too long and costs too much CI. CI does not
-  read the private presets: do not add the `PRESETS_DEPLOY_KEY` secret, so those tests skip there. Locally, after a
-  preset change, run `tests/test_private_presets.py` (seconds) and the test module of each tool whose presets changed,
-  not every preset of every tool. The full local suite runs them anyway when the packs are configured; that is
-  fine when a full run is due.
+- **CI runs everything.** The repository is public, so GitHub's runners are free: every pull request to `main` runs
+  lint and the suites on Linux, Windows and macOS and on the oldest Python (`ci.yml`), and the freeze, gates and
+  install tests on all three OSes (`build.yml`). Every run ends in `ci-ok`, the check the `main` ruleset requires
+  with DCO. Testing locally first still saves waiting.
+- **CI never reads the private presets.** Paid preset values must stay out of public logs and artifacts, so do not
+  add the `PRESETS_DEPLOY_KEY` secret: those tests skip there. Locally, after a preset change, run
+  `tests/test_private_presets.py` (seconds) and the test module of each tool whose presets changed; the full local
+  suite runs them all when the packs are configured.
 - **Dependencies live in `pyproject.toml` and `uv.lock`.** After changing them run `python scripts/setup_env.py --lock`,
   which also exports `requirements.lock.txt` for machines without uv.
 - **Native helpers** (`native/<helper>`, see `native/README.md`):

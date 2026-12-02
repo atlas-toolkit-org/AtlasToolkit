@@ -1,11 +1,12 @@
 """
 The main window, laid out like the Atlas gallery:
 
-    top bar   brand · Home / Tools / Activity tabs · search & command palette · jobs badge · art mode · theme · setup
-              · help
+    top bar   brand · Project / Home / Tools / Workflows / Library / Activity tabs · search & command palette · jobs badge · art
+              mode · theme · setup · help
+    title     the project's name, * while it has unsaved changes (ui/project.py)
     sidebar   tools by category (cyan bar on the active one), groups fold; full or icons only (]), hidden with [
     tool bar  the same list along the top instead (Setup › General › Tool list; ui/toolbar.py)
-    page      Home | a tool page | Activity
+    page      Project | Home | a tool page | Workflows | Library (ui/library/) | Activity
     footer    status · progress · log drawer toggle
 """
 from __future__ import annotations
@@ -27,6 +28,7 @@ from .about import AboutDialog
 from .activity import ActivityPage
 from .home import HomePage
 from .palette import Palette
+from .project import ProjectPage, ProjectSession
 from .setup import SetupDialog
 from .sidebar import Sidebar
 from .keys import shown
@@ -35,11 +37,18 @@ from .theme.qss import stylesheet
 from .tool_page import ToolPage
 from .toolbar import ToolBar
 from .updates import UpdateBar
+from .welcome import WelcomeDialog
 from .workflow import WorkflowPage
 from .widgets.common import Toaster, apply_icon, badge, icon_button, label, set_badge
 
+# The top tabs: (key, label, icon). Each has a page in the About window's Guide (help/guide/*.md, test_guide checks).
+TOP_TABS = (("project", "Project", "project"), ("home", "Home", "grid"), ("tools", "Tools", "process"),
+            ("workflows", "Workflows", "pipeline"), ("library", "Library", "catalogue"), ("activity", "Activity", "activity"))
+
 SHORTCUTS = [
     ("/  or  Ctrl+K", "Search tools and actions"),
+    ("Ctrl+S · Ctrl+Shift+S", "Save the project · save it as"),
+    ("Ctrl+Shift+O", "Open a project"),
     ("Ctrl+O", "Add files to the current tool"),
     ("Ctrl+Enter", "Run the current tool"),
     ("Esc", "Cancel the current run / close the palette"),
@@ -48,9 +57,11 @@ SHORTCUTS = [
     ("Ctrl+L", "Show or hide the log"),
     ("Ctrl+,", "Setup: theme, outputs, components, storage"),
     ("Up / Down  or  the triangles", "Number field: step  (Shift × 10, Ctrl ÷ 10)"),
-    ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Home / Activity / Workflows"),
+    ("Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4", "Home / Activity / Workflows / Library"),
+    ("Del", "Library: remove the chosen assets from My assets (the files stay)"),
     ("Tab · Del · P · L · F", "Workflows: add a step · delete · preview · lay out · fit"),
-    ("Ctrl+S · Ctrl+Z / Ctrl+Y", "Workflows: save · undo / redo"),
+    ("Ctrl+Alt+S · Ctrl+Z / Ctrl+Y", "Workflows: save the workflow · undo / redo"),
+    ("Ctrl+N · Ctrl+PgUp / Ctrl+PgDn", "Workflows: add a workflow · show the previous / next one"),
     ("Alt+1 … Alt+9", "Open the n-th tool"),
     ("0  or double-click", "Fit the preview"),
     ("Wheel / drag", "Zoom / pan the preview"),
@@ -73,13 +84,22 @@ def build_menu_bar(win, bar) -> None:
     action(app_menu, f"About {APP_NAME}", lambda: win.show_help("about"), QAction.MenuRole.AboutRole)
     action(app_menu, "Setup…", win.show_setup, QAction.MenuRole.PreferencesRole, "Ctrl+,")
     action(app_menu, f"Quit {APP_NAME}", win.close, QAction.MenuRole.QuitRole, QKeySequence.StandardKey.Quit)
+    action(app_menu, "New Project", lambda: win.session.new())
+    action(app_menu, "Open Project…", lambda: win.session.open_dialog(), shortcut="Ctrl+Shift+O")
+    action(app_menu, "Save Project", lambda: win.session.save(), shortcut="Ctrl+S")
+    action(app_menu, "Save Project As…", lambda: win.session.save_as(), shortcut="Ctrl+Shift+S")
+    app_menu.addSeparator()
     action(app_menu, "Add Files…", lambda: win._page_call("pick_files"))
     action(app_menu, "Close Window", win.close, shortcut=QKeySequence.StandardKey.Close)
     view = bar.addMenu("View")
+    action(view, "Project", win.show_project)
     action(view, "Home", win.show_home)
     action(view, "Activity", win.show_activity)
     action(view, "Workflows", win.open_workflow)
-    bar.addMenu("Help").addAction(f"{APP_NAME} Help", lambda: win.show_help("about"))
+    action(view, "Library", win.show_library)
+    help_menu = bar.addMenu("Help")
+    help_menu.addAction(f"{APP_NAME} Help", lambda: win.show_help("about"))
+    help_menu.addAction("Welcome Window", lambda: win.show_welcome())
 
 
 class MainWindow(QMainWindow):
@@ -91,6 +111,8 @@ class MainWindow(QMainWindow):
         self.current_tool: str | None = None
         self.about: AboutDialog | None = None
         self.setup: SetupDialog | None = None
+        self.welcome: WelcomeDialog | None = None
+        self.library_page = None                  # the Library tab, made when first shown
         self._start_page = ctx.settings.get("last_page", "home")   # before show_home() below overwrites it
         self._sidebar_on = bool(ctx.settings.get("sidebar_on", True))
         self.setWindowTitle(APP_NAME)
@@ -101,6 +123,9 @@ class MainWindow(QMainWindow):
         ctx.toast = self.toast
         ctx.open_tool = self.open_tool
         ctx.open_workflow = self.open_workflow
+        ctx.show_project = self.show_project
+        ctx.show_library = self.show_library
+        ctx.show_page = self.show_page
         ctx.show_help = self.show_help
         ctx.show_setup = self.show_setup
         from . import catalogue as _catalogue
@@ -109,6 +134,10 @@ class MainWindow(QMainWindow):
         ctx.status = self.set_status
         ctx.log = self.log
         self.toaster = None
+        self.quiet_close = False                  # a snapshot closes without asking about the project
+        self.unattended = False                   # a snapshot: nothing waits for an answer (missing files)
+        self.session = ProjectSession(self)      # the project the window holds (ui/project.py)
+        ctx.project = self.session
         self._build()
         self.toaster = Toaster(self.centralWidget())
         ctx.bridge.activity.connect(self._activity)
@@ -161,6 +190,10 @@ class MainWindow(QMainWindow):
         self.workflows = WorkflowPage(self.ctx)
         self.workflows.saved_changed.connect(self._palette_entries)
         self.workflows.saved_changed.connect(self.home.refresh_workflows)
+        self.project_page = ProjectPage(self.ctx, self.session)
+        self.session.changed.connect(self._update_title)
+        self.session.recent_changed.connect(self._palette_entries)
+        self.stack.addWidget(self.project_page)
         self.stack.addWidget(self.home)
         self.stack.addWidget(self.activity)
         self.stack.addWidget(self.workflows)
@@ -209,8 +242,7 @@ class MainWindow(QMainWindow):
         hl.addSpacing(22)
         self.tabs = {}
         grp = QButtonGroup(self)
-        for key, text, ic in (("home", "Home", "grid"), ("tools", "Tools", "process"),
-                              ("workflows", "Workflows", "pipeline"), ("activity", "Activity", "activity")):
+        for key, text, ic in TOP_TABS:
             b = QPushButton(text, checkable=True)
             b.setProperty("tab", "true")
             b.setIconSize(QSize(16, 16))
@@ -219,10 +251,15 @@ class MainWindow(QMainWindow):
             grp.addButton(b)
             hl.addWidget(b)
             self.tabs[key] = b
+        self.tabs["project"].clicked.connect(self.show_project)
+        self.tabs["project"].setToolTip("Save and open projects: the tools, their files and settings, the workflow")
         self.tabs["home"].clicked.connect(self.show_home)
         self.tabs["tools"].clicked.connect(lambda: self.open_tool(self.current_tool or self.ctx.registry.ordered()[0].id))
         self.tabs["activity"].clicked.connect(self.show_activity)
         self.tabs["workflows"].clicked.connect(lambda: self.open_workflow())
+        self.tabs["library"].clicked.connect(self.show_library)
+        self.tabs["library"].setToolTip("The Library: your own models, images, DEMs and drawings, and the Atlas "
+                                        "catalogue's ready-made models  (Ctrl+4)")
         hl.addSpacing(16)
         sw = QWidget()
         sl = QHBoxLayout(sw)
@@ -283,9 +320,23 @@ class MainWindow(QMainWindow):
             e.append((t.name, f"{t.place} · {t.io_badge}" + (f" · ⚠ {needs} (not found)" if needs else ""),
                       t.icon, lambda tid=t.id: self.open_tool(tid)))
         e += [
+            ("Project", "save and open projects, recent projects, missing files", "project", self.show_project),
+            ("New project", "an empty session: tools' lists empty, the workflow closes", "plus",
+             lambda: self.session.new()),
+            ("Open project…", ".atlasproject  (Ctrl+Shift+O)", "folder", lambda: self.session.open_dialog()),
+            ("Save project", "the tools, their files and settings, the workflow  (Ctrl+S)", "save",
+             lambda: self.session.save()),
+            ("Save project as…", "under another name  (Ctrl+Shift+S)", "save", lambda: self.session.save_as()),
+            ("Find missing files", "files the project names that are not there", "search",
+             lambda: self.session.find_missing()),
             ("Home", "overview and drop zone", "grid", self.show_home),
             ("Workflows", "chain tools into a pipeline", "pipeline", lambda: self.open_workflow()),
             ("New workflow", "an empty pipeline", "plus", lambda: self.open_workflow().new_workflow()),
+            ("Library", "your assets and the Atlas catalogue  (Ctrl+4)", "catalogue", self.show_library),
+            ("Add to Library…", "3D models, images, DEMs, SVG drawings: kept where they are", "plus",
+             lambda: self.show_library().pick_files()),
+            ("Find missing assets", "Library files that moved or whose drive is not connected", "search",
+             lambda: self.show_library().browser.find_missing()),
             ("Clear workflow cache", "intermediate files of workflow runs", "trash", self.workflows.clear_cache),
             ("Activity", "past runs", "activity", self.show_activity),
             ("Toggle dark / light theme", "appearance", "moon",
@@ -310,9 +361,13 @@ class MainWindow(QMainWindow):
             ("Load presets or a preset pack", ".atlaspreset, .atlaspack or a .zip holding them", "folder",
              lambda: self.show_setup("presets").presets_panel.import_files()),
             ("About Atlas Toolkit", "version, system, diagnostics", "info", self.show_help),
+            ("Welcome window", "notes before you start, what's new, tips", "star", self.show_welcome),
             ("Keyboard shortcuts", "help", "info", lambda: self.show_help("shortcuts")),
             ("Changelog", "what's new in each version", "clock", lambda: self.show_help("changelog")),
-            ("All tools", "every tool with its icon and summary", "process", lambda: self.show_help("tools")),
+            ("Guide", "help: how Project, Home, Tools, Workflows, Library and Activity work", "doc",
+             lambda: self.show_help("guide")),
+            ("All tools", "every tool with its icon and summary, and a table of its settings", "process",
+             lambda: self.show_help("tools")),
             ("Credits", "who made it, open-source parts", "star", lambda: self.show_help("credits")),
             ("Command line", "run tools from a terminal: commands, options, examples", "code",
              lambda: self.show_help("cli")),
@@ -321,6 +376,8 @@ class MainWindow(QMainWindow):
         ]
         e += [(p.stem, "open workflow", "pipeline", lambda p=p: self.open_workflow(p))
               for p in self.workflows.saved_workflows()[:20]]
+        e += [(Path(r["path"]).stem, "open project", "project", lambda p=r["path"]: self.session.open(p))
+              for r in self.session.recent() if Path(r["path"]).is_file()]
         self.palette.set_entries(e)
 
     def _shortcuts(self) -> None:
@@ -341,7 +398,12 @@ class MainWindow(QMainWindow):
         sc("Ctrl+1", self.show_home)
         sc("Ctrl+2", self.show_activity)
         sc("Ctrl+3", lambda: self.open_workflow())
+        sc("Ctrl+4", self.show_library)
         sc("Ctrl+O", lambda: self._page_call("pick_files"))
+        if sys.platform != "darwin":              # the File menu has them there
+            sc("Ctrl+S", lambda: self.session.save())
+            sc("Ctrl+Shift+S", lambda: self.session.save_as())
+            sc("Ctrl+Shift+O", lambda: self.session.open_dialog())
         sc("Ctrl+Return", lambda: self._page_call("run_all"))
         sc("Ctrl+Enter", lambda: self._page_call("run_all"))
         sc("Escape", lambda: self.palette.close_palette() if self.palette.isVisible() else self._page_call("cancel"))
@@ -376,7 +438,8 @@ class MainWindow(QMainWindow):
         """The tool list as the settings have it: a side bar or a top bar, shown or hidden (never on Workflows, whose
         step list takes its place)."""
         top = self.ctx.pref("tool_nav") == "top"
-        on = self._sidebar_on and self.stack.currentWidget() is not self.workflows
+        page = self.stack.currentWidget()
+        on = self._sidebar_on and page is not self.workflows and (page is not self.library_page or page is None)
         self.sidebar.setVisible(on and not top)
         self.toolbar.setVisible(on and top)
         apply_icon(self.btn_side, self.ctx.theme, "topbar" if top else "sidebar")
@@ -411,9 +474,28 @@ class MainWindow(QMainWindow):
             fn()
 
     # ================================================================== navigation
+    def show_page(self, key: str) -> None:
+        """A top tab by its key (project, home, tools, workflows, library, activity), as a click on it: the Guide's
+        buttons go there."""
+        if key in self.tabs:
+            self.tabs[key].click()
+
     def _select_tab(self, key: str) -> None:
         for k, b in self.tabs.items():
             b.setChecked(k == key)
+
+    def show_project(self) -> None:
+        self.stack.setCurrentWidget(self.project_page)
+        self._show_nav()
+        self._select_tab("project")
+        self._mark_current(None)
+        self.ctx.settings.set("last_page", "project")
+        self.set_status(f"Project: {self.session.name}.")
+
+    def _update_title(self) -> None:
+        s = self.session
+        self.setWindowTitle(f"{s.title()} — {APP_NAME}" if (s.path or s.dirty) else APP_NAME)
+        self.tabs["project"].setText("Project *" if s.dirty else "Project")
 
     def show_home(self) -> None:
         self.stack.setCurrentWidget(self.home)
@@ -422,6 +504,30 @@ class MainWindow(QMainWindow):
         self._mark_current(None)
         self.ctx.settings.set("last_page", "home")
         self.set_status("Ready.")
+
+    def library(self):
+        """The Library page, made the first time it is needed."""
+        if self.library_page is None:
+            from .library.page import LibraryPage
+            self.library_page = LibraryPage(self.ctx)
+            self.stack.addWidget(self.library_page)
+        return self.library_page
+
+    def show_library(self):
+        """The Library tab: My assets and the Atlas catalogue (ui/library/)."""
+        page = self.library()
+        self.stack.setCurrentWidget(page)
+        self._show_nav()
+        self._select_tab("library")
+        self._mark_current(None)
+        self.ctx.settings.set("last_page", "library")
+        page.shown()
+        self.set_status(page.status_text())
+        return page
+
+    def _leave_library(self) -> None:
+        if self.library_page is not None and self.stack.currentWidget() is self.library_page:
+            self.library_page.leaving()
 
     def show_activity(self) -> None:
         self.activity.reload()
@@ -438,6 +544,7 @@ class MainWindow(QMainWindow):
             p.set_art(self.ctx.art)
             self.pages[tool_id] = p
             self.stack.addWidget(p)
+            self.session.page_opened(tool_id)      # opening a tool is not using it (ui/project.py)
         return self.pages[tool_id]
 
     def open_tool(self, tool_id: str, paths: list | None = None, values: dict | None = None) -> ToolPage | None:
@@ -483,6 +590,10 @@ class MainWindow(QMainWindow):
             self.open_workflow()              # the page reopens its last workflow by itself
         elif page == "activity":
             self.show_activity()
+        elif page == "project":
+            self.show_project()
+        elif page == "library":
+            self.show_library()
 
     # ================================================================== drops
     def dragEnterEvent(self, e):
@@ -506,10 +617,13 @@ class MainWindow(QMainWindow):
             paths = [p for p in paths if p not in preset_files]
             if not paths:
                 return
+        projects = [p for p in paths if p.lower().endswith(".atlasproject")]
         flows = [p for p in paths if p.lower().endswith(".atlasflow")]
-        if flows:
+        if projects:
+            self.session.open(projects[0])
+        elif flows:
             self.open_workflow(flows[0])
-        elif page is self.workflows:
+        elif page is self.workflows or (page is not None and page is self.library_page):
             page.add_paths(paths)
         elif isinstance(page, ToolPage):
             page.add_paths(paths)
@@ -606,6 +720,20 @@ class MainWindow(QMainWindow):
         self.setup.activateWindow()
         return self.setup
 
+    def show_welcome(self) -> WelcomeDialog:
+        """The welcome window (modeless; one at a time): at start (ui/app.py), and from the search box."""
+        if self.welcome is None:
+            self._open_welcome()
+        self.welcome.raise_()
+        self.welcome.activateWindow()
+        return self.welcome
+
+    def _open_welcome(self, tip_page: int | None = None) -> None:
+        dialog = self.welcome = WelcomeDialog(self.ctx, self, tip_page)
+        dialog.finished.connect(lambda _r: setattr(self, "welcome", None))
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.show()
+
     def _pref_changed(self, key: str) -> None:
         if key == "update_check":
             self.updatebar.pref_changed()
@@ -613,6 +741,11 @@ class MainWindow(QMainWindow):
             self._show_nav()
             if self.setup is not None:
                 self.setup.show_nav()
+        elif key == "show_welcome":
+            if self.welcome is not None:
+                self.welcome.show_pref()
+            if self.setup is not None:
+                self.setup.show_welcome_pref()
         elif key == "workers":
             self.ctx.bridge.runner.process.set_workers(self.ctx.pref("workers"))
         elif key == "preview_delay_ms":
@@ -634,6 +767,8 @@ class MainWindow(QMainWindow):
         super().changeEvent(e)
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
             self.ctx.refresh_runtimes()              # back from installing Blender, say: look again (cheap)
+            if self.library_page is not None and self.stack.currentWidget() is self.library_page:
+                self.library_page.shown()            # files moved or a drive came back meanwhile
 
     def _retheme(self, theme) -> None:
         app = QApplication.instance()
@@ -667,17 +802,27 @@ class MainWindow(QMainWindow):
             self.setup.close()
             self.setup = None
             self.show_setup(tab).setGeometry(geo)
+        if self.welcome is not None:             # and the welcome window, on the same tips
+            page, geo = self.welcome.tip_page, self.welcome.geometry()
+            self.welcome.close()
+            self._open_welcome(page)
+            self.welcome.setGeometry(geo)
         self.home.retheme(theme)
+        self.project_page.retheme(theme)
         self.activity.retheme(theme)
         for p in self.pages.values():
             p.retheme(theme)
         self.workflows.retheme(theme)
+        if self.library_page is not None:
+            self.library_page.retheme(theme)
 
     def _reart(self, art: str) -> None:
         self.btn_art.blockSignals(True)          # set from Setup too: the button follows
         self.btn_art.setChecked(art == "blueprint")
         self.btn_art.blockSignals(False)
         apply_icon(self.btn_art, self.ctx.theme, "blueprint" if art == "blueprint" else "paper")
+        if self.welcome is not None:
+            self.welcome.plate.update()
         for p in self.pages.values():
             p.set_art(art)
         self.workflows.set_art(art)
@@ -688,7 +833,14 @@ class MainWindow(QMainWindow):
             if QMessageBox.question(self, APP_NAME, "A run is still going. Stop it and quit?") != QMessageBox.Yes:
                 e.ignore()
                 return
+        if not self.session.close_ok():
+            e.ignore()
+            return
         self.ctx.settings.set("geometry", bytes(self.saveGeometry()).hex())
+        self._leave_library()
+        h = getattr(self.ctx, "library_hub", None)
+        if h is not None:
+            h.shutdown()
         try:
             self.ctx.settings.save()
         except OSError:

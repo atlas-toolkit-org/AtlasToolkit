@@ -1,5 +1,177 @@
 # Changelog
 
+## 2.6.0 (2026-12-02)
+
+**Projects and the Library.** This version also brings what was made as 2.5.3 (the welcome window, file names of your own), which was
+never published on its own.
+
+- **Save the whole session as a project, and open it again.** An Atlas project (`.atlasproject`) keeps the tools in
+  use with their files, settings, each file's own view (Aim, plane, painted area) and output settings, and the open
+  workflow with its files. The files are referenced, not copied. The new **Project** tab (left of Home) has New,
+  Open…, Save, Save as… and Back-ups…, the recent projects (ten, plus the ones you pin), what the project holds, its
+  files, and its author and notes. **Ctrl+S**, **Ctrl+Shift+S** and **Ctrl+Shift+O** save, save as and open from any page; the
+  Workflows page now saves its workflow in the library with **Ctrl+Alt+S**. The title shows the project's name and
+  `*` while there are changes to save. Opening a project replaces the session, after asking about unsaved changes.
+  A tool joins the project when you use it (files, a changed setting, Output or preset), never by being opened; it
+  leaves when its list is empty and its settings are back, or by right-click › Remove from project. Output folders
+  are listed apart, and only those in use.
+  Each save keeps the version before it (the last ten), and an unsaved session is offered back after a crash.
+  Setup › General › Open at start can reopen the last project, and the installers register the file type.
+- **Files that moved or went missing.** A project keeps each file's full path and its path from the project's
+  folder, so a folder moved or copied with its project opens as it is. Files still not found are listed before the
+  project opens: **Locate…** one and those that moved with it are found too, or **Search a folder…** for all of them.
+  A file still missing stays in its list as **Missing** and is never run (Run says so); a file setting that names a
+  missing file keeps Run off until it is chosen again; a workflow's missing batch files are skipped. Right-click ›
+  Locate… or the Project tab finds them later.
+- **The Library: the catalogue and your own files in one place.** A new **Library** tab after Workflows (**Ctrl+4**)
+  holds two sections kept apart: the **Atlas catalogue** of ready-made models, as before, and **My assets**, your own
+  3D models, images, DEMs (a GeoTIFF with a coordinate system) and SVG drawings. Drop files or folders on it, or **Add
+  files…** / **Add folder…**: they stay where they are (the Library links to them, never copies or deletes them), and
+  each gets a picture made in the background (a clay render, the picture, a hillshade, the drawing) with its numbers
+  (triangles and size, pixels, CRS and elevation range, sheet and pens). Give an asset a name, tags, notes and a star;
+  the rail has All assets, Favourites, Recently used and Missing, the bar filters by type, and the search looks through
+  names, files, folders, tags and notes (`type:dem`, `tag:…`, `ext:stl`), saying when the other section has matches
+  too. A file that moved is flagged **Missing** (on a drive that is not connected, **Offline**): **Locate…** finds it
+  and those that moved with it, **Find missing…** searches a folder, and the open tools and workflow follow. **Remove
+  from Library** (Del) leaves the files alone. **Open in…** hands files to a tool made for their type, or to the
+  workflow. Every file chooser now opens the Library (**Library…**), for every input kind, not only 3D models, showing
+  what that tool takes; a tool page's right-click adds an input or an output to the Library. Tools say which asset
+  types they take (`Inputs.assets`): Raster DEM to Mesh shows DEMs first.
+- **Library folders, folding sections and tags for several.** My assets holds a tree of Library folders under All
+  assets (New folder…, rename with F2, Move to, Remove folder from Library…), for any kind of asset; the files on disk
+  never move.
+  Drag cards or a folder onto a folder, or drop files from disk on one to add them there; a folder shows what it and
+  its subfolders hold, and the search finds folder names. Files you add go into the folder you are viewing, and a
+  folder from disk asks whether its subfolders become Library folders. **Remove from Library** in the details takes
+  the chosen cards, or, with none chosen, the Library folder chosen in the rail (**Remove folder from Library…**: it
+  asks first and says what goes with it; never off the disk). All assets, Favourites, Recently used and Missing are
+  views and are never removed: the button is greyed there. Choosing a rail row no longer chooses a card by itself, so
+  the button always means what is shown. The rail's **ATLAS CATALOGUE** and **MY ASSETS** fold with a
+  click, and stay folded. With several assets chosen, the tags they all have can be edited for all of them, a tag only
+  some have can be given to all or taken from all, and a line can be added to all their notes.
+- **Sort the Library, and search by numbers.** A sort menu above the cards, with a button for its direction: the
+  catalogue by its own order, name, triangles, download size, category or ready first (on this computer, then in the
+  app, then to download); My assets by name (2 before 10), date added, last used, file modified, file size,
+  triangles, resolution, type or Library folder. Each section remembers its choice; Recently used keeps its own order,
+  newest first. Assets without that number yet come last either way, and move into place once their numbers are
+  read. The cards show the value sorted by (a size, a date, megapixels). The search takes number words too:
+  `tris>100k`, `size<20mb`, `px>12`, `added>2026-11`, `added>7d` (the last seven days), `used:today`, `modified<30d`.
+- **Show a 3D model better, and stand it upright.** Two buttons in the Library's details of one 3D model of My assets.
+  **Adjust preview…** opens it to orbit, with the card's picture made beside it from that view; **Frame the main
+  piece** leaves a scan's loose crumbs out of the framing; **Use this view** keeps it. **Stand upright…** turns a
+  model stored lying down or facing away into Atlas's frame (Z up, front toward −Y, as every catalogue model): pick
+  its up and front, turn it in steps of 90° to 1°, or **Stand on its base** for a scan at a slant, then **Save
+  upright copy** writes `<name>_upright` beside the original, centred with its base on the floor, polygons and units
+  kept. The original stays exactly as it was, as the backup; the asset, the open tools, the workflow and the project
+  use the copy from then on, every tool's Auto takes it as it is, and **Use the original** goes back. A picture now
+  also turns a model by the frame written in its file, not only by the guess.
+- **3D views in windows of their own draw again after another one closed.** Every 3D view now shares one set of
+  OpenGL resources, so a viewer window (a tool's, the Library's) no longer comes up black.
+- **Tick the files to run.** Every file list (a tool's inputs, a workflow's Inputs) has a tick box per file, and
+  only ticked files run, so files that are already fine can stay in the list. The header's box ticks all or none;
+  right-click ticks only the selected files, ticks or unticks them, and Space toggles them. With only some ticked,
+  Run counts them out of the whole (**Run · 2 / 5 files**). Ticks last for the session.
+- **Several workflows in a project.** The Workflows page holds every workflow of the project, one per tab in a
+  slim strip above its name: **+** (or New, Ctrl+N) adds one, Open… adds a saved one or shows it if it is open,
+  Ctrl+PgUp / Ctrl+PgDn switch, a tab's right-click renames, duplicates, saves in the library or removes it, and ×
+  removes it after asking when it has steps or files. Each keeps its own steps, files, undo and results; one runs at a
+  time while the others can be shown and edited (the running one's tab has a dot). The Project tab lists each one:
+  double-click opens it, and right-click › Remove from project…, the trash button or Del takes it out after asking.
+  Projects save every workflow and the one shown (`active_workflow`); one this version cannot read is kept as it is.
+- **Choose the Workflows canvas's background.** Right-click empty canvas › **Canvas background**: eight tones for
+  each theme, chosen so cards, arrows and text stay readable, your recent colours, and **Custom colour…**, a picker that
+  previews on the canvas as you choose (Cancel puts the old colour back). The grid can be **Dots**, **Lines** (every
+  fifth stronger) or none. On a custom colour the grid and hints take a light or dark ink to suit it, and a colour the
+  cards barely stand out on gets a note. Dark and light each keep their own choice, in the app's settings.
+- **Turn workflow steps off, or bypass them.** Every card on the Workflows canvas has a tick box (**M**): a step that
+  is off does not run, nor does anything after it, so one branch, one Save or one optional step can be left out
+  without rewiring; right-click › **Only the Saves after this step** runs one branch and **Turn everything on**
+  restores the rest. **Bypass** (right-click or **B**) skips a tool step and hands its input on: a mesh → mesh or
+  SVG → SVG step always can be, a step that changes kind only where what follows takes its input (the menu says why
+  not). Check, the run, the cache and the file names all work on the graph that is left (`core/workflow.py`:
+  `activity`, `Workflow.active`, `bypass_problem`); a bypassed run's files leave that step's part out of their names.
+  Preview and Aim treat the step itself as on. Workflows with a step off or bypassed are saved as format 2, which
+  older versions refuse rather than run everything.
+- **In a workflow, each file keeps its own settings.** A step used to hold one set of settings for every file of a
+  run, so aiming one model in **Aim in tool…** moved every other model's view too. Now the step shows and takes the
+  selected file's settings: its view (Aim, Up / Front, plane, painted area) is always that file's own, and
+  right-click › **This file only** makes any other setting its own (spacing, seed, density …). Its own settings are
+  marked; **Back to the step's value** and **Use this value for every file** undo or share them. Back to workflow
+  returns the view to the file that was aimed. Runs, previews, the step cache and Check use each file's settings; a
+  new file starts from the step's; a file removed from the list takes its own along. They are kept in the workflow's
+  draft and in projects, not in the library's `.atlasflow`, which stays a recipe with no file paths
+  (`core/workflow.py`: `Workflow.per_file`, `for_file`).
+- **Made to grow.** The format keeps what it does not know, loads each tool's values through the tool's own
+  migration and renamed settings (a value that no longer fits gets the default, and the log says so), keeps tools
+  this version does not have, and refuses a file only when a newer version says it must. `atlas-toolkit project
+  check` lists a project's files and which are missing. The specification is `docs/PROJECTS.md`
+  (`core/project.py`, `ui/project.py`; `Tool.load_values`, which presets now use too).
+
+- **A welcome window opens with the app.** It says that Atlas is still under development and what that means (unexpected
+  issues, your own risk, tools that can be slow or give strange results), with buttons for feedback on GitHub and support
+  on Ko-fi; then what's new in the latest versions, and tips, three at a time, the next three at each start. **Don't show
+  this window at start** turns it off, as does Setup › General › Welcome window; the search box (Help on macOS) opens
+  it at any time. Opening the app with a file, a tool or a page goes straight there.
+- **Outputs can have a name of your own.** Under Output, beside Next to each file and In a folder, a tool now has
+  **File name**: the tool's own name (`{name}`) until you type yours, with the fields `{name}`, `{stem}` (the input's
+  name), `{index}` (its number in the list), `{date}` and any setting's key; **Save as…** picks the folder and the name
+  at once. One name for several files numbers them in the list's order (plot-1.svg, plot-2.svg …; padded from ten
+  files on). The line under it shows the selected file's name or what is wrong with the name, and Run waits for a
+  valid one. Two inputs with the same name from different folders saved into one folder used to write one file, the
+  second over the first; each now gets its number. Setup's rule for files that exist applies as before. The command
+  line has the same option: `--out-name` (`core/io.py`: `plan_outputs`).
+- **The same paper sizes in every tool, a custom size in each, and inches if you like.** Every tool that lays a
+  drawing out on paper (the six Mesh → SVG tools, Photo Hatching, Image to Mesh and Raster DEM to Mesh) offers one
+  list of sheets: A5 to A1, 30 × 40 and 50 × 70 cm, and now Letter, Tabloid and the 9 × 12, 11 × 14 and 18 × 24 in
+  art pads, plus **Custom size**, which Sketch Hatching, Stipple, Hatch Maker, FlowRep Sketch and Photo Hatching
+  lacked. Custom shows Width and Height with a unit menu (mm or cm), shared by both and remembered. **Setup › General ›
+  Units** switches to imperial: sheets are listed US sizes first with their sizes in inches, and custom sizes and
+  margins are typed in inches. Values are still kept in mm, so presets, projects, workflows and the command line read
+  the same in either, and nothing is rounded by being shown in other units. Tool versions: Contour Lines 1.2.1,
+  Plotter Vision 1.7.1, Sketch Hatching 1.3.0, Stipple 1.3, Hatch Maker 7.2.0, FlowRep Sketch 0.4.0, Photo Hatching
+  1.3.0, Image to Mesh 0.1.3, Raster DEM to Mesh 0.3.3.
+- **The repair messages say where Repair Mesh is now.** A tool that needs a closed solid pointed to "Mesh · Prepare and
+  cut", the list's name before 2.5.2; it now says Mesh → Mesh › Prepare and cut.
+- **Motion Sculpture 0.6.3 sweeps models with hollows.** A closed hollow within one layer (a bubble in a sphere, the
+  sinuses of Human skull) was taken for a piece that had not stayed closed, and the model was refused. The wall of a
+  hollow is now swept with the piece around it, so it stays inside; one that no piece holds bounds no material and is
+  left out. A model whose bones or folds cross themselves was refused too when the part that is inside out came to
+  outweigh the rest under the wake; such a piece is now kept as it is. Any other model comes out exactly as before
+  (`geom/cutting.py`: `solid_pieces`, `folds_through_itself`).
+- **Shape Crop 0.2.0: prisms, Platonic solids, faceted stones and any model as the shape.** The Shape menu, now in
+  groups, adds a **Prism** of 3 to 64 sides, a **Pyramid** of any number of sides (4 is the square one, as before),
+  the **Tetrahedron**, **Octahedron**, **Dodecahedron** and **Icosahedron**, a **Faceted solid** (4 to 64 flat faces,
+  with Irregularity and Seed: from an even ball of faces to a chipped stone) and **From a file**: any closed model, from
+  the Library, the catalogue or a workflow step, keeping its proportions or stretched to the size, and **Place as in
+  file** puts it where it was modelled. Every built-in shape is cut exactly and crops live in the Shape tab; a shape
+  from a file is drawn over the model and Preview shows its cut. Box is still the default, and saved settings keep
+  their meaning. A tool's menu can now have separators between groups (`None` in a `Choice`'s choices). New tests
+  run the tool on catalogue models from 15k to 1M faces (`tests/test_mesh_crop_catalogue.py`).
+- **A Guide to the app, in the About window.** A new **Guide** tab, before Tools, has a page for each part of the app:
+  Project, Home, Tools, Workflows, Library and Activity. Each says what it is for, gives the first steps, a tip and
+  what is good to know, shows its shortcuts as keys, and has a button that goes there; its links lead to the other
+  pages. The pages are text files shipped with the app (`help/guide/*.md`, `core/guide.py`), so they are easy to
+  keep up with the app; a top tab without one fails the tests. **Guide** in the search box opens it.
+- **Every tool's settings, as a table.** On the About window's Tools tab, **Settings** under a tool unfolds what it
+  does, takes and writes and what it needs, then its own settings by section: what each does, its values or range,
+  its default, whether it is advanced and which other setting shows it. Settings many tools share word for word (Up,
+  Front, Seed, Paper, Save pens as …) are named once under the table. It is made from the tools' own definitions, so
+  it covers plug-ins too (`core/tool_help.py`).
+- **The About window opens faster.** Each tab is built the first time it is shown, a guide page when it is chosen
+  and a settings table when it is asked for, instead of all of it at once.
+- **A file written two ways is one file to projects and the Library.** Tool pages name a file by its full real
+  path, while workflows and the Library keep it as it was given, so a folder reached through a short Windows name
+  (`PROGRA~1`) or a link could count twice: a project opened from such a folder thought it had moved and listed its
+  files twice as missing, and relinking skipped the tools' copies. Paths are now compared by the file they lead to
+  (`core/project.py`: `real_key`, `PathMap`).
+- **The documentation is up to date:** tool versions in the user guide (Shape Outline 2.0.1, Image to Mesh 0.1.3,
+  Raster DEM to Mesh 0.3.3), Setup › Components where some guides still said About › Setup, and the Activity and
+  About sections of `docs/TOOLS.md`.
+- **For contributors: every pull request runs everything.** The repository is public, so the label `full-ci` is
+  gone: each pull request runs the suites on Linux, Windows and macOS and on the oldest Python, and freezes, checks
+  and test-installs the app on all three (`ci.yml`, `build.yml`). `scripts/dev/preset_sample.py` runs a seeded,
+  stratified sample of the official presets (an `essentials` one and another per tool) as a release check.
+
 ## 2.5.2 (2026-11-25)
 
 **The first public release since 2.4.7.** It also brings 2.5.0 and 2.5.1 (below), which were never published on their

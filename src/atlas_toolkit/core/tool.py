@@ -50,6 +50,7 @@ KINDS = {   # input/output kinds: extensions and badge text
     "mesh": ((".stl", ".obj", ".ply", ".glb", ".gltf", ".off"), "MESH"),
     "image": ((".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"), "IMAGE"),
 }
+ASSET_KINDS = {"mesh": ("mesh",), "image": ("image", "dem"), "svg": ("svg",)}   # input kind: Library asset types
 
 
 @dataclass
@@ -58,10 +59,13 @@ class Inputs:
     exts: tuple = ()
     multiple: bool = True
     exclude: tuple = ()          # name patterns to skip when a folder is added (earlier outputs)
+    assets: tuple = ()           # the Library's asset types it takes (mesh, image, dem, svg); default from `kind`
 
     def __post_init__(self):
         if not self.exts:
             self.exts = KINDS[self.kind][0]
+        if not self.assets:
+            self.assets = ASSET_KINDS.get(self.kind, ())
 
     def accepts(self, path: Path) -> bool:
         return path.suffix.lower() in self.exts and not any(re.search(x, path.name) for x in self.exclude)
@@ -276,6 +280,27 @@ class Tool:
         v = dict(self.defaults())
         v.update({k: x for k, x in (overrides or {}).items() if x is not None})
         return resolve(self.param_list, v)
+
+    def load_values(self, raw: dict | None, from_version: str = "") -> tuple[Params, list[str]]:
+        """Values saved in a file (a preset, a project), perhaps by another version of this tool, on top of the
+        defaults: the `migrate` hook first, then `former` names and `former_values`, then each value checked. A value
+        that no longer fits gets the default; it and keys no parameter knows are reported, in words, never raised."""
+        from .params import resolve_lenient
+        raw = dict(raw or {})
+        if self.migrate:
+            raw = self.resolve(self.migrate)(dict(raw), from_version) or raw
+        base = self.defaults()
+        merged = dict(base)
+        for p in self.param_list:      # a key saved under a former name: leave it to `lookup` to convert
+            if p.key not in raw and any(raw.get(old) is not None for old in p.former):
+                merged.pop(p.key, None)
+        merged.update(raw)
+        values, problems = resolve_lenient(self.param_list, merged)
+        unknown = [k for k in raw if k not in base and not any(k in p.former for p in self.param_list)]
+        problems = [p for p in problems if not p.startswith("no longer used")]
+        if unknown:
+            problems.append(f"no longer used: {', '.join(sorted(unknown))}")
+        return values, problems
 
     # ------------------------------------------------------------------ code
     def resolve(self, ref: str) -> Callable:

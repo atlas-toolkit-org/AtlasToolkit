@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from atlas_toolkit.geom.paper import describe as paper_name
 from atlas_toolkit.core import Result, Stat
 from atlas_toolkit.geom.drawing import Drawing, Pen, fmt_duration, fmt_length, plot_tiles, saved_lines
 from atlas_toolkit.geom.svgout import arrange, pen_mode, travel, write_pens
@@ -52,7 +53,7 @@ def run(ctx, src: Path, dst: Path | None, p) -> Result:
              + (f", model rolled {cam.roll:g}°" if cam.roll else ""),
              f"  edges      {n(out['edges'])} candidates (flatter than {p.flat_angle:g}° left out), "
              f"{n(out['front_faces'])} faces facing the camera",
-             f"  paper      {p.paper} {p.orientation}, margin {p.margin:g} mm" + ("  (draft)" if ctx.draft else "")]
+             f"  paper      {paper_name(p)}, margin {p.margin:g} mm" + ("  (draft)" if ctx.draft else "")]
     for l in layers:
         lines.append(f"  layer      {l.label:<14} {len(l.polylines):>6} strokes  {l.width:g} mm pen")
     lines += [f"  ink        {fmt_length(st.ink)}, travel {fmt_length(before)} -> {fmt_length(after)} (ordered)",

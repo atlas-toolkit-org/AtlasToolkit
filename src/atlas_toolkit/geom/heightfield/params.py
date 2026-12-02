@@ -22,7 +22,7 @@ def heightfield_params(image=False):
             Float('surface_error', 'Surface-error tolerance', .75, unit='mm', min=.001, max=50., decimals=3,
                   visible_if={'method': 'faceted'}),
             Float('terrace_step', 'Terrace step', 1., unit='mm', min=.05, max=100., visible_if={'method': 'terraces'})),
-        Section('Model size', *paper_params('A4', 'portrait', 10., custom=True)),
+        Section('Model size', *paper_params('A4', 'portrait', 10.)),
         Section('Relief',
             Choice('height_mode', 'Height scaling', 'geographic', [('geographic', 'Geographic scale'), ('target', 'Target relief height')],
                    help='Use geographic vertical scale or set an explicit relief height.'),

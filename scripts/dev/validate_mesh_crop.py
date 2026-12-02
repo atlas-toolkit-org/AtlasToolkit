@@ -29,7 +29,10 @@ from atlas_toolkit.devpaths import qa_dir  # noqa: E402
 SUBDIVISIONS = {"20k": 5, "80k": 6, "330k": 7, "1.3m": 8, "5m": 9}
 CASES = [("intersect", "box", {}), ("intersect", "sphere", {"size": (110.0, 90.0, 100.0)}),
          ("subtract", "cylinder", {}), ("union", "box", {}), ("xor", "pyramid", {"export_mode": "separate"}),
-         ("intersect", "pyramid", {"cut": "open"})]
+         ("intersect", "pyramid", {"cut": "open"}), ("subtract", "prism", {"prism_sides": 7}),
+         ("intersect", "icosahedron", {}),
+         ("intersect", "faceted", {"facets": 24, "irregularity": 80.0, "seed": 4, "cut": "open"}),
+         ("union", "faceted", {"facets": 12, "irregularity": 40.0, "seed": 1})]
 PLACE = {"position": (3.0, -2.0, 1.0), "rotation": (20.0, 30.0, 10.0), "size": (70.0, 55.0, 80.0)}
 
 
@@ -80,9 +83,9 @@ def check(res, values, bounds) -> str:
             continue
         loc = R.to_local(V, R.frame(bounds, values))
         if values["operation"] == "intersect":
-            keep = R.inside(values["shape"], loc * (1 - 1e-5))
+            keep = R.inside(R.shape(values), loc * (1 - 1e-5))
         else:
-            keep = ~R.inside(values["shape"], loc * (1 + 1e-5))
+            keep = ~R.inside(R.shape(values), loc * (1 + 1e-5))
         if keep.mean() < 1.0:
             return f"{(1 - keep.mean()) * 100:.3f}% of vertices on the wrong side"
     return "ok"

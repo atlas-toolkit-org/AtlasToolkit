@@ -220,11 +220,14 @@ class HomePage(QScrollArea):
         lay.addWidget(self.drop)
         try_row = QHBoxLayout()
         try_row.setSpacing(10)
-        self.try_hint = QLabel("No model at hand? Busts, statues, animals, skulls and shapes are ready to try.")
+        self.try_hint = QLabel("No model at hand? Busts, statues, animals, skulls and shapes are ready to try in "
+                               "the Library, beside your own files.")
         self.try_hint.setProperty("class", "hint")
         try_row.addWidget(self.try_hint)
         from .catalogue import catalogue_button
-        self.try_btn = catalogue_button(self.theme, "Open the model catalogue…")
+        self.try_btn = catalogue_button(self.theme, "Open the Library",
+                                        "The Library: ready-made models of the Atlas catalogue, and your own files "
+                                        "in My assets  (Ctrl+4)")
         self.try_btn.clicked.connect(self.pick_catalogue)
         try_row.addWidget(self.try_btn)
         try_row.addStretch(1)
@@ -442,7 +445,11 @@ class HomePage(QScrollArea):
             page.new_workflow()
 
     def pick_catalogue(self) -> None:
-        """Models from the catalogue, then the tools that take them, as when they are dropped here."""
+        """The Library tab (models from the catalogue, files of your own); the picker when there is no window."""
+        show = getattr(self.ctx, "show_library", None)
+        if show is not None:
+            show()
+            return
         from .catalogue import pick_models
         paths = pick_models(self, multiple=True, ctx=self.ctx)
         if paths:
@@ -450,11 +457,7 @@ class HomePage(QScrollArea):
 
     def route(self, paths: list) -> None:
         """Open the one tool that takes these files, or ask which."""
-        files = [Path(p) for p in paths]
-        tools = []
-        for t in self.ctx.registry.ordered():
-            if any(t.inputs.accepts(f) or f.is_dir() for f in files):
-                tools.append(t)
+        tools = tools_for(self.ctx.registry, paths)
         if not tools:
             self.ctx.toast("No tool takes these files.", "warning")
             return
@@ -477,6 +480,16 @@ class HomePage(QScrollArea):
             for key, head, _body in sec["subs"]:
                 head.set_state(key not in self.folded, False, theme)
         apply_icon(self.btn_fold, theme)
+
+
+def tools_for(registry, paths: list, kinds=()) -> list:
+    """The tools that take any of these files (or folders), those made for these Library asset types first."""
+    files = [Path(p) for p in paths]
+    tools = [t for t in registry.ordered() if any(t.inputs.accepts(f) or f.is_dir() for f in files)]
+    if kinds:
+        # made for these types first, the narrowest first (a DEM: Raster DEM to Mesh before the photo tools); stable
+        tools.sort(key=lambda t: (0 if set(kinds) & set(t.inputs.assets) else 1, len(t.inputs.assets)))
+    return tools
 
 
 def _flow_summary(path: Path) -> str:

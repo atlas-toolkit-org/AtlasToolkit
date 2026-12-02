@@ -13,7 +13,7 @@ class LegacySourceMode(Text):
         return value
 
 TOOL = Tool(
-    id='raster-dem-to-mesh', name='Raster DEM to Mesh', version='0.3.2', category='image2mesh',
+    id='raster-dem-to-mesh', name='Raster DEM to Mesh', version='0.3.3', category='image2mesh',
     icon='raster-dem-to-mesh', action='Build mesh',
     summary='Turn a geographic numeric DEM into printable terrain or a drawing surface.',
     tagline='Geographic relief, physical dimensions and a watertight base.',
@@ -21,7 +21,7 @@ TOOL = Tool(
         'to paper or custom dimensions, and build faithful, smooth, faceted or terraced relief. '
         'Printable solids are validated before export. Terrain-only surfaces are open and intended for drawing. '
         'A CRS is required in the file or override. Non-geographic images use Image to Mesh. The complete supplied extent is processed.',
-    inputs=Inputs('image', exts=('.tif', '.tiff', '.png')),
+    inputs=Inputs('image', exts=('.tif', '.tiff', '.png'), assets=('dem',)),
     output=Output('{stem}_dem_{geometry}.stl', 'mesh', formats=('.stl', '.obj', '.ply')),
     signature='atlas-toolkit:raster-dem-to-mesh', engine='.engine:run', inspect='.engine:inspect',
     input_dependencies='.engine:input_dependencies', viewer='.viewer:PlacementView',

@@ -19,6 +19,7 @@ _RGBA = re.compile(r"rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*(
 # Toolkit glyphs not in the studio set, same grid and stroke rules (24x24, 1.5, round caps).
 EXTRA_ICONS = {
     "topbar": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M7 7h2M11 7h2"/>',
+    "project": '<path d="M8.5 3.5h7l4 4V16a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 7 16V5a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M15.5 3.5v4h4M4 7.5v12A1.5 1.5 0 0 0 5.5 21H15M10 11h6M10 14h4"/>',
     "skeleton-shell": '<path d="M12 3a4 4 0 0 1 4 4c0 1.8-1 3-2 4l3 2 1 8H6l1-8 3-2c-1-1-2-2.2-2-4a4 4 0 0 1 4-4z"/><path d="m12 3-2 4 2 4 2-4zM7 13l3 4 2-6 2 6 3-4M6 21l4-4 2 4 2-4 4 4"/>',
     "crumble": '<path d="M4 21V5l5-2 2 4-2 3 2 3-2 3 1 5M4 21h16"/><path d="m14 7 3-1 1 3-3 1zM13 13l3 1-1 3-3-1zM18 15l2 1-1 2-2-1z"/>',
     "stairs": '<path d="M3 21v-4h4v-4h4V9h4V5h6M3 21h18V5"/><path d="M7 21v-4M11 21v-8M15 21V9"/>',
@@ -59,6 +60,8 @@ EXTRA_ICONS = {
     "send": '<path d="M4 12h13M13 7l5 5-5 5"/><path d="M20 5v14"/>',
     "log": '<path d="M5 6h14M5 10h14M5 14h9M5 18h6"/>',
     "warn": '<path d="M12 4 21 19H3z"/><path d="M12 10v4M12 16.5v.5"/>',
+    "feedback": '<path d="M4 5h16v11h-9l-4.5 4v-4H4z"/><path d="M8 9.2h8M8 12.2h5"/>',
+    "heart": '<path d="M12 19.5C7 16 4 12.8 4 9.3A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 8 1.7c0 3.5-3 6.7-8 10.2z"/>',
     "gear": '<path d="M18.6 10 21.1 10.4V13.6L18.6 14 18.1 15.2 19.5 17.3 17.3 19.5 15.2 18.1 14 18.6 13.6 21.1H10.4'
             'L10 18.6 8.8 18.1 6.7 19.5 4.5 17.3 5.9 15.2 5.4 14 2.9 13.6V10.4L5.4 10 5.9 8.8 4.5 6.7 6.7 4.5 8.8 5.9'
             ' 10 5.4 10.4 2.9H13.6L14 5.4 15.2 5.9 17.3 4.5 19.5 6.7 18.1 8.8Z"/><circle cx="12" cy="12" r="3"/>',

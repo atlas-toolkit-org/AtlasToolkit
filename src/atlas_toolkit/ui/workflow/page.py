@@ -12,10 +12,15 @@ the right). The tabs fold away to a rail of one button per tab, and a picker bes
 
 Run is enabled only after a Check without errors; any edit asks for a new Check. Each input file is one job in the
 worker process (core/workflow.py), and steps whose tool, settings and inputs did not change come from the cache.
-Edits are undoable (snapshots of the workflow), and the current workflow is kept as a draft across restarts.
+Edits are undoable (snapshots of the workflow), and the open workflows are kept as a draft across restarts.
+
+Several workflows can be open at once (a project's, doc.py): a slim strip of tabs above the title switches between
+them, + adds one, × removes it from the project. Each keeps its own steps, files, undo, checks and results; one runs
+at a time, and its run goes on (its events update its own WorkflowDoc) while another is shown.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import threading
@@ -23,10 +28,10 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut, QUndoCommand, QUndoStack
-from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
-                               QSplitter, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut, QUndoCommand, QUndoGroup
+from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
+                               QScrollArea, QSplitter, QTabBar, QTabWidget, QVBoxLayout, QWidget)
 
 from ...core import workflow as W
 from ..keys import shown
@@ -39,15 +44,39 @@ from ...core.settings import _write
 from ...core.tool import KINDS
 from ...version import __version__
 from ..theme import icon, mono, sans
-from ..widgets.common import Segmented, apply_icon, badge, hint, icon_button, label, set_badge, set_variant
-from ..widgets.file_queue import FileQueue
+from ..widgets.common import (ElidedLabel, Segmented, apply_icon, badge, hint, icon_button, label, set_badge,
+                              set_variant)
+from ..widgets.file_queue import FileQueue, run_label
 from ..widgets.preview import PreviewStage
+from .backdrop import BackdropController
 from .canvas import HEAD_H, NODE_W, Card, WorkflowView
+from .doc import WorkflowDoc
 from .inspector import NodeInspector, WorkflowPanel
 from .library import KIND_ICONS, Library, QuickAdd
 
 INSPECTOR_W = 340
-DRAFT = ".draft" + W.EXT
+DRAFT = ".draft" + W.EXT                  # 2.5: the one workflow (still read when the set below is missing)
+DRAFT_SET = ".draft-set.json"            # every open workflow and the one shown
+
+
+def QIcon_null():
+    from PySide6.QtGui import QIcon
+    return QIcon()
+
+
+def _same(a, b) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return str(a) == str(b)
+
+
+def _content(wf: W.Workflow) -> dict:
+    """A workflow's own content as the library keeps it (no version, no file's own settings): equal ones need no
+    saving there."""
+    d = wf.to_dict(per_file=False)
+    d.pop("toolkit", None)
+    return d
 
 
 class Snapshot(QUndoCommand):
@@ -77,34 +106,52 @@ class Snapshot(QUndoCommand):
         self.page._restore_snapshot(self.before)
 
 
+def _doc_attr(name: str, doc_name: str | None = None):
+    """A page attribute that is the acting workflow's own (WorkflowDoc)."""
+    key = doc_name or name
+    return property(lambda self: getattr(self.doc, key), lambda self, v: setattr(self.doc, key, v))
+
+
 class WorkflowPage(QWidget):
     saved_changed = Signal()            # the library of saved workflows changed (the shell rebuilds its palette)
     info_ready = Signal(str, object)    # a file inspected in the background: path, InputInfo
+
+    # the shown workflow's own state (or, while one of its runs reports back, that workflow's: see _acting)
+    wf = _doc_attr("wf")
+    path = _doc_attr("path")
+    dirty = _doc_attr("dirty")
+    issues = _doc_attr("issues")
+    checked = _doc_attr("checked")
+    selected = _doc_attr("selected")
+    states = _doc_attr("states")
+    saved = _doc_attr("saved")
+    reports = _doc_attr("reports")
+    batch = _doc_attr("batch")
+    preview_job = _doc_attr("preview_job")
+    auto_previewed = _doc_attr("auto_previewed")
+    _missing = _doc_attr("_missing", "missing")
+    _wrong = _doc_attr("_wrong", "wrong")
+
+    @property
+    def undo(self):
+        return self.doc.undo
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
         self.reg = ctx.registry
         self.theme = ctx.theme
-        self.wf = W.Workflow()
-        self.path: Path | None = None
-        self.dirty = False
-        self.issues: list[W.Issue] = []
-        self.checked = False
-        self.selected: str | None = None
-        self.states: dict[str, dict] = {}      # input file ("" without one) -> node id -> state dict
-        self.files: dict[str, object] = {}      # batch files -> queue item
-        self.saved: dict[str, list] = {}        # batch file -> files saved by its last run
-        self.reports: dict[str, str] = {}
-        self.jobs: dict[int, dict] = {}         # job id -> {"file", "action", "target"}
-        self.batch: dict | None = None
-        self.preview_job: int | None = None
-        self.auto_previewed: set = set()
+        self.undo_group = QUndoGroup(self)
+        self.doc = self.shown = WorkflowDoc(parent=self)   # `doc`: the one acted on; `shown`: the one on screen
+        self.docs: list[WorkflowDoc] = [self.doc]
+        self.undo_group.addStack(self.doc.undo)
+        self.undo_group.setActiveStack(self.doc.undo)
+        self.files: dict[str, object] = {}      # the shown workflow's files -> their row in the list
+        self.jobs: dict[int, dict] = {}         # job id -> {"file", "action", "target", "doc"}
         self.infos: dict = {}                   # path -> InputInfo, for the step forms
         self._inspecting: set = set()
         self._wrong: set = set()                # listed files the workflow's input cannot take
         self.info_ready.connect(self._info_ready)
-        self.undo = QUndoStack(self)
         self.autosave = QTimer(self, singleShot=True, interval=800, timeout=self._save_draft)
         self.inspector_widget = None
         self._fit_pending = True
@@ -152,9 +199,11 @@ class WorkflowPage(QWidget):
         self.view.quick_add.connect(self._quick_add)
         self.view.activated.connect(self.preview_node)
         self.view.context.connect(self._context_menu)
+        self.view.toggled.connect(self.toggle_nodes)
         self.view.action.connect(self._view_action)
         self.view.files_dropped.connect(self.add_paths)
         fl.addWidget(self.view)
+        self.backdrop = BackdropController(self.view, self.ctx, self)   # the canvas's colour and grid, per theme
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
@@ -220,30 +269,44 @@ class WorkflowPage(QWidget):
         head = QVBoxLayout()
         head.setSpacing(4)
         top = QHBoxLayout()
-        top.setSpacing(8)
-        top.addWidget(label("workflow"))
-        self.file_label = QLabel("")
-        self.file_label.setFont(mono(11))
-        self.file_label.setProperty("class", "mono")
-        top.addWidget(self.file_label)
+        top.setSpacing(4)
+        self.file_label = QLabel("")             # the library file: in each tab's tooltip now, kept for the head
+        self.doc_tabs = QTabBar()
+        self.doc_tabs.setObjectName("docTabs")
+        self.doc_tabs.setDocumentMode(True)
+        self.doc_tabs.setDrawBase(False)
+        self.doc_tabs.setExpanding(False)
+        self.doc_tabs.setMovable(True)
+        self.doc_tabs.setUsesScrollButtons(True)
+        self.doc_tabs.setElideMode(Qt.ElideRight)
+        self.doc_tabs.setFont(sans(11.5))
+        self.doc_tabs.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.doc_tabs.currentChanged.connect(self._tab_chosen)
+        self.doc_tabs.tabMoved.connect(self._tab_moved)
+        self.doc_tabs.customContextMenuRequested.connect(self._tab_menu)
+        top.addWidget(self.doc_tabs, 0, Qt.AlignBottom)
+        self.btn_add_doc = icon_button("plus", "Add a workflow to the project (Ctrl+N)", self.theme, size=16)
+        self.btn_add_doc.clicked.connect(self.new_workflow)
+        top.addWidget(self.btn_add_doc, 0, Qt.AlignVCenter)
         top.addStretch(1)
         self.state_badge = badge("not checked")
         top.addWidget(self.state_badge)
         head.addLayout(top)
         tl = QHBoxLayout()
         tl.setSpacing(6)
-        self.title = QLabel("")
+        self.title = ElidedLabel("")
         self.title.setProperty("class", "title")
         self.title.setFont(sans(26, 300))
         tl.addWidget(self.title, 1)
         self.toolbar = {}
         for key, text, tip, fn in (
-                ("new", "New", "Start an empty workflow (Ctrl+N)", self.new_workflow),
-                ("open", "Open…", "Open a saved workflow", self.open_dialog),
-                ("save", "Save", "Save the workflow (Ctrl+S)", self.save),
-                ("saveas", "Save as…", "Save under another name (Ctrl+Shift+S)", self.save_as),
-                ("undo", "Undo", "Undo (Ctrl+Z)", self.undo.undo),
-                ("redo", "Redo", "Redo (Ctrl+Y)", self.undo.redo),
+                ("new", "New", "Add an empty workflow to the project (Ctrl+N)", self.new_workflow),
+                ("open", "Open…", "Add a saved workflow to the project", self.open_dialog),
+                ("save", "Save", "Save the workflow in the library (Ctrl+Alt+S; Ctrl+S saves the project)",
+                 self.save),
+                ("saveas", "Save as…", "Save under another name (Ctrl+Alt+Shift+S)", self.save_as),
+                ("undo", "Undo", "Undo (Ctrl+Z)", self.undo_group.undo),
+                ("redo", "Redo", "Redo (Ctrl+Y)", self.undo_group.redo),
                 ("layout", "Lay out", "Arrange the steps left to right (L)", self.layout_graph),
                 ("fit", "Fit", "Fit the graph in view (F)", self.view_fit)):
             b = QPushButton(text)
@@ -255,8 +318,8 @@ class WorkflowPage(QWidget):
                 tl.addWidget(self._build_layout_switch())
             tl.addWidget(b)
             self.toolbar[key] = b
-        self.undo.canUndoChanged.connect(self.toolbar["undo"].setEnabled)
-        self.undo.canRedoChanged.connect(self.toolbar["redo"].setEnabled)
+        self.undo_group.canUndoChanged.connect(self.toolbar["undo"].setEnabled)
+        self.undo_group.canRedoChanged.connect(self.toolbar["redo"].setEnabled)
         self.toolbar["undo"].setEnabled(False)
         self.toolbar["redo"].setEnabled(False)
         head.addLayout(tl)
@@ -508,8 +571,9 @@ class WorkflowPage(QWidget):
         self.btn_add_dir = QPushButton("Add folder…")
         self.btn_add_dir.clicked.connect(self.pick_folder)
         from ..catalogue import catalogue_button
-        self.btn_catalogue = catalogue_button(self.theme, tip="Run the workflow on ready-made models: busts, "
-                                                              "statues, animals, shapes and more.")
+        self.btn_catalogue = catalogue_button(self.theme, tip="Run the workflow on files from the Library: your own, "
+                                                              "or ready-made models (busts, statues, animals, shapes "
+                                                              "and more).")
         self.btn_catalogue.clicked.connect(self.pick_catalogue)
         self.btn_remove = QPushButton("Remove")
         self.btn_remove.clicked.connect(self.remove_selected)
@@ -522,6 +586,8 @@ class WorkflowPage(QWidget):
         self.queue.itemSelectionChanged.connect(self._file_selected)
         self.queue.itemSelectionChanged.connect(self._sync_picker)
         self.queue.itemDoubleClicked.connect(lambda it, _c: self._reveal_saved(it.data(0, Qt.UserRole)))
+        self.queue.ticks_changed.connect(self._ticks_changed)
+        self.queue.customContextMenuRequested.connect(self._queue_menu)
         lay.addWidget(self.queue, 1)
         return w
 
@@ -593,12 +659,14 @@ class WorkflowPage(QWidget):
             s = QShortcut(QKeySequence(seq), self)
             s.setContext(Qt.WidgetWithChildrenShortcut)
             s.activated.connect(fn)
-        sc("Ctrl+S", self.save)
-        sc("Ctrl+Shift+S", self.save_as)
+        sc("Ctrl+Alt+S", self.save)                 # Ctrl+S and Ctrl+Shift+S save the project (ui/shell.py)
+        sc("Ctrl+Alt+Shift+S", self.save_as)
         sc("Ctrl+N", self.new_workflow)
-        sc("Ctrl+Z", self.undo.undo)
-        sc("Ctrl+Y", self.undo.redo)
-        sc("Ctrl+Shift+Z", self.undo.redo)
+        sc("Ctrl+Z", self.undo_group.undo)
+        sc("Ctrl+Y", self.undo_group.redo)
+        sc("Ctrl+Shift+Z", self.undo_group.redo)
+        sc("Ctrl+PgDown", lambda: self.step_doc(1))
+        sc("Ctrl+PgUp", lambda: self.step_doc(-1))
 
     # ================================================================== files
     def workflow_dir(self) -> Path:
@@ -614,6 +682,9 @@ class WorkflowPage(QWidget):
         return sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
 
     def _restore(self) -> None:
+        if self._restore_set():
+            self.library.set_saved(self.saved_workflows())
+            return
         draft = self.workflow_dir() / DRAFT
         loaded = False
         if draft.exists():
@@ -636,17 +707,278 @@ class WorkflowPage(QWidget):
             self._set_workflow(W.Workflow(), None)
         self.library.set_saved(self.saved_workflows())
 
+    def _restore_set(self) -> bool:
+        """The workflows open when the app last closed, and the one shown. False when there is no such draft."""
+        f = self.workflow_dir() / DRAFT_SET
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            entries = [e for e in data.get("workflows") or [] if isinstance(e, dict)]
+        except (OSError, ValueError, AttributeError):
+            return False
+        docs = []
+        for e in entries:
+            try:
+                wf = W.Workflow.from_dict(e)
+            except (W.WorkflowError, ValueError, TypeError, KeyError):
+                continue
+            docs.append(self._new_doc(wf, Path(e["draft_of"]) if e.get("draft_of") else None, bool(e.get("dirty"))))
+        if not docs:
+            return False
+        active = data.get("active") if isinstance(data.get("active"), int) else 0
+        self._replace_docs(docs, active)
+        return True
+
     def _set_workflow(self, wf: W.Workflow, path: Path | None, dirty: bool = False) -> None:
+        """Put `wf` in the shown workflow's place (its files stay)."""
+        self.ctx.session_changed.emit()
         self.wf, self.path, self.dirty = wf, path, dirty
-        self.issues, self.checked, self.selected = [], False, None
-        self.states, self.auto_previewed = {}, set()
+        self.doc.raw = None
+        self.doc.reset_runs()
         self.undo.clear()
+        self._show_current()
+
+    def _show_current(self) -> None:
+        """Redraw everything for the shown workflow."""
+        self.view.setEnabled(self.doc.raw is None)
         self._rebuild()
+        self._fill_problems()
+        self.report.clear()
         self._show_inspector()
         self._show_preview()
+        self.library.set_kind(self._out_kind(self.selected))
         self._update_controls()
         self._fit_pending = not self.isVisible()
         QTimer.singleShot(0, self.view_fit)
+
+    # ================================================================== several workflows (doc.py)
+    def _new_doc(self, wf: W.Workflow | None = None, path: Path | None = None, dirty: bool = False) -> WorkflowDoc:
+        doc = WorkflowDoc(wf, path, dirty, parent=self)
+        self.undo_group.addStack(doc.undo)
+        return doc
+
+    def _unique_name(self, name: str) -> str:
+        names = {d.name for d in self.docs}
+        if name not in names:
+            return name
+        base = name
+        for i in range(2, 1000):
+            if f"{base} {i}" not in names:
+                return f"{base} {i}"
+        return name
+
+    def add_doc(self, wf: W.Workflow | None = None, path: Path | None = None, dirty: bool = False,
+                show: bool = True) -> WorkflowDoc:
+        doc = self._new_doc(wf, path, dirty)
+        self.docs.append(doc)
+        self._sync_tabs()
+        if show:
+            self.show_doc(len(self.docs) - 1)
+        self.ctx.session_changed.emit()
+        return doc
+
+    def _replace_docs(self, docs: list, active: int = 0) -> None:
+        """Every open workflow replaced by `docs` (none: one empty), `active` shown. Runs are over (callers check)."""
+        for jid, job in list(self.jobs.items()):
+            self.ctx.bridge.cancel(jid)
+            self.jobs.pop(jid, None)
+        old = self.docs
+        self.docs = docs or [self._new_doc()]
+        for d in old:
+            if d not in self.docs:
+                self.undo_group.removeStack(d.undo)
+        self.shown = None
+        self._sync_tabs()
+        self.show_doc(min(max(active, 0), len(self.docs) - 1), force=True)
+
+    def doc_index(self, doc=None) -> int:
+        doc = doc or self.shown
+        return self.docs.index(doc) if doc in self.docs else -1
+
+    def show_doc(self, i: int, force: bool = False) -> None:
+        """Show the i-th workflow: its steps, files, checks and results. A run of another one goes on."""
+        if not 0 <= i < len(self.docs):
+            return
+        doc = self.docs[i]
+        if doc is self.shown and not force:
+            return
+        old = self.shown
+        if old is not None and old in self.docs:          # its preview and Aim preparation stop; a run goes on
+            for jid, job in list(self.jobs.items()):
+                if job["doc"] is old and job["action"] != "run":
+                    self.ctx.bridge.cancel(jid)
+            old.preview_job = None
+        self.doc = self.shown = doc
+        self.undo_group.setActiveStack(doc.undo)
+        self._fill_queue()
+        self._show_current()
+        self._sync_tabs()
+        if self.isVisible():                   # at start the window is still being built: no status line yet
+            self.ctx.status(self.status_text())
+
+    def step_doc(self, step: int) -> None:
+        if len(self.docs) > 1:
+            self.show_doc((self.doc_index() + step) % len(self.docs))
+
+    def _tab_chosen(self, i: int) -> None:
+        if i >= 0:
+            self.show_doc(i)
+
+    def _tab_moved(self, a: int, b: int) -> None:
+        self.docs.insert(b, self.docs.pop(a))
+        self._sync_tabs()
+        self.ctx.session_changed.emit()
+        self.autosave.start()
+
+    def _dot(self, color: str) -> object:
+        pm = QPixmap(10, 10)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(color))
+        p.drawEllipse(2, 2, 6, 6)
+        p.end()
+        from PySide6.QtGui import QIcon
+        return QIcon(pm)
+
+    def _sync_tabs(self) -> None:
+        """One tab per workflow: its name (• when its library file is behind), a dot while it runs."""
+        bar = self.doc_tabs
+        bar.blockSignals(True)
+        while bar.count() > len(self.docs):
+            bar.removeTab(bar.count() - 1)
+        while bar.count() < len(self.docs):
+            bar.addTab("")
+        for i, d in enumerate(self.docs):
+            if bar.tabText(i) != d.name:
+                bar.setTabText(i, d.name)
+            close = bar.tabButton(i, QTabBar.RightSide)
+            if close is None:              # a small ×, on the shown tab only: the strip stays quiet
+                close = icon_button("close", "Remove from the project", self.theme, size=12)
+                close.clicked.connect(lambda _=False, b=close: self._close_tab(b))
+                bar.setTabButton(i, QTabBar.RightSide, close)
+            close._doc = d
+            close.setVisible(d is self.shown)
+            if d.raw is not None:
+                tip = f"{d.name}\nMade by a newer Atlas Toolkit: kept in the project as it is, but not shown or run here."
+            elif d.batch is not None:
+                tip = f"{d.name}\nRunning: {d.batch['done']} of {d.batch['total']} done."
+            else:
+                tip = f"{d.name}\n" + (f"In the library: {d.path.name}" if d.path else "Not in the workflow library")
+            bar.setTabToolTip(i, tip)
+            bar.setTabIcon(i, self._dot(self.theme["accent"]) if d.batch is not None else QIcon_null())
+            bar.setTabTextColor(i, QColor(self.theme["text-4"]) if d.raw is not None else QColor())
+        i = self.doc_index()
+        if i >= 0:
+            bar.setCurrentIndex(i)
+        bar.blockSignals(False)
+
+    def _close_tab(self, button) -> None:
+        doc = getattr(button, "_doc", None)
+        if doc in self.docs:
+            self.remove_doc(self.docs.index(doc))
+
+    def _tab_menu(self, pos) -> None:
+        i = self.doc_tabs.tabAt(pos)
+        if i < 0:
+            return
+        doc = self.docs[i]
+        th = self.theme["text-2"]
+        m = QMenu(self)
+        m.addAction(icon("pen", th, 16), "Rename…", lambda: self.rename_doc(i)).setEnabled(doc.raw is None)
+        m.addAction(icon("copy", th, 16), "Duplicate", lambda: self.duplicate_doc(i)).setEnabled(doc.raw is None)
+        m.addAction(icon("save", th, 16), "Save in the library…",
+                    lambda: (self.show_doc(i), self.save())).setEnabled(doc.raw is None)
+        m.addSeparator()
+        m.addAction(icon("trash", th, 16), "Remove from project…", lambda: self.remove_doc(i))
+        m.exec(self.doc_tabs.mapToGlobal(pos))
+
+    def rename_doc(self, i: int) -> None:
+        self.show_doc(i)
+        name, ok = QInputDialog.getText(self, "Rename workflow", "Name:", text=self.wf.name)
+        if ok and name.strip():
+            self.set_workflow_attrs(name=name.strip())
+
+    def duplicate_doc(self, i: int) -> None:
+        src = self.docs[i]
+        wf = W.Workflow.from_dict(src.wf.to_dict())
+        wf.name = self._unique_name(f"{src.wf.name} copy")
+        doc = self.add_doc(wf, None, True, show=False)
+        doc.rows = {k: ("Ready", "accent", "") for k in src.rows if k not in src.missing}
+        doc.unticked = set(src.unticked) & set(doc.rows)
+        self.show_doc(self.docs.index(doc))
+        self.autosave.start()
+
+    def remove_question(self, doc) -> str:
+        n_steps, n_files = len(doc.wf.nodes), len(doc.rows)
+        what = " and ".join(x for x in (f"{n_steps} step{'s' if n_steps != 1 else ''}" if n_steps else "",
+                                        f"{n_files} file{'s' if n_files != 1 else ''}" if n_files else "") if x)
+        return (f"Remove “{doc.name}” from the project?\n\n" + (f"Its {what} leave the project " if what else
+                "It leaves the project ") + "(the files stay where they are"
+                + ("; its library file is kept" if doc.path else "") + ").")
+
+    def remove_doc(self, i: int, ask: bool = True, always_ask: bool = False) -> bool:
+        """Take the i-th workflow out of the page (and so out of the project). Asks first when it holds steps or
+        files (always with `always_ask`); refused while it runs."""
+        if not 0 <= i < len(self.docs):
+            return False
+        doc = self.docs[i]
+        if doc.batch is not None:
+            self.ctx.toast(f"“{doc.name}” is running: cancel its run first.", "warning")
+            return False
+        if ask and (always_ask or not doc.empty()) and QMessageBox.question(
+                self, "Remove workflow", self.remove_question(doc)) != QMessageBox.Yes:
+            return False
+        for jid, job in list(self.jobs.items()):
+            if job["doc"] is doc:
+                self.ctx.bridge.cancel(jid)
+                self.jobs.pop(jid, None)
+        was_shown = doc is self.shown
+        self.docs.pop(i)
+        self.undo_group.removeStack(doc.undo)
+        if not self.docs:
+            self.docs.append(self._new_doc())
+        if was_shown:
+            self.shown = None
+            self._sync_tabs()
+            self.show_doc(min(i, len(self.docs) - 1), force=True)
+        else:
+            self._sync_tabs()
+        self.ctx.session_changed.emit()
+        self._save_draft()
+        return True
+
+    @contextlib.contextmanager
+    def _acting(self, doc):
+        """Act on `doc` (a run of a workflow not shown reports back): page attributes are its own meanwhile, and
+        only the shown workflow's widgets change."""
+        prev, self.doc = self.doc, doc
+        try:
+            yield
+        finally:
+            self.doc = prev
+
+    def _showing(self) -> bool:
+        return self.doc is self.shown
+
+    def _row(self, key: str, text: str, tone: str, tip: str = "") -> None:
+        """A file's status in its workflow's list (kept with the workflow; drawn when it is the one shown)."""
+        self.doc.rows[key] = (text, tone, tip)
+        if self._showing() and key in self.files:
+            self.queue.set_status(self.files[key], text, tone, tip)
+
+    def _fill_queue(self) -> None:
+        """The list of files shows the shown workflow's."""
+        for it in self.files.values():
+            self.queue.takeTopLevelItem(self.queue.indexOfTopLevelItem(it))
+        self.files = {}
+        for key, (text, tone, tip) in self.doc.rows.items():
+            it = self.files[key] = self.queue.add_row(key, W.saved_path(key).name, key not in self.doc.unticked)
+            self.queue.set_status(it, text, tone, tip)
+            if key in self.doc.cells:
+                self.queue.set_cells(it, self.doc.cells[key])
+        if self.files:
+            self.queue.setCurrentItem(self.queue.topLevelItem(0))
 
     def confirm_discard(self) -> bool:
         if not self.dirty or not self.wf.nodes:
@@ -658,9 +990,8 @@ class WorkflowPage(QWidget):
         return r == QMessageBox.Discard
 
     def new_workflow(self) -> None:
-        if self.busy() or not self.confirm_discard():
-            return
-        self._set_workflow(W.Workflow(), None)
+        """An empty workflow beside the others (Ctrl+N, +)."""
+        self.add_doc(W.Workflow(name=self._unique_name("Workflow")))
         self._save_draft()
 
     def open_dialog(self) -> None:
@@ -670,19 +1001,22 @@ class WorkflowPage(QWidget):
             self.open_path(f)
 
     def open_path(self, path) -> bool:
-        if self.busy():
-            self.ctx.toast("Wait for the run to finish (or cancel it) first.", "warning")
-            return False
-        if self.path is not None and Path(path).resolve() == self.path.resolve() and not self.dirty:
-            return True
-        if not self.confirm_discard():
-            return False
+        """Add a saved workflow to the open ones (or show it, when it is open already); it takes the place of an
+        empty, untitled workflow that is shown."""
+        for i, d in enumerate(self.docs):
+            if d.path is not None and _same(d.path, path):
+                self.show_doc(i)
+                return True
         try:
             wf = W.load(path)
         except W.WorkflowError as e:
             self.ctx.toast(str(e), "danger")
             return False
-        self._set_workflow(wf, Path(path))
+        if self.shown.empty() and self.shown.path is None and self.shown.batch is None:
+            self._set_workflow(wf, Path(path))
+            self._sync_tabs()
+        else:
+            self.add_doc(wf, Path(path))
         self.ctx.settings.set("last_workflow", str(path))
         self._save_draft()
         self.ctx.toast(f"Opened “{wf.name}”.", "success")
@@ -698,10 +1032,11 @@ class WorkflowPage(QWidget):
         except OSError as e:
             self.ctx.toast(f"Could not remove it: {e}", "danger")
             return
-        if self.path is not None and self.path.resolve() == path.resolve():
-            self.path, self.dirty = None, True       # the open workflow stays, as unsaved work
-            self._update_head()
-            self._save_draft()
+        for d in self.docs:
+            if d.path is not None and _same(d.path, path):
+                d.path, d.dirty = None, True       # the open workflow stays, as unsaved work
+        self._update_head()
+        self._save_draft()
         self.library.set_saved(self.saved_workflows())
         self.saved_changed.emit()
 
@@ -728,21 +1063,34 @@ class WorkflowPage(QWidget):
         self.library.set_saved(self.saved_workflows())
         self.saved_changed.emit()
         self._update_head()
+        self.ctx.session_changed.emit()
         self.ctx.toast(f"Saved {path.name}.", "success", "Show", lambda: reveal(path))
         return True
 
     def _save_draft(self) -> None:
-        d = self.wf.to_dict()
-        d["draft_of"] = str(self.path) if self.path else ""
-        d["dirty"] = self.dirty
+        """Every open workflow (that this app can read), for the next start."""
+        out = []
+        for doc in self.docs:
+            if doc.raw is not None:
+                continue
+            d = doc.wf.to_dict()
+            d["draft_of"] = str(doc.path) if doc.path else ""
+            d["dirty"] = doc.dirty
+            out.append(d)
+        shown = [d for d in self.docs if d.raw is None]
+        active = shown.index(self.shown) if self.shown in shown else 0
         try:
-            _write(self.workflow_dir() / DRAFT, d)
+            _write(self.workflow_dir() / DRAFT_SET, {"active": active, "workflows": out})
         except OSError:
             pass
 
     # ================================================================== editing
     def edit(self, text: str, fn, merge: str = "", structural: bool = True, inspector: bool = False) -> bool:
         """Apply fn() to the workflow as one undoable step."""
+        if self.doc.raw is not None:
+            self.ctx.toast("This workflow was made by a newer Atlas Toolkit: it is kept as it is, not changed.",
+                           "warning")
+            return False
         before = self.wf.to_dict()
         try:
             fn()
@@ -769,6 +1117,8 @@ class WorkflowPage(QWidget):
         self.checked = False
         self.issues = []
         self.problems.clear()
+        self.ctx.session_changed.emit()
+        self._sync_tabs()
         if structural:
             self._rebuild()
         else:
@@ -894,27 +1244,105 @@ class WorkflowPage(QWidget):
     def view_fit(self) -> None:
         self.view.fit()
 
-    def set_node_values(self, nid: str, values: dict, partial: bool = False) -> None:
+    # ------------------------------------------------------------------ each file's own settings
+    def own_file(self, nid: str | None) -> str | None:
+        """The batch file whose own settings the step `nid` shows and takes: the selected file, when the step works
+        on the files of a run; None otherwise (a step fed by fixed inputs has the same settings for every file)."""
+        f = self.current_file()
+        if not nid or not f or f not in self.doc.rows or not self.fits(f) or nid not in self.wf.batch_steps():
+            return None
+        return f
+
+    def step_values(self, nid: str, file: str | None = None) -> dict:
+        """A step's checked values as `file` runs it: the step's with that file's own on top (raises ParamError)."""
+        node = self.wf.nodes[nid]
+        tool = self.reg.get(node.tool)
+        own = self.wf.own(file, nid) if file else {}
+        return tool.values({**node.values, **own})
+
+    def own_keys(self, nid: str, file: str | None) -> set:
+        """The settings `file` has of its own for the step (its view settings once set, and the ones made its own)."""
+        return set(self.wf.own(file, nid)) if file else set()
+
+    def set_node_values(self, nid: str, values: dict, partial: bool = False, file=...) -> None:
+        """A step's settings changed (`values`, the form's). With a batch file selected (or `file`, when given), the
+        settings that belong to each file (the tool's per-input ones: Aim, Up / Front, plane, painted area) and the
+        ones that file made its own go to that file alone; the others to the step, for every file."""
         node = self.wf.nodes.get(nid)
         tool = self.reg.tools.get(node.tool) if node is not None else None
         if tool is None:
             return
+        f = self.own_file(nid) if file is ... else (file if file and nid in self.wf.batch_steps() else None)
         try:
-            base = dict(W.node_values(node, tool)) if partial else {}
+            current = dict(self.step_values(nid, f))
         except ParamError:
-            base = dict(tool.defaults())
+            current = dict(tool.defaults())
+        base = dict(current) if (partial or f) else {}
         base.update(values)
         try:
             new = W.jsonable(tool, tool.values(base))
         except ParamError as e:
             self.ctx.toast(str(e), "warning")
             return
+        own_new, shared_new = {}, new
+        if f:
+            mine = set(tool.input_keys) | self.own_keys(nid, f)
+            was = W.jsonable(tool, current)
+            changed = {k: v for k, v in new.items() if v != was.get(k)}
+            own_new = {k: v for k, v in changed.items() if k in mine}
+            shared_new = {**node.values, **{k: v for k, v in changed.items() if k not in mine}}
+            if not changed:
+                return
 
         def fn():
-            node.values = new
+            node.values = shared_new
+            if own_new:
+                self.wf.set_own(f, nid, own_new)
             node.tool_version = tool.version
-        self.edit(f"Change {W.label_of(node, self.reg)}", fn, merge=f"values:{nid}", structural=False,
-                  inspector=partial and self.selected == nid)
+        self.edit(f"Change {W.label_of(node, self.reg)}" + (f" for {Path(f).name}" if own_new else ""), fn,
+                  merge=f"values:{nid}:{f or ''}", structural=False, inspector=partial and self.selected == nid)
+
+    def make_own(self, nid: str, keys, file: str | None = None) -> None:
+        """These settings of the step become the selected file's own (at their current value)."""
+        f = file or self.own_file(nid)
+        node = self.wf.nodes.get(nid)
+        tool = self.reg.tools.get(node.tool) if node is not None else None
+        if f is None or tool is None:
+            return
+        try:
+            vals = W.jsonable(tool, self.step_values(nid, f))
+        except ParamError:
+            return
+        own = {k: vals[k] for k in keys if k in vals}
+        self.edit(f"{Path(f).name}: its own {', '.join(own)}", lambda: self.wf.set_own(f, nid, own),
+                  structural=False, inspector=self.selected == nid)
+
+    def drop_own(self, nid: str, keys, file: str | None = None) -> None:
+        """The selected file's own settings go back to the step's."""
+        f = file or self.own_file(nid)
+        if f is None:
+            return
+        self.edit(f"{Path(f).name}: back to the step's settings", lambda: self.wf.drop_own(f, nid, list(keys)),
+                  structural=False, inspector=self.selected == nid)
+
+    def own_for_every_file(self, nid: str, keys, file: str | None = None) -> None:
+        """The selected file's value of these settings becomes the step's, for every file (their own ones go)."""
+        f = file or self.own_file(nid)
+        node = self.wf.nodes.get(nid)
+        tool = self.reg.tools.get(node.tool) if node is not None else None
+        if f is None or tool is None:
+            return
+        try:
+            vals = W.jsonable(tool, self.step_values(nid, f))
+        except ParamError:
+            return
+        keys = [k for k in keys if k in vals]
+
+        def fn():
+            node.values = {**node.values, **{k: vals[k] for k in keys}}
+            self.wf.drop_own(None, nid, keys)
+        self.edit(f"Every file: {', '.join(keys)} of {Path(f).name}", fn, structural=False,
+                  inspector=self.selected == nid)
 
     def set_node_attrs(self, nid: str, merge: str, **attrs) -> None:
         node = self.wf.nodes.get(nid)
@@ -928,6 +1356,74 @@ class WorkflowPage(QWidget):
         inspector = bool({"kind", "mode", "folder", "where"} & set(attrs))
         self.edit(f"Change {W.label_of(node, self.reg)}", fn, merge=f"{merge}:{nid}", structural=structural,
                   inspector=inspector)
+
+    # ------------------------------------------------------------------ on, off and bypass
+    def set_states(self, nids, state: str) -> None:
+        """Turn steps on or off, or bypass them (tool steps only), as one undoable edit. The run, Check and the file
+        names follow (core/workflow.py: activity, Workflow.active)."""
+        nodes = [self.wf.nodes[n] for n in nids if n in self.wf.nodes]
+        nodes = [n for n in nodes if n.state != state and (state != W.BYPASS or n.type == W.TOOL)]
+        if not nodes:
+            return
+
+        def fn():
+            for n in nodes:
+                n.state = state
+        what = W.label_of(nodes[0], self.reg) if len(nodes) == 1 else f"{len(nodes)} steps"
+        verb = {W.ON: "Turn on", W.OFF: "Turn off", W.BYPASS: "Bypass"}[state]
+        self.edit(f"{verb} {what}", fn, inspector=self.selected in {n.id for n in nodes})
+
+    def toggle_nodes(self, nid=None) -> None:
+        """A card's tick box (that step) or M (the selected steps): when any of them is on, they all turn off,
+        otherwise they all turn on (a bypassed step too)."""
+        nids = [nid] if isinstance(nid, str) and nid else self.view.selected_ids()
+        nids = [n for n in nids if n in self.wf.nodes]
+        if nids:
+            self.set_states(nids, W.OFF if any(self.wf.nodes[n].state == W.ON for n in nids) else W.ON)
+
+    def toggle_bypass(self, nid=None) -> None:
+        """B or the menu: bypass the selected tool steps, or stop bypassing them when they all are."""
+        nids = [nid] if isinstance(nid, str) and nid else self.view.selected_ids()
+        tools = [n for n in nids if n in self.wf.nodes and self.wf.nodes[n].type == W.TOOL]
+        if not tools:
+            if nids:
+                self.ctx.toast("Only a tool step can be bypassed: turn an input or a Save off instead.", "warning")
+            return
+        if all(self.wf.nodes[n].state == W.BYPASS for n in tools):
+            self.set_states(tools, W.ON)
+            return
+        if len(tools) == 1 and (problem := W.bypass_problem(self.wf, tools[0], self.reg)):
+            self.ctx.toast(problem, "warning")
+            return
+        self.set_states(tools, W.BYPASS)
+
+    def only_saves_after(self, nid: str) -> None:
+        """Run one branch: the Saves this step leads to on, every other Save off, and the step and the steps before
+        it that were off turned on."""
+        reach = {s.id for s in self.wf.saves() if self.wf.reaches(nid, s.id)}
+        if not reach:
+            self.ctx.toast("No Save comes after this step: right-click › Save this step's file adds one.", "warning")
+            return
+        upstream = self.wf.ancestors([nid]) | {nid}
+
+        def fn():
+            for n in self.wf.nodes.values():
+                if n.type == W.SAVE:
+                    n.state = W.ON if n.id in reach else W.OFF
+                elif n.id in upstream and n.state == W.OFF:
+                    n.state = W.ON
+        self.edit("Only the Saves after this step", fn, inspector=True)
+
+    def all_on(self) -> None:
+        def fn():
+            for n in self.wf.nodes.values():
+                n.state = W.ON
+        self.edit("Turn everything on", fn, inspector=True)
+
+    def off_cause(self, nid: str) -> str | None:
+        """The step whose being off keeps this one from running (None: it runs when it is on itself)."""
+        off, _through = W.activity(self.wf, keep=nid)
+        return off.get(nid)
 
     def set_workflow_attrs(self, name: str | None = None, description: str | None = None, merge: str = "") -> None:
         def fn():
@@ -953,19 +1449,22 @@ class WorkflowPage(QWidget):
 
     def example_save_name(self, nid: str) -> str:
         f = self.current_file()
-        return W.planned_names(self.wf, self.reg, Path(f).name if f else "input").get(nid, "")
+        return W.planned_names(W.for_file(self.wf, f), self.reg, Path(f).name if f else "input").get(nid, "")
 
     # ================================================================== canvas
     def _out_kind(self, nid: str | None) -> str | None:
         node = self.wf.nodes.get(nid) if nid else None
         return W.output_kind(node, self.reg) if node is not None else None
 
-    def _sig(self, nid: str) -> str:
-        """What a node's result depends on: itself and everything upstream (positions and names aside)."""
-        ids = sorted(self.wf.ancestors([nid]) | {nid})
+    def _sig(self, nid: str, file: str | None = None) -> str:
+        """What a node's result depends on for a file (the selected one by default): itself and everything upstream
+        with that file's own settings (positions and names aside)."""
+        f = self.current_file() if file is None else file
+        wf = W.for_file(self.wf, f) if f else self.wf
+        ids = sorted(wf.ancestors([nid]) | {nid})
         parts = []
         for i in ids:
-            d = self.wf.nodes[i].to_dict()
+            d = wf.nodes[i].to_dict()
             d.pop("pos", None)
             d.pop("label", None)
             parts.append(d)
@@ -975,11 +1474,37 @@ class WorkflowPage(QWidget):
     def _state(self, nid: str, file: str | None = None) -> dict | None:
         f = self.current_file() if file is None else file
         st = self.states.get(f or "", {}).get(nid)
-        if st is None or st.get("sig") != self._sig(nid):
+        if st is None or st.get("sig") != self._sig(nid, f or ""):
             return None
         return st
 
     def _card(self, node: W.Node) -> Card:
+        """The card with its on/off state: dimmed when it does not run, its chip saying why (a run's own chip wins)."""
+        card = self._card_base(node)
+        off, _through = W.activity(self.wf)
+        card.own = node.state
+        cause = off.get(node.id)
+        if node.state == W.OFF:
+            card.state, chip = "off", "off"
+            card.note = ("Turned off: it does not run, and neither do the steps after it. "
+                         "Click its tick box (or press M) to turn it on.")
+        elif node.state == W.BYPASS and cause is None:
+            card.state, chip = "bypass", "bypass"
+            problem = W.bypass_problem(self.wf, node.id, self.reg)
+            card.note = ("Bypassed: it does not run, and the steps after it get its input (B stops bypassing)."
+                         + (f"\n{problem}" if problem else ""))
+        elif cause is not None:
+            card.state, chip = "upstream", "skipped"
+            card.note = (f"Skipped: {W.label_of(self.wf.nodes[cause], self.reg)} is off"
+                         + (", and nothing comes into it to pass on." if cause == node.id else
+                            ", and it comes before this step."))
+        else:
+            return card
+        if self._state(node.id) is None:
+            card.chip, card.chip_tone = chip, ("warning" if card.state == "bypass" else "")
+        return card
+
+    def _card_base(self, node: W.Node) -> Card:
         reg = self.reg
         level = ""
         for i in self.issues:
@@ -1008,7 +1533,7 @@ class WorkflowPage(QWidget):
                 return Card(node.id, W.label_of(node, reg), "not installed", "warn", "text-3",
                             [(W.MAIN, "Input", None, False)], None, True, chip, tone, level or "error", True)
             try:
-                vals = W.node_values(node, tool)
+                vals = self.step_values(node.id, self.own_file(node.id))
                 offered = self.ctx.presets.presets(tool)
                 found = preset_lib.match(tool, vals, offered)
                 preset = found.name if found else None
@@ -1131,6 +1656,10 @@ class WorkflowPage(QWidget):
             self.duplicate()
         elif name == "preview" and self.selected:
             self.preview_node(self.selected)
+        elif name == "mute":
+            self.toggle_nodes()
+        elif name == "bypass":
+            self.toggle_bypass()
 
     def _context_menu(self, nid, gpos, spos) -> None:
         th = self.theme["text-2"]
@@ -1145,12 +1674,16 @@ class WorkflowPage(QWidget):
             if node.type != W.SAVE:
                 m.addAction(icon("save", th, 16), "Save this step's file", lambda: self.save_step(nid))
             m.addSeparator()
+            self._state_actions(m, node, th)
+            m.addSeparator()
             m.addAction(icon("copy", th, 16), "Duplicate\tCtrl+D", lambda: self.duplicate(nid))
             m.addAction(icon("trash", th, 16), "Delete\tDel", lambda: self.delete([nid]))
         else:
             m.addAction(icon("plus", th, 16), "Add a step…\tTab", lambda: self._quick_add(spos, None))
             m.addAction(icon("pipeline", th, 16), "Lay out\tL", self.layout_graph)
             m.addAction(icon("expand", th, 16), "Fit\tF", self.view_fit)
+            if any(n.state != W.ON for n in self.wf.nodes.values()):
+                m.addAction(icon("check", th, 16), "Turn everything on", self.all_on)
             m.addSeparator()
             other = "stacked" if self.layout_mode == "side" else "side"
             m.addAction(icon("sidebar", th, 16), "Stacked layout" if other == "stacked" else "Side-by-side layout",
@@ -1158,7 +1691,35 @@ class WorkflowPage(QWidget):
             m.addAction(icon("right" if self.tabs_folded else "left", th, 16),
                         "Show the tabs" if self.tabs_folded else "Fold the tabs away",
                         lambda: self.set_tabs_folded(not self.tabs_folded))
+            m.addSeparator()
+            self.backdrop.add_menu(m)              # Canvas background ›: tones, Custom colour…, grid (backdrop.py)
         m.exec(gpos)
+
+    def _state_actions(self, m: QMenu, node: W.Node, th) -> None:
+        """Turn off / on, Bypass, Only the Saves after this step, Turn everything on: for the step, or the selection."""
+        nid = node.id
+        sel = [n for n in self.view.selected_ids() if n in self.wf.nodes]
+        many = len(sel) > 1 and nid in sel
+        ids = sel if many else [nid]
+        m.setToolTipsVisible(True)
+        those = " the selected steps" if many else ""
+        if any(self.wf.nodes[n].state == W.ON for n in ids):
+            m.addAction(icon("close", th, 16), f"Turn off{those}\tM", lambda: self.set_states(ids, W.OFF))
+        else:
+            m.addAction(icon("check", th, 16), f"Turn on{those}\tM", lambda: self.set_states(ids, W.ON))
+        tools = [n for n in ids if self.wf.nodes[n].type == W.TOOL]
+        if tools:
+            if all(self.wf.nodes[n].state == W.BYPASS for n in tools):
+                m.addAction(icon("arrow", th, 16), "Stop bypassing\tB", lambda: self.set_states(tools, W.ON))
+            else:
+                problem = None if many else W.bypass_problem(self.wf, nid, self.reg)
+                a = m.addAction(icon("arrow", th, 16), f"Bypass{those}\tB", lambda: self.set_states(tools, W.BYPASS))
+                a.setEnabled(problem is None)
+                a.setToolTip(problem or "It does not run; the steps after it get its input.")
+        if node.type != W.SAVE and not many:
+            m.addAction(icon("filter", th, 16), "Only the Saves after this step", lambda: self.only_saves_after(nid))
+        if any(n.state != W.ON for n in self.wf.nodes.values()):
+            m.addAction(icon("check", th, 16), "Turn everything on", self.all_on)
 
     # ================================================================== input files
     def batch_kind(self) -> str | None:
@@ -1170,7 +1731,11 @@ class WorkflowPage(QWidget):
         if flows:
             self.open_path(flows[0])
             return 0
-        if self.busy():
+        if self.doc.raw is not None:
+            self.ctx.toast("This workflow was made by a newer Atlas Toolkit: it is kept as it is, not changed.",
+                           "warning")
+            return 0
+        if self.busy_here():
             self.ctx.toast("Wait for the run to finish (or cancel it) before adding files.", "warning")
             return 0
         kind = self.batch_kind()
@@ -1195,7 +1760,7 @@ class WorkflowPage(QWidget):
             if key in self.files:
                 continue
             self.files[key] = self.queue.add_row(key, f.name)
-            self.queue.set_status(self.files[key], "Ready", "accent")
+            self._row(key, "Ready", "accent")
             self.ctx.settings.add_recent(key)
             n += 1
         if not n and paths:
@@ -1203,6 +1768,8 @@ class WorkflowPage(QWidget):
         if n and not self.queue.selectedItems():
             self.queue.setCurrentItem(self.queue.topLevelItem(0))
         self._update_controls()
+        if n:
+            self.ctx.session_changed.emit()
         return n
 
     def pick_files(self) -> None:
@@ -1216,13 +1783,11 @@ class WorkflowPage(QWidget):
             self.add_paths(files)
 
     def pick_catalogue(self) -> None:
-        """Ready-made models from the model catalogue (ui/catalogue.py) as files of the run."""
-        if self.batch_kind() not in (None, "mesh"):
-            self.ctx.toast("This workflow runs on " + KINDS[self.batch_kind()][1] + " files; the catalogue has 3D "
-                           "models.", "warning")
-            return
-        from ..catalogue import pick_models
-        paths = pick_models(self, multiple=True, ctx=self.ctx, title="Model catalogue · workflow inputs")
+        """Files from the Library (ui/library/): the user's own, or catalogue models for a 3D workflow."""
+        from ..library import pick_assets
+        kind = self.batch_kind()
+        paths = pick_assets(self, KINDS[kind][0] if kind in KINDS else None, multiple=True, ctx=self.ctx,
+                            title="Library · workflow inputs")
         if paths:
             self.add_paths(paths)
 
@@ -1233,23 +1798,157 @@ class WorkflowPage(QWidget):
             self.add_paths([folder])
 
     def remove_selected(self) -> None:
-        if self.busy():
+        if self.busy_here():
             return
         for key in self.queue.selected_keys():
             it = self.files.pop(key, None)
+            self.doc.rows.pop(key, None)
+            self.doc.cells.pop(key, None)
+            self.doc.unticked.discard(key)
             self._wrong.discard(key)
+            self._missing.discard(key)
+            if self.wf.per_file and self.wf.own_file_key(key) is not None:
+                self.wf.forget_file(key)            # its own settings go with it (added again: the steps')
+                self.autosave.start()
             if it is not None:
                 self.queue.takeTopLevelItem(self.queue.indexOfTopLevelItem(it))
         self._update_controls()
         self._file_selected()
+        self.ctx.session_changed.emit()
+
+    # ================================================================== projects (core/project.py)
+    def doc_state(self, doc=None):
+        """What a project keeps of a workflow: as it is now, the library file it came from, and the files of its
+        batch in order (one this app could not read: as it was read)."""
+        from ...core.project import WorkflowState
+        doc = doc or self.shown
+        return WorkflowState(dict(doc.raw) if doc.raw is not None else doc.wf.to_dict(), str(doc.path or ""),
+                             list(doc.rows))
+
+    def session_state(self):
+        """The shown workflow's state (see session_states for all of them)."""
+        return self.doc_state(self.shown)
+
+    def project_docs(self) -> list:
+        """The workflows a project holds, in tab order: those with steps or files (an empty one is not kept)."""
+        return [d for d in self.docs if not d.empty()]
+
+    def session_states(self) -> list:
+        return [self.doc_state(d) for d in self.project_docs()]
+
+    def active_index(self) -> int:
+        """The shown workflow's place among project_docs() (the nearest one before it when it is empty)."""
+        kept = self.project_docs()
+        i = self.doc_index()
+        before = [d for d in self.docs[:i + 1] if d in kept]
+        return kept.index(before[-1]) if before else 0
+
+    def _load_doc(self, doc, ws, missing=()) -> list[str]:
+        """Fill `doc` from a project's WorkflowState. What could not be shown, in words."""
+        problems = []
+        doc.raw = None
+        try:
+            wf = W.Workflow.from_dict(ws.workflow) if ws.workflow else W.Workflow()
+        except (W.WorkflowError, ValueError, TypeError, KeyError) as e:
+            name = ws.workflow.get("name") if isinstance(ws.workflow, dict) else ""
+            problems.append(f"the workflow “{name or 'untitled'}” could not be read ({e}): it is kept in the "
+                            "project as it is")
+            doc.raw = dict(ws.workflow) if isinstance(ws.workflow, dict) else {}
+            wf = W.Workflow(name=str(name or "Workflow"))
+        path = Path(ws.source) if ws.source else None
+        dirty = bool(wf.nodes)
+        if path is not None and doc.raw is None:
+            try:
+                dirty = _content(W.load(path)) != _content(wf)
+            except (W.WorkflowError, OSError):
+                path = None                  # its file is gone: the project's copy is the workflow
+        doc.wf, doc.path, doc.dirty = wf, path, dirty
+        doc.reset_runs()
+        doc.undo.clear()
+        doc.rows, doc.cells, doc.missing, doc.wrong, doc.saved, doc.reports = {}, {}, set(), set(), {}, {}
+        doc.unticked = set()
+        missing = set(missing)
+        for key in ws.batch:
+            if not key or key in doc.rows:
+                continue
+            if key in missing or not Path(key).is_file():
+                doc.missing.add(key)
+                doc.rows[key] = ("Missing", "danger", f"{key}\nThis file was not found: runs skip it. "
+                                 "Locate it on the Project page, or remove it from the list.")
+            else:
+                doc.rows[key] = ("Ready", "accent", "")
+        return problems
+
+    def restore_sessions(self, states: list, active: int = 0, missing=()) -> list[str]:
+        """Show a project's workflows (no question about unsaved changes: the project decided), `active` in front;
+        files in `missing` as Missing rows. What could not be shown, in words."""
+        problems, docs = [], []
+        for ws in states:
+            doc = self._new_doc()
+            problems += self._load_doc(doc, ws, missing)
+            docs.append(doc)
+        self._replace_docs(docs, active)
+        self.ctx.session_changed.emit()
+        self._save_draft()
+        return problems
+
+    def restore_session(self, ws, missing=()) -> list[str]:
+        """Put a project's workflow in the shown one's place, with its batch (Missing rows for `missing`)."""
+        problems = self._load_doc(self.shown, ws, missing)
+        self.doc = self.shown
+        self._fill_queue()
+        self._show_current()
+        self._sync_tabs()
+        self.ctx.session_changed.emit()
+        self._save_draft()
+        return problems
+
+    def relocate(self, mapping: dict) -> int:
+        """Files that moved (old path -> new), in every workflow: its steps, its own settings and its files. How
+        many places changed; a workflow that changed is marked unsaved."""
+        from ...core import project as PJ
+        mapping = mapping if isinstance(mapping, PJ.PathMap) else PJ.PathMap(mapping)
+        n = 0
+        for doc in list(self.docs):
+            if doc.empty() or doc.batch is not None:
+                continue
+            pr = PJ.Project(workflows=[self.doc_state(doc)])
+            k = PJ.remap(pr, mapping, self.reg)
+            if not k:
+                continue
+            n += k
+            path, saved, reports, unticked = doc.path, doc.saved, doc.reports, doc.unticked
+            self._load_doc(doc, pr.workflows[0])
+            doc.unticked = {mapping.get(f, f) for f in unticked}
+            if doc.raw is None:
+                doc.path, doc.dirty = path, True
+            doc.saved = {mapping.get(f, f): v for f, v in saved.items()}
+            doc.reports = {mapping.get(f, f): v for f, v in reports.items()}
+            if doc is self.shown:
+                self.doc = doc
+                self._fill_queue()
+                self._show_current()
+        if n:
+            self._sync_tabs()
+            self._save_draft()
+        return n
+
+    def clear_session(self) -> None:
+        """A new project: one empty workflow and no files."""
+        self._replace_docs([], 0)
+        self._save_draft()
 
     def current_file(self) -> str:
-        it = self.queue.currentItem()
-        if it is not None:
-            return it.data(0, Qt.UserRole)
-        return next(iter(self.files), "")
+        if self._showing():
+            it = self.queue.currentItem()
+            if it is not None:
+                return it.data(0, Qt.UserRole)
+        return next(iter(self.doc.rows), "")
 
     def _file_selected(self) -> None:
+        if isinstance(self.inspector_widget, NodeInspector) and self.inspector_widget.file != self.own_file(
+                self.selected):
+            self._show_inspector()               # the step's settings as this file has them
         self._refresh_cards()
         self._show_preview()
         self._feed_info()
@@ -1263,11 +1962,26 @@ class WorkflowPage(QWidget):
 
     # ================================================================== check and run
     def check(self) -> bool:
+        if self.doc.raw is not None:
+            return False
         self.issues = W.check(self.wf, self.reg)
         errs = W.errors(self.issues)
         self.checked = not errs
+        self._fill_problems()
+        if errs:
+            self.show_tab(self.problems)
+        elif self.issues and not self.tabs_folded:
+            self.tabs.setCurrentWidget(self.problems)
+        self._refresh_cards()
+        self._update_controls()
+        return self.checked
+
+    def _fill_problems(self) -> None:
+        """The Problems tab: the last Check of the shown workflow (empty before one)."""
         self.problems.clear()
         th = self.theme
+        if not self.issues and not self.checked:
+            return
         for i in self.issues:
             node = self.wf.nodes.get(i.node)
             where = f"{W.label_of(node, self.reg)}: " if node is not None else ""
@@ -1278,13 +1992,6 @@ class WorkflowPage(QWidget):
         if not self.issues:
             it = QListWidgetItem(icon("check", th["success"], 16), "No problems found.")
             self.problems.addItem(it)
-        if errs:
-            self.show_tab(self.problems)
-        elif self.issues and not self.tabs_folded:
-            self.tabs.setCurrentWidget(self.problems)
-        self._refresh_cards()
-        self._update_controls()
-        return self.checked
 
     def _cache(self) -> W.WorkflowCache:
         return W.WorkflowCache(cache_dir() / "workflows", float(self.ctx.settings.get("workflow_cache_gb", 5.0)))
@@ -1299,9 +2006,28 @@ class WorkflowPage(QWidget):
         kind = self.batch_kind()
         return kind is None or Path(key).suffix.lower() in KINDS[kind][0]
 
-    def run_files(self) -> list[str]:
-        """The files a run goes through: those the input takes (others stay listed, marked, and are skipped)."""
-        return [f for f in self.files if self.fits(f)] if self.wf.batch_inputs() else [""]
+    def run_files(self, ticked: bool = True) -> list[str]:
+        """The files a run goes through: those the input takes and that are ticked (others stay listed, marked, and
+        are skipped). `ticked=False`: every file it could run on."""
+        if not self.wf.batch_inputs():
+            return [""]
+        return [f for f in self.doc.rows if self.fits(f) and f not in self._missing
+                and not (ticked and f in self.doc.unticked)]
+
+    def _ticks_changed(self) -> None:
+        """Files ticked or unticked in the list: the shown workflow's (they last for the session)."""
+        self.shown.unticked = self.queue.unticked_keys()
+        self._update_controls()
+
+    def _queue_menu(self, pos) -> None:
+        it = self.queue.itemAt(pos)
+        if it is None:
+            return
+        m = QMenu(self)
+        self.queue.tick_actions(m)
+        m.addSeparator()
+        m.addAction("Remove from list", self.remove_selected).setEnabled(not self.busy_here())
+        m.exec(self.queue.viewport().mapToGlobal(pos))
 
     def _wrong_kind(self, file: str) -> bool:
         """Say so when the selected file is not one this workflow takes (preview and aim use it)."""
@@ -1315,15 +2041,17 @@ class WorkflowPage(QWidget):
     def _mark_fits(self) -> None:
         """Mark the listed files this workflow cannot take, and clear the mark when it can again."""
         kind = self.batch_kind()
-        for key, it in self.files.items():
+        for key in list(self.doc.rows):
+            if key in self._missing:
+                continue
             wrong = not self.fits(key)
             if wrong and key not in self._wrong:
                 self._wrong.add(key)
-                self.queue.set_status(it, "Not used", "dim", f"This workflow takes {' '.join(KINDS[kind][0])} "
-                                      "files, so its runs skip this one.")
+                self._row(key, "Not used", "dim", f"This workflow takes {' '.join(KINDS[kind][0])} "
+                          "files, so its runs skip this one.")
             elif not wrong and key in self._wrong:
                 self._wrong.discard(key)
-                self.queue.set_status(it, "Ready", "accent")
+                self._row(key, "Ready", "accent")
 
     def run_variation(self) -> None:
         """Run again with a new random seed in every step that has one, every other setting as it is. The steps
@@ -1338,8 +2066,14 @@ class WorkflowPage(QWidget):
         self.run_all(variant=(wf, drawn))
 
     def run_all(self, variant: tuple | None = None) -> None:
-        """Run every file. `variant` (a reseeded workflow, its seeds) is run_variation's: always stamped."""
-        if self.busy():
+        """Run every file. `variant` (a reseeded workflow, its seeds) is run_variation's: always stamped. One
+        workflow runs at a time."""
+        running = self.running_doc()
+        if running is not None:
+            if running is not self.doc:
+                self.ctx.toast(f"“{running.name}” is running: one workflow runs at a time.", "warning")
+            return
+        if self.doc.raw is not None:
             return
         if not self.checked:
             if not self.check():
@@ -1349,14 +2083,15 @@ class WorkflowPage(QWidget):
             return
         files = self.run_files()
         if not files:
-            self.ctx.toast("None of the listed files suits this workflow's input (Inputs tab)." if self.files
+            self.ctx.toast("Tick the files to run (Inputs tab)." if self.run_files(ticked=False) else
+                           "None of the listed files suits this workflow's input (Inputs tab)." if self.files
                            else "Add the files to run the workflow on (Inputs tab).", "warning")
             self.show_tab(self.inputs_tab)
             return
         exists, stamps = [], {}
         policy, mark = self.ctx.pref("on_existing"), prefs.stamp()   # Setup › Outputs: one stamp per run
         for f in files:
-            names = W.planned_names(self.wf, self.reg, Path(f).name if f else "input")
+            names = W.planned_names(W.for_file(self.wf, f), self.reg, Path(f).name if f else "input")
             for nid, name in names.items():
                 node = self.wf.nodes[nid]
                 folder = Path(node.folder) if node.where == "folder" else (Path(f).parent if f else None)
@@ -1373,16 +2108,17 @@ class WorkflowPage(QWidget):
                 return
         self.batch = {"total": len(files), "done": 0, "saved": 0, "failed": 0, "t0": time.monotonic(),
                       "outputs": [], "seeds": variant[1] if variant else None}
-        needed = self.wf.needed()
+        needed = self.wf.active().needed()              # steps that are off, or after one, are not queued
         for f in files:
             for nid in needed:
                 if self.wf.nodes[nid].type != W.INPUT:
                     self._set_state(f, nid, "queued")
-            if f in self.files:
-                self.queue.set_status(self.files[f], "Queued", "dim")
+            if f in self.doc.rows:
+                self._row(f, "Queued", "dim")
             self._submit(f, "run", stamp=stamps.get(f, ""), wf=variant[0] if variant else None)
         self._refresh_cards()
         self._update_controls()
+        self._sync_tabs()
 
     def _submit(self, file: str, action: str, target: str | None = None, stamp: str = "", wf=None) -> int:
         job = self._job(file, action, target, stamp, wf)
@@ -1390,14 +2126,21 @@ class WorkflowPage(QWidget):
         jid = self.ctx.bridge.submit(job, "process",
                                      lambda kind, payload: self._on_event(holder["jid"], kind, payload))
         holder["jid"] = jid
-        self.jobs[jid] = {"file": file, "action": action, "target": target}
+        self.jobs[jid] = {"file": file, "action": action, "target": target, "doc": self.doc}
         return jid
 
     def preview_node(self, nid: str, quiet: bool = False) -> None:
         node = self.wf.nodes.get(nid)
         if node is None:
             return
-        needed = self.wf.needed("preview", nid)
+        cause = self.off_cause(nid)
+        if cause is not None:
+            if not quiet:
+                self.ctx.toast(f"Turn on {W.label_of(self.wf.nodes[cause], self.reg)} first: it comes before this "
+                               "step.", "warning")
+            return
+        _off, through = W.activity(self.wf, keep=nid)
+        needed = self.wf.active(keep=nid).needed("preview", nid)    # the step itself previews as if it were on
         needs_file = any(self.wf.nodes[n].type == W.INPUT and self.wf.nodes[n].mode == "batch" for n in needed)
         file = self.current_file() if needs_file else ""
         if needs_file and not file:
@@ -1409,7 +2152,8 @@ class WorkflowPage(QWidget):
             if not quiet:
                 self._wrong_kind(file)
             return
-        errs =[i for i in W.errors(W.check(self.wf, self.reg)) if i.node in needed]
+        relevant = needed | {b for b in through if self.wf.reaches(b, nid)}
+        errs = [i for i in W.errors(W.check(self.wf, self.reg, keep=nid)) if i.node in relevant]
         if errs:
             if not quiet:
                 self.ctx.toast(errs[0].message, "warning")
@@ -1440,10 +2184,15 @@ class WorkflowPage(QWidget):
         node = self.wf.nodes.get(nid)
         if node is None or node.tool not in self.reg.tools:
             return
-        needed = self.wf.needed("prepare", nid)
         if self.wf.edge_into(nid) is None:
             self.ctx.toast("Connect an input to this step first.", "warning")
             return
+        cause = self.off_cause(nid)
+        if cause is not None:
+            self.ctx.toast(f"Turn on {W.label_of(self.wf.nodes[cause], self.reg)} first: it comes before this step.",
+                           "warning")
+            return
+        needed = self.wf.active(keep=nid).needed("prepare", nid)
         needs_file = any(self.wf.nodes[n].type == W.INPUT and self.wf.nodes[n].mode == "batch" for n in needed)
         file = self.current_file() if needs_file else ""
         if needs_file and not file:
@@ -1453,42 +2202,52 @@ class WorkflowPage(QWidget):
         if self._wrong_kind(file):
             return
         self.ctx.status(f"Preparing the input of {W.label_of(node, self.reg)}…")
-        self._submit(file, "prepare", nid)
+        self._submit(file, "prepare", nid)          # the job keeps the file: Back to workflow returns to it
         self._update_controls()
 
-    def _aim_ready(self, nid: str, res) -> None:
+    def _aim_ready(self, nid: str, res, file: str = "") -> None:
         node = self.wf.nodes.get(nid)
         path = (res.data or {}).get("inputs", {}).get(W.MAIN) if res is not None else None
         if node is None or not path:
             self.ctx.toast("Could not prepare the step's input.", "danger")
             return
         tool = self.reg.get(node.tool)
+        own = file if (file and nid in self.wf.batch_steps()) else None
         try:
-            values = dict(W.node_values(node, tool))
+            values = dict(self.step_values(nid, own))      # as this file runs it
         except ParamError:
             values = dict(tool.defaults())
-        page = self.ctx.open_tool(tool.id)
+        page = self.ctx.open_tool(tool.id)     # lent to the step: it joins no project by being aimed with
         if page is not None:
-            page.borrow(path, values, W.label_of(node, self.reg), lambda v, n=nid: self._aim_back(n, v))
+            title = W.label_of(node, self.reg) + (f" · {Path(own).name}" if own else "")
+            page.borrow(path, values, title, lambda v, n=nid, f=own, d=self.doc: self._aim_back(n, v, f, d))
 
-    def _aim_back(self, nid: str, values: dict | None) -> None:
+    def _aim_back(self, nid: str, values: dict | None, file: str | None = None, doc=None) -> None:
         self.ctx.open_workflow()
+        if doc is not None:
+            if doc not in self.docs:               # its workflow left meanwhile
+                return
+            self.show_doc(self.docs.index(doc))
         if values is None:                     # discarded: the step stays as it was
             self.select(nid)
             return
         if nid in self.wf.nodes:
-            self.set_node_values(nid, values)
+            if file and file in self.files:
+                self.queue.setCurrentItem(self.files[file])  # back on the file that was aimed
+            self.set_node_values(nid, values, file=file)    # its view goes to that file alone
             self.select(nid)
             self._show_inspector()
             self.ctx.toast("The step took the settings from the tool page.", "success")
 
     def cancel(self) -> None:
-        for jid in list(self.jobs):
-            self.ctx.bridge.cancel(jid)
+        """Stop the shown workflow's jobs (its run, its preview)."""
+        for jid, job in list(self.jobs.items()):
+            if job["doc"] is self.shown:
+                self.ctx.bridge.cancel(jid)
 
     # ================================================================== events
     def _set_state(self, file: str, nid: str, state: str, **info) -> dict:
-        st = {"state": state, "sig": self._sig(nid), **info}
+        st = {"state": state, "sig": self._sig(nid, file or ""), **info}
         self.states.setdefault(file or "", {})[nid] = st
         return st
 
@@ -1496,14 +2255,25 @@ class WorkflowPage(QWidget):
         job = self.jobs.get(jid)
         if job is None:
             return
+        if job["doc"] not in self.docs:            # its workflow was removed
+            if kind in ("done", "error", "cancelled"):
+                self.jobs.pop(jid, None)
+            return
+        with self._acting(job["doc"]):
+            self._handle_event(jid, job, kind, payload)
+        if job["doc"] is not self.shown:
+            self._update_controls()            # the shown one may run now, and the tab's dot follows
+
+    def _handle_event(self, jid: int, job: dict, kind: str, payload) -> None:
         file = job["file"]
-        current = (file or "") == (self.current_file() or "")
+        showing = self._showing()
+        current = showing and (file or "") == (self.current_file() or "")
         if kind == "node":
             nid, state, info = payload
             if nid not in self.wf.nodes:
                 return
             prev = self.states.get(file or "", {}).get(nid) or {}
-            if state == "cached" and prev.get("sig") == self._sig(nid) and prev.get("state") == "done" \
+            if state == "cached" and prev.get("sig") == self._sig(nid, file or "") and prev.get("state") == "done" \
                     and not prev.get("draft") and "result" not in info:
                 return                             # the output this session just made: keep "done" and its time
             st = self._set_state(file, nid, state, **info)
@@ -1519,15 +2289,15 @@ class WorkflowPage(QWidget):
             return
         if kind == "progress":
             frac, msg = payload
-            if file in self.files and job["action"] == "run":
-                self.queue.set_status(self.files[file], f"{frac * 100:.0f}%", "busy", msg)
+            if file in self.doc.rows and job["action"] == "run":
+                self._row(file, f"{frac * 100:.0f}%", "busy", msg)
             return
         if kind == "log":
             self._log(payload[0], payload[1], file)
             return
         if kind == "started":
-            if file in self.files and job["action"] == "run":
-                self.queue.set_status(self.files[file], "Running…", "busy")
+            if file in self.doc.rows and job["action"] == "run":
+                self._row(file, "Running…", "busy")
             return
         if kind not in ("done", "error", "cancelled"):
             return
@@ -1543,11 +2313,12 @@ class WorkflowPage(QWidget):
                 if job["target"] == self.selected and current:
                     self._show_preview()
             elif kind == "error":
-                self.stage.clear("The preview failed: see the Log.")
+                if showing:
+                    self.stage.clear("The preview failed: see the Log.")
                 self._log("error", payload[0], file)
         elif action == "prepare":
-            if kind == "done":
-                self._aim_ready(job["target"], payload[0])
+            if kind == "done" and showing:
+                self._aim_ready(job["target"], payload[0], file)
             elif kind == "error":
                 self.ctx.toast(payload[0], "danger")
         else:
@@ -1555,12 +2326,13 @@ class WorkflowPage(QWidget):
             for st in self.states.get(file or "", {}).values():   # steps that never started are not queued now
                 if st.get("state") == "queued":
                     st["state"] = "cancelled"
-        self._refresh_cards()
-        self._update_controls()
+        if showing:
+            self._refresh_cards()
+            self._update_controls()
 
     def _on_run_end(self, file: str, kind: str, payload) -> None:
         b = self.batch
-        it = self.files.get(file)
+        it = file in self.doc.rows or None
         rec = None
         meta = {"name": self.wf.name, "path": str(self.path or "")}
         if b is not None and b.get("seeds"):              # a new variation: its seeds, to repeat it
@@ -1573,26 +2345,28 @@ class WorkflowPage(QWidget):
                 b["saved"] += bool(res.outputs)
                 b["outputs"] += list(res.outputs)
             if it is not None:
-                self.queue.set_status(it, "Saved" if res.outputs else (res.status or "Nothing saved"),
-                                      "success" if res.outputs else "muted",
-                                      "Saved as\n" + "\n".join(res.outputs) + "\nDouble-click to show it.")
-                self.queue.set_cells(it, res)
+                self._row(file, "Saved" if res.outputs else (res.status or "Nothing saved"),
+                          "success" if res.outputs else "muted",
+                          "Saved as\n" + "\n".join(res.outputs) + "\nDouble-click to show it.")
+                self.doc.cells[file] = res
+                if self._showing() and file in self.files:
+                    self.queue.set_cells(self.files[file], res)
             secs = (res.data or {}).get("seconds", 0.0) if isinstance(res.data, dict) else 0.0
             rec = RunRecord("workflow", str(W.FORMAT_VERSION), "done", file, list(res.outputs), {}, secs,
                             toolkit_version=__version__, workflow=meta,
                             stats={s.key: s.value for s in res.stats if isinstance(s.value, (int, float, str))})
-            if not self.selected and (file or "") == (self.current_file() or ""):
+            if self._showing() and not self.selected and (file or "") == (self.current_file() or ""):
                 self.report.setPlainText(res.report)
         elif kind == "error":
             if b is not None:
                 b["failed"] += 1
             if it is not None:
-                self.queue.set_status(it, "Error", "danger", payload[0])
+                self._row(file, "Error", "danger", payload[0])
             self._log("error", payload[0] + (f"\n{payload[1]}" if len(payload) > 1 and payload[1] else ""), file)
             rec = RunRecord("workflow", str(W.FORMAT_VERSION), "error", file, [], {}, message=payload[0],
                             toolkit_version=__version__, workflow=meta)
         elif it is not None:
-            self.queue.set_status(it, "Cancelled", "warning")
+            self._row(file, "Cancelled", "warning")
         if rec is not None:
             try:
                 self.ctx.history.append(rec)
@@ -1617,7 +2391,8 @@ class WorkflowPage(QWidget):
         self.ctx.run_finished(b["outputs"])
 
     def _log(self, level: str, msg: str, file: str) -> None:
-        src = Path(file).name if file else self.wf.name
+        src = (f"{self.wf.name} · {Path(file).name}" if len(self.docs) > 1 else Path(file).name) if file \
+            else self.wf.name
         self.logview.appendPlainText(f"{time.strftime('%H:%M:%S')}  {level:<7} {src}: {msg}")
         self.ctx.log(level, msg, f"workflow · {src}")
 
@@ -1654,18 +2429,29 @@ class WorkflowPage(QWidget):
 
     # ================================================================== state
     def busy(self) -> bool:
-        return self.batch is not None
+        """A workflow is running (any of them)."""
+        return self.running_doc() is not None
+
+    def busy_here(self) -> bool:
+        """The workflow acted on is running."""
+        return self.doc.batch is not None
+
+    def running_doc(self):
+        return next((d for d in self.docs if d.batch is not None), None)
 
     def idle(self) -> bool:
         return not self.jobs
 
     def _update_head(self) -> None:
-        self.title.setText(self.wf.name + ("  •" if self.dirty else ""))
+        self._sync_tabs()
+        self.title.set_full_text(self.doc.name + ("  •" if self.dirty and self.doc.raw is None else ""))
         self.file_label.setText(self.path.name if self.path else "not saved")
         self.file_label.setToolTip(str(self.path or ""))
 
     def _update_controls(self) -> None:
-        busy = self.busy()
+        busy = self.busy_here()
+        running = self.running_doc()
+        other = running if running is not None and running is not self.doc else None
         errs = W.errors(self.issues)
         warns = [i for i in self.issues if i.level == "warning"]
         if not self.wf.nodes:
@@ -1684,28 +2470,37 @@ class WorkflowPage(QWidget):
         self._mark_fits()
         files = self.run_files()
         n = len([f for f in files if f])
-        self.files_label.setText(f"FILES TO RUN ON  ·  {n}" if n else "FILES TO RUN ON")
+        total = len([f for f in self.run_files(ticked=False) if f])
+        self.files_label.setText(f"FILES TO RUN ON  ·  {total}" if total else "FILES TO RUN ON")
         self.queue.drop.setVisible(not self.files)
-        self.btn_run.setText(f"Run  ·  {n} file{'s' if n != 1 else ''}" if n else "Run")
-        self.btn_run.setEnabled(self.checked and not busy and bool(files))
-        self.btn_run.setToolTip("" if self.checked else "Check the workflow first: Run is available once it passes.")
-        self.btn_check.setEnabled(not busy and bool(self.wf.nodes))
+        self.btn_run.setText(run_label("Run", n, total))
+        self.btn_run.setEnabled(self.checked and running is None and bool(files))
+        self.btn_run.setToolTip(f"“{other.name}” is running: one workflow runs at a time." if other else
+                                "" if self.checked else "Check the workflow first: Run is available once it passes.")
+        self.btn_check.setEnabled(not busy and bool(self.wf.nodes) and self.doc.raw is None)
         n_seeds = len(W.seeds(self.wf, self.reg)) if self.checked else 0
         self.btn_vary.setVisible(bool(n_seeds))
-        self.btn_vary.setEnabled(not busy and bool(files))
+        self.btn_vary.setEnabled(running is None and bool(files))
         self.btn_vary.setToolTip(f"Run again with new random seeds ({n_seeds}) and the same settings. The files "
                                  "get the date and time, so every variation is kept." if n_seeds else "")
-        self.btn_cancel.setVisible(bool(self.jobs))
+        self.btn_cancel.setVisible(any(j["doc"] is self.doc for j in self.jobs.values()))
         for w in (self.btn_add, self.btn_add_dir, self.btn_remove):
             w.setEnabled(not busy)
         self.btn_open.setEnabled(bool(self.saved) or any(n.where == "folder" and n.folder for n in self.wf.saves()))
-        if busy:
+        if self.doc.raw is not None:
+            self.run_note.setText("Made by a newer Atlas Toolkit: kept in the project as it is, but it cannot be "
+                                  "shown or run here.")
+        elif busy:
             b = self.batch
             self.run_note.setText(f"Running: {b['done']} of {b['total']} done…")
+        elif other is not None:
+            self.run_note.setText(f"“{other.name}” is running; this one can run when it is done.")
         elif not self.wf.nodes:
             self.run_note.setText("Add an input, the tools and a Save from the list, then Check.")
         elif not self.checked:
             self.run_note.setText("Check the workflow; Run is available once it passes.")
+        elif not files and total:
+            self.run_note.setText("No file is ticked: tick the files to run in the Inputs tab.")
         elif not files:
             self.run_note.setText("Add the files to run on in the Inputs tab.")
         else:
@@ -1715,7 +2510,7 @@ class WorkflowPage(QWidget):
         self._update_head()
 
     def status_text(self) -> str:
-        return f"Workflow {self.wf.name}: {len(self.wf.nodes)} steps, {len(self.files)} file(s)."
+        return f"Workflow {self.wf.name}: {len(self.wf.nodes)} steps, {len(self.doc.rows)} file(s)."
 
     def open_output_folder(self) -> None:
         f = self.current_file()
@@ -1735,7 +2530,8 @@ class WorkflowPage(QWidget):
         c = self._cache()
         size = c.size()
         c.clear()
-        self.states = {}
+        for d in self.docs:
+            d.states = {}
         self._refresh_cards()
         self.ctx.toast(f"Workflow cache cleared ({size / 1024 ** 2:.0f} MB).", "success")
 
@@ -1752,14 +2548,21 @@ class WorkflowPage(QWidget):
     def retheme(self, theme) -> None:
         self.theme = theme
         self.view.set_theme(theme)
+        self.backdrop.apply()                      # each theme keeps its own canvas colour
         self.stage.set_theme(theme)
         self.queue.retheme(theme)
         self.library.retheme(theme)
         self.btn_vary.setIcon(icon("dice", theme["text-2"], 16))
+        apply_icon(self.btn_add_doc, theme)
+        for i in range(self.doc_tabs.count()):
+            b = self.doc_tabs.tabButton(i, QTabBar.RightSide)
+            if b is not None:
+                apply_icon(b, theme)
         self.run_icon.setPixmap(icon("pipeline", theme["accent-text"], 15).pixmap(15, 15))
         self._apply_fold()
         self._refresh_cards()
         self._show_inspector()
+        self._sync_tabs()
 
     def set_art(self, art: str) -> None:
         self.stage.set_art(art)

@@ -60,7 +60,8 @@ later for Melt and a few Remesh methods, and a [GPU depth runtime](docs/TOOLS.md
 Photo Hatching. The app's Setup page shows what is missing and how to add it.
 
 No model at hand? The built-in [model catalogue](docs/TOOLS.md#the-model-catalogue) has about 130 to try: natural heads, busts,
-statues, animals, skulls, masks and shapes, all free to use.
+statues, animals, skulls, masks and shapes, all free to use. It is one half of the [Library](docs/TOOLS.md#the-library);
+the other keeps your own models, images, DEMs and drawings at hand, with previews, tags and search.
 
 The app ships no presets: every tool starts from its defaults. The free
 [Basic preset pack](https://atlas-toolkit.org/presets/) gives each tool a tuned starting point; drop the file on the
@@ -268,8 +269,8 @@ surface where it can and rebuilds only if it must.
 <img src="docs/images/readme/mesh-crop.webp" alt="David cropped by a sphere, its cut closed by the sphere's surface" width="100%">
 
 **[Shape Crop](docs/SHAPE_CROP.md)**<br>
-Keeps the part of a model inside a box, sphere, cylinder or pyramid you move, turn and size live; or cuts it away,
-adds the shape, or keeps both remainders. Quick on scans of millions of faces.
+Keeps the part of a model inside a box, sphere, prism, Platonic or faceted solid, or any model, moved and sized live;
+or cuts it away, adds the shape, or keeps both remainders. Quick on scans of millions of faces.
 </td>
 <td width="50%"></td>
 </tr>
@@ -582,6 +583,11 @@ transforms.
 
 - **[Tools and user guide](docs/TOOLS.md):** every tool in depth, presets, shortcuts, the files the app keeps.
 - **[Workflows](docs/TOOLS.md#workflows):** chain tools into one visual pipeline and run it over many files.
+- **[Projects](docs/PROJECTS.md):** save the whole session (tools, files, settings, the workflows) and open it again.
+- **[The Library](docs/TOOLS.md#the-library):** your own models, images, DEMs and drawings beside the catalogue,
+  sorted and searched by their numbers, with a lying-down scan stood upright in a few clicks.
+- **In the app:** the About window (ⓘ) has a **Guide** to each part of the app and, for every tool, a table of its
+  settings.
 - **[Command line](docs/TOOLS.md#command-line):** the same tools and settings, for scripts and batches.
 - **[Building](docs/BUILDING.md)**, **[packaging](docs/PACKAGING.md)**, **[adding a tool](docs/ADDING_A_TOOL.md)** and
   **[adding a catalogue model](docs/CATALOGUE.md)**.

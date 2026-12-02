@@ -45,10 +45,11 @@ def same_file_key(text: str) -> str:
 
 
 FORMAT = "atlas-toolkit.workflow"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2                   # 2: steps can be off or bypassed (a file with every step on is still written as 1)
 EXT = ".atlasflow"
 MAIN = "in"                          # the main input port of a tool or save node
 INPUT, TOOL, SAVE = "input", "tool", "save"
+ON, OFF, BYPASS = "on", "off", "bypass"   # a node's state: runs, does not run (nor what follows), passes its input on
 DEFAULT_LIMIT_GB = 5.0
 PARTIAL_AGE_S = 6 * 3600       # a step's partial cache folder older than this was left by a killed worker
 NAME_FIELDS = ("name", "stem", "workflow", "node")
@@ -83,10 +84,13 @@ class Node:
     folder: str = ""
     name: str = "{name}"                         # save nodes: file name, without extension
     pos: tuple = (0.0, 0.0)
+    state: str = ON                              # on | off | bypass (tool steps only): see activity()
 
     def to_dict(self) -> dict:
         d = {"id": self.id, "type": self.type, "label": self.label, "pos": [round(float(self.pos[0]), 1),
                                                                             round(float(self.pos[1]), 1)]}
+        if self.state != ON:
+            d["state"] = self.state
         if self.type == TOOL:
             d.update(tool=self.tool, tool_version=self.tool_version, values=dict(self.values), format=self.format)
         elif self.type == INPUT:
@@ -101,6 +105,8 @@ class Node:
         n = cls(**known)
         n.pos = tuple(float(x) for x in (d.get("pos") or (0, 0)))[:2]
         n.values = dict(d.get("values") or {})
+        if n.state not in (ON, OFF, BYPASS) or (n.state == BYPASS and n.type != TOOL):
+            n.state = ON                         # only a tool step passes its input on
         return n
 
 
@@ -136,6 +142,9 @@ class Workflow:
     edges: list = field(default_factory=list)    # [Edge]
     exposed: list = field(default_factory=list)  # [(node id, parameter key)] shown on the workflow panel
     toolkit: str = ""                            # toolkit version that saved it
+    per_file: dict = field(default_factory=dict) # batch file -> step id -> {key: JSON value}: that file's own
+                                                 # settings over the step's (its Aim, a spacing of its own …).
+                                                 # Kept in drafts and projects; a library save leaves it out
 
     # ------------------------------------------------------------------ editing
     def new_id(self, prefix: str = "n") -> str:
@@ -154,6 +163,55 @@ class Workflow:
         self.nodes.pop(node_id, None)
         self.edges = [e for e in self.edges if node_id not in (e.src, e.dst)]
         self.exposed = [x for x in self.exposed if x[0] != node_id]
+        for steps in self.per_file.values():
+            steps.pop(node_id, None)
+        self.per_file = {f: steps for f, steps in self.per_file.items() if steps}
+
+    # ------------------------------------------------------------------ each file's own settings
+    def own(self, file: str, node_id: str) -> dict:
+        """The settings `file` has of its own for a step ({} : the step's own for every key)."""
+        key = _own_key(self.per_file, file)
+        return dict(self.per_file.get(key, {}).get(node_id, {})) if key is not None else {}
+
+    def set_own(self, file: str, node_id: str, values: dict) -> None:
+        """Give `file` these own settings for a step (JSON values), on top of what it had."""
+        key = _own_key(self.per_file, file) or file
+        steps = self.per_file.setdefault(key, {})
+        steps[node_id] = {**steps.get(node_id, {}), **values}
+
+    def drop_own(self, file: str | None, node_id: str, keys=None) -> None:
+        """Back to the step's settings: of one file (None: of every file), for `keys` (None: all of them)."""
+        files = list(self.per_file) if file is None else [k for k in [_own_key(self.per_file, file)] if k]
+        for f in files:
+            steps = self.per_file.get(f, {})
+            if node_id in steps:
+                if keys is None:
+                    steps.pop(node_id)
+                else:
+                    for k in keys:
+                        steps[node_id].pop(k, None)
+                    if not steps[node_id]:
+                        steps.pop(node_id)
+            if not steps:
+                self.per_file.pop(f, None)
+
+    def own_file_key(self, file: str) -> str | None:
+        """How `file` is named in per_file (None: it has no settings of its own)."""
+        return _own_key(self.per_file, file)
+
+    def forget_file(self, file: str) -> None:
+        key = _own_key(self.per_file, file)
+        if key is not None:
+            self.per_file.pop(key, None)
+
+    def batch_steps(self) -> set:
+        """The tool steps a batch file reaches: the ones a file can have settings of its own for."""
+        ins = {n.id for n in self.batch_inputs()}
+        out = set()
+        for nid, n in self.nodes.items():
+            if n.type == TOOL and self.ancestors([nid]) & ins:
+                out.add(nid)
+        return out
 
     def connect(self, src: str, dst: str, port: str = MAIN) -> Edge:
         """Join src's output to a port of dst, replacing the edge that was on that port. Loops are refused."""
@@ -241,13 +299,28 @@ class Workflow:
             return ends | self.ancestors(ends)
         return self.ancestors([target]) | ({target} if action != "prepare" else set())
 
+    def active(self, keep: str | None = None) -> "Workflow":
+        """The graph a run uses: steps that are off and everything after them left out, bypassed steps cut out with
+        their input wired to the steps they fed. Node ids stay, so issues and events still point at the user's cards.
+        `keep` counts as on (previewing or aiming that step). Every step on: the same workflow."""
+        return _active(self, keep)[0]
+
     # ------------------------------------------------------------------ files
-    def to_dict(self) -> dict:
+    def to_dict(self, per_file: bool = True) -> dict:
+        """The document. per_file=False leaves out the files' own settings (a library file names no files)."""
         from ..version import __version__
-        return {"format": FORMAT, "version": FORMAT_VERSION, "name": self.name, "description": self.description,
-                "toolkit": __version__, "nodes": [n.to_dict() for n in self.nodes.values()],
-                "edges": [{"from": e.src, "to": e.dst, "port": e.port} for e in self.edges],
-                "exposed": [{"node": n, "key": k} for n, k in self.exposed]}
+        # version 2 only when a step is off or bypassed: an older reader would run it, so it must refuse the file
+        version = FORMAT_VERSION if any(n.state != ON for n in self.nodes.values()) else 1
+        d = {"format": FORMAT, "version": version, "name": self.name, "description": self.description,
+             "toolkit": __version__, "nodes": [n.to_dict() for n in self.nodes.values()],
+             "edges": [{"from": e.src, "to": e.dst, "port": e.port} for e in self.edges],
+             "exposed": [{"node": n, "key": k} for n, k in self.exposed]}
+        own = {f: {nid: dict(v) for nid, v in steps.items() if nid in self.nodes and v}
+               for f, steps in self.per_file.items()}
+        own = {f: steps for f, steps in own.items() if steps}
+        if per_file and own:
+            d["per_file"] = own
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "Workflow":
@@ -264,6 +337,15 @@ class Workflow:
             if ed.get("from") in wf.nodes and ed.get("to") in wf.nodes:
                 wf.edges.append(Edge(ed["from"], ed["to"], ed.get("port") or MAIN))
         wf.exposed = [(x["node"], x["key"]) for x in d.get("exposed", []) if x.get("node") in wf.nodes]
+        own = d.get("per_file")
+        if isinstance(own, dict):
+            for f, steps in own.items():
+                if not isinstance(steps, dict):
+                    continue
+                kept = {nid: dict(v) for nid, v in steps.items()
+                        if nid in wf.nodes and wf.nodes[nid].type == TOOL and isinstance(v, dict) and v}
+                if kept:
+                    wf.per_file[str(f)] = kept
         return wf
 
     def copy(self) -> "Workflow":
@@ -302,12 +384,158 @@ def saved_name(path) -> str:
 
 
 def save(wf: Workflow, path) -> Path:
+    """Save to the library: the workflow alone, without the files' own settings (they belong to the session and
+    its project, and name files on this computer)."""
     from .settings import _write
     path = Path(path)
     if path.suffix.lower() != EXT:
         path = path.with_name(path.name + EXT)
-    _write(path, wf.to_dict())
+    _write(path, wf.to_dict(per_file=False))
     return path
+
+
+def _own_key(per_file: dict, file) -> str | None:
+    """The key `file` has in a per-file table: as written, else the same file named another way (case, slashes)."""
+    if not file:
+        return None
+    file = str(file)
+    if file in per_file:
+        return file
+    want = same_file_key(os.path.normpath(file))
+    return next((k for k in per_file if same_file_key(os.path.normpath(k)) == want), None)
+
+
+def for_file(wf: Workflow, file) -> Workflow:
+    """`wf` as it runs on `file`: each step's settings with that file's own on top (the same `wf` when it has
+    none). Runs, previews, Aim and the cache all go through this, so one file's settings never reach another."""
+    key = _own_key(wf.per_file, file)
+    if key is None:
+        return wf
+    out = wf.copy()
+    for nid, own in wf.per_file[key].items():
+        node = out.nodes.get(nid)
+        if node is not None and node.type == TOOL:
+            node.values = {**node.values, **own}
+    out.per_file = {}
+    return out
+
+
+# ============================================================================ on, off and bypass
+
+def activity(wf: Workflow, keep: str | None = None) -> tuple[dict, dict]:
+    """Which nodes a run leaves out: (off, through).
+
+    off: node -> the node that turned it off (itself, or a step before it). A node is off when it is turned off, or
+    when anything that feeds it (main or side input) is off: a step never quietly runs without a file it was given.
+    through: bypassed step -> the node whose file it passes on (through other bypassed steps). A bypassed step
+    ignores its side inputs; one with nothing coming in is off. `keep` counts as on. A loop: nothing is left out
+    (Check reports the loop)."""
+    try:
+        order = wf.order()
+    except WorkflowError:
+        return {}, {}
+    off: dict = {}
+    through: dict = {}
+    for nid in order:
+        n = wf.nodes[nid]
+        state = ON if nid == keep else n.state
+        if state == OFF:
+            off[nid] = nid
+            continue
+        if state == BYPASS and n.type == TOOL:
+            main = wf.edge_into(nid)
+            if main is None:
+                off[nid] = nid
+            elif main.src in off:
+                off[nid] = off[main.src]
+            else:
+                through[nid] = through.get(main.src, main.src)
+            continue
+        for e in wf.edges_into(nid):
+            if e.src in off:
+                off[nid] = off[e.src]
+                break
+    return off, through
+
+
+def _active(wf: Workflow, keep: str | None = None, found: tuple | None = None) -> tuple[Workflow, dict, dict, dict]:
+    """(the active graph, via {(dst, port): bypassed step whose input now feeds it}, off, through): see active()."""
+    off, through = found if found is not None else activity(wf, keep)
+    if not off and not through:
+        return wf, {}, off, through
+    out = Workflow(name=wf.name, description=wf.description, toolkit=wf.toolkit,
+                   per_file=json.loads(json.dumps(wf.per_file)))
+    for nid, n in wf.nodes.items():
+        if nid in off or nid in through:
+            continue
+        copy = Node.from_dict(json.loads(json.dumps(n.to_dict())))
+        copy.state = ON                          # the graph is already resolved: another pass leaves it as it is
+        out.nodes[nid] = copy
+    via: dict = {}
+    for e in wf.edges:
+        if e.dst not in out.nodes:
+            continue
+        src = through.get(e.src, e.src)
+        if src not in out.nodes:
+            continue
+        out.edges.append(Edge(src, e.dst, e.port))
+        if e.src in through:
+            via[(e.dst, e.port)] = e.src
+    out.exposed = [x for x in wf.exposed if x[0] in out.nodes]
+    return out, via, off, through
+
+
+def _gives(kind, ext) -> str:
+    return ext or KINDS.get(kind, ("", kind or "?"))[1]
+
+
+def _a_file(kind, ext) -> str:
+    """A file as a sentence names it: "a mesh", "an SVG", "a .ply file"."""
+    if ext:
+        return f"a {ext} file"
+    return {"svg": "an SVG", "mesh": "a mesh", "image": "an image"}.get(kind, "a file")
+
+
+def _kind_word(kind) -> str:
+    return {"svg": "SVG", "mesh": "mesh", "image": "image"}.get(kind, kind or "file")
+
+
+def _takes(port: "Port") -> str:
+    return " ".join(port.exts) if port.exts else KINDS.get(port.kind, ("", port.kind))[1]
+
+
+def bypass_problem(wf: Workflow, nid: str, reg) -> str | None:
+    """Why this step cannot be bypassed (None: it can). Bypassed, it hands its input to the steps it fed, so each of
+    them (through other bypassed steps) must take that file: a mesh → mesh or SVG → SVG step always can, a mesh → SVG
+    step only when what follows takes a mesh."""
+    n = wf.nodes.get(nid)
+    if n is None or n.type != TOOL:
+        return "Only a tool step can be bypassed."
+    main = wf.edge_into(nid)
+    if main is None:
+        return "Nothing comes into this step to pass on."
+    _off, through = activity(wf)
+    src = wf.nodes[through.get(main.src, main.src)]
+    kind, ext = output_kind(src, reg), output_ext(src, reg)
+    todo, seen = [nid], set()
+    while todo:
+        cur = todo.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        for e in wf.edges_from(cur):
+            d = wf.nodes[e.dst]
+            if d.state == OFF:
+                continue                         # it takes nothing
+            if d.state == BYPASS and d.type == TOOL:
+                if e.port == MAIN:               # it passes the file on in turn; its side inputs are ignored
+                    todo.append(e.dst)
+                continue
+            p = next((x for x in ports(d, reg) if x.key == e.port), None)
+            if p is not None and not compatible(p, kind, ext):
+                return (f"Bypassed, it would hand {label_of(d, reg)} {_a_file(kind, ext)}, but {p.label} takes {_takes(p)}. "
+                        "Turn it off instead.")
+    return None
 
 
 # ============================================================================ nodes and tools
@@ -409,7 +637,7 @@ def node_values(node: Node, tool):
 def seeds(wf: Workflow, reg) -> list[tuple[str, str]]:
     """(step id, parameter key) of every Seed in the steps a run needs: what a new variation draws again."""
     out = []
-    for nid in sorted(wf.needed()):
+    for nid in sorted(wf.active().needed()):
         n = wf.nodes[nid]
         tool = reg.tools.get(n.tool) if n.type == TOOL else None
         if tool is not None:
@@ -426,6 +654,7 @@ def reseeded(wf: Workflow, reg, rng=None) -> tuple[Workflow, dict]:
     for nid, key in seeds(wf, reg):
         value = rng.randint(0, 99999)                  # the range of the inspector's dice
         out.nodes[nid].values[key] = value
+        out.drop_own(None, nid, [key])                 # a variation draws the seed anew for every file
         drawn.setdefault(nid, {})[key] = value
     return out, drawn
 
@@ -436,9 +665,48 @@ def _template_fields(template: str) -> list[str]:
     return re.findall(r"\{(\w*)\}", template)
 
 
-def check(wf: Workflow, reg) -> list[Issue]:
-    """Everything that would stop the workflow (errors) or surprise you (warnings), before it runs."""
+def check(wf: Workflow, reg, keep: str | None = None) -> list[Issue]:
+    """Everything that would stop the workflow (errors) or surprise you (warnings), before it runs. Steps that are off
+    and everything after them are left out (their settings stop nothing); a bypassed step is checked for the file it
+    passes on. `keep` counts as on (a preview or Aim of that step)."""
+    if not wf.nodes:
+        return [Issue("error", "The workflow is empty: add an input, a tool and a Save.")]
+    off, through = activity(wf, keep)
+    if not off and not through:
+        return _check_graph(wf, reg)
+    view, via, _off, _through = _active(wf, keep, (off, through))
     issues: list[Issue] = []
+    for nid, n in wf.nodes.items():
+        if n.type != TOOL or n.state != BYPASS or nid == keep:
+            continue
+        if nid in off:
+            if off[nid] == nid:
+                issues.append(Issue("warning", "Bypassed, but nothing comes into it: the steps after it are off.", nid))
+            continue
+        problem = bypass_problem(wf, nid, reg)
+        tool = reg.tools.get(n.tool)
+        if problem:
+            issues.append(Issue("error", problem, nid))
+        elif tool is not None and tool.inputs.kind and tool.inputs.kind != tool.output.kind and wf.edges_from(nid):
+            issues.append(Issue("warning", f"Bypassed: the steps after it get its {_kind_word(tool.inputs.kind)} input, "
+                                           f"not {_kind_word(tool.output.kind)}.", nid))
+    issues += _check_graph(view, reg, wf, via)
+    n_off = sum(1 for nid, n in wf.nodes.items() if n.state == OFF and nid != keep)
+    saves = wf.saves()
+    live = [s for s in saves if s.id not in off]
+    if live and (n_off or through):
+        parts = ([f"{n_off} step{' is' if n_off == 1 else 's are'} off"] if n_off else []) + \
+                ([f"{len(through)} {'is' if len(through) == 1 else 'are'} bypassed"] if through else [])
+        issues.append(Issue("warning", f"{' and '.join(parts)}: this run writes {len(live)} of {len(saves)} "
+                                       f"Save{'' if len(saves) == 1 else 's'}."))
+    return issues
+
+
+def _check_graph(wf: Workflow, reg, original: Workflow | None = None, via: dict | None = None) -> list[Issue]:
+    """Check one graph: the workflow, or its active graph (`original` is then the user's, `via` the edges that a
+    bypassed step's input now feeds)."""
+    issues: list[Issue] = []
+    via = via or {}
 
     def err(msg, node="", port=""):
         issues.append(Issue("error", msg, node, port))
@@ -446,8 +714,13 @@ def check(wf: Workflow, reg) -> list[Issue]:
     def warn(msg, node="", port=""):
         issues.append(Issue("warning", msg, node, port))
 
+    def had_next(nid) -> bool:
+        """Did this node feed something that is off now?"""
+        return original is not None and bool(original.edges_from(nid))
+
     if not wf.nodes:
-        err("The workflow is empty: add an input, a tool and a Save.")
+        err("Every step is off: turn on the steps to run." if original is not None else
+            "The workflow is empty: add an input, a tool and a Save.")
         return issues
     try:
         order = wf.order()
@@ -459,7 +732,9 @@ def check(wf: Workflow, reg) -> list[Issue]:
         err("Only one input can take the files of a run; make this one a fixed file.", n.id)
     saves = wf.saves()
     if not saves:
-        err("Nothing is saved: add a Save after the step you want on disk.")
+        err("Every Save is off, or comes after a step that is off: nothing would be saved."
+            if original is not None and original.saves() else
+            "Nothing is saved: add a Save after the step you want on disk.")
     feeds_save = wf.ancestors([n.id for n in saves])
     try:
         from .runtimes import missing
@@ -479,7 +754,8 @@ def check(wf: Workflow, reg) -> list[Issue]:
                 elif not Path(n.path).is_file():
                     err(f"File not found: {n.path}", nid)
             if not wf.edges_from(nid):
-                warn("This input is not connected to anything.", nid)
+                warn("Everything after this input is off." if had_next(nid) else
+                     "This input is not connected to anything.", nid)
             continue
         if n.type == SAVE:
             if wf.edge_into(nid) is None:
@@ -531,10 +807,9 @@ def check(wf: Workflow, reg) -> list[Issue]:
                 continue
             src = wf.nodes[e.src]
             kind, ext = output_kind(src, reg), output_ext(src, reg)
-            if not compatible(port, kind, ext):
-                gives = ext or KINDS.get(kind, ("", kind or "?"))[1]
-                takes = " ".join(port.exts) if port.exts else KINDS.get(port.kind, ("", port.kind))[1]
-                err(f"{label_of(src, reg)} gives {gives}, but {port.label} takes {takes}.", nid, port.key)
+            if not compatible(port, kind, ext) and (nid, port.key) not in via:   # via: told on the bypassed step
+                err(f"{label_of(src, reg)} gives {_gives(kind, ext)}, but {port.label} takes {_takes(port)}.", nid,
+                    port.key)
             if port.side and vals is not None and not tool.param(port.key).visible(vals):
                 warn(f"{port.label} is connected but not used with these settings.", nid, port.key)
         if vals is not None:
@@ -542,9 +817,12 @@ def check(wf: Workflow, reg) -> list[Issue]:
                 if isinstance(p, Choice) and p.options_from and p.visible(vals):
                     warn(f"{p.label} depends on this step's input: it is checked when the step runs.", nid)
         if not wf.edges_from(nid):
-            warn("This step's result is not saved or used: it will be skipped.", nid)
+            warn("The steps after it are off: it is skipped." if had_next(nid) else
+                 "This step's result is not saved or used: it will be skipped.", nid)
         elif nid not in feeds_save:
-            warn("This step leads to no Save: it will be skipped.", nid)
+            warn("The Saves after it are off: it is skipped." if original is not None and nid in
+                 original.ancestors([s.id for s in original.saves()]) else
+                 "This step leads to no Save: it will be skipped.", nid)
 
     seen: dict = {}
     for n, name in planned_names(wf, reg).items():
@@ -554,6 +832,30 @@ def check(wf: Workflow, reg) -> list[Issue]:
         if k in seen:
             err(f"Two Saves write the same file ({name}); change one file name.", n)
         seen[k] = n
+
+    # each file's own settings: checked as that file's run will use them
+    steps_of_batch = wf.batch_steps() if wf.per_file else set()
+    for f, steps in wf.per_file.items():
+        fname = saved_path(f).name
+        for nid, own in steps.items():
+            n = wf.nodes.get(nid)
+            tool = reg.tools.get(n.tool) if n is not None and n.type == TOOL else None
+            if tool is None or nid not in steps_of_batch:
+                continue
+            gone = sorted(set(own) - {p.key for p in tool.param_list})
+            if gone:
+                warn(f"{fname}: its own {', '.join(gone)} {'are' if len(gone) > 1 else 'is'} no longer in "
+                     f"{tool.name} and ignored.", nid)
+            try:
+                vals = tool.values({**n.values, **own})
+            except ParamError as e:
+                err(f"{fname}: {label_of(n, reg)}: {e}", nid)
+                continue
+            for p in tool.param_list:
+                v = vals.get(p.key)
+                if isinstance(p, FileRef) and p.key in own and v and p.visible(vals) and not Path(v).is_file() \
+                        and wf.edge_into(nid, p.key) is None:
+                    err(f"{fname}: {p.label}: file not found ({v}).", nid, p.key)
     return issues
 
 
@@ -581,7 +883,9 @@ def save_name(wf: Workflow, node: Node, incoming: str, batch_stem: str, from_lab
 
 
 def planned_names(wf: Workflow, reg, batch_name: str = "input") -> dict:
-    """Save node -> file name, from the chain of tool templates (AUTO values stay 'auto'); best effort, no files."""
+    """Save node -> file name, from the chain of tool templates (AUTO values stay 'auto'); best effort, no files.
+    Only the Saves a run writes, through the steps it runs (a bypassed step adds nothing to the name)."""
+    wf = wf.active()
     names: dict = {}
     try:
         order = wf.order()
@@ -774,10 +1078,19 @@ def run_workflow(wf: Workflow, batch_file, emit, cancelled, *, reg=None, action:
         from .registry import registry
         reg = registry()
     cache = cache or WorkflowCache()
-    needed = wf.needed(action, target if action != "run" else None)
-    problems = [i for i in errors(check(wf, reg)) if (i.node in needed if action != "run" else True)]
+    wf = for_file(wf, batch_file) if batch_file else wf     # this file's own settings over the steps'
+    keep = target if action != "run" else None              # a step previewed or aimed at counts as on
+    off, through = activity(wf, keep)
+    if keep is not None and keep in off:
+        raise WorkflowError(f"Turn on {label_of(wf.nodes[off[keep]], reg)} first: it comes before this step.")
+    view = _active(wf, keep, (off, through))[0]
+    needed = view.needed(action, keep)
+    relevant = needed | {b for b in through if keep is not None and wf.reaches(b, keep)}
+    problems = [i for i in errors(check(wf, reg, keep)) if (i.node in relevant if action != "run" else True)]
     if problems:
         raise WorkflowError("; ".join(i.message for i in problems[:4]))
+    n_off = sum(1 for nid, n in wf.nodes.items() if n.state == OFF and nid != keep)
+    wf = view                                               # from here on: the steps that run, as they are wired
     order = wf.order(needed)
     batch = Path(batch_file).resolve() if batch_file else None
     if wf.batch_inputs() and batch is None and any(n.id in needed for n in wf.batch_inputs()):
@@ -945,6 +1258,8 @@ def run_workflow(wf: Workflow, batch_file, emit, cancelled, *, reg=None, action:
                 preview = None
     stats = [Stat("steps", "Steps run", ran), Stat("cached", "From cache", hits), Stat("saved", "Saved", len(saved))]
     head = f"{wf.name}  ·  {batch.name if batch else 'fixed inputs'}  ·  {secs:.1f} s"
+    head += f"  ·  {n_off} off" if n_off else ""
+    head += f"  ·  {len(through)} bypassed" if through else ""
     return Result(outputs=saved, stats=stats, report="\n\n".join([head] + reports), preview=preview,
                   status=f"Saved {len(saved)}" if saved else "Nothing saved",
                   data={"nodes": states, "seconds": secs})

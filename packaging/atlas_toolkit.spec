@@ -112,6 +112,9 @@ else:
                    "NSHighResolutionCapable": True,
                    "LSApplicationCategoryType": "public.app-category.graphics-design",
                    "UTExportedTypeDeclarations": [{
+                       "UTTypeIdentifier": "org.atlastoolkit.project", "UTTypeDescription": "Atlas Toolkit project",
+                       "UTTypeConformsTo": ["public.json"],
+                       "UTTypeTagSpecification": {"public.filename-extension": ["atlasproject"]}}, {
                        "UTTypeIdentifier": "org.atlastoolkit.workflow", "UTTypeDescription": "Atlas Toolkit workflow",
                        "UTTypeConformsTo": ["public.json"],
                        "UTTypeTagSpecification": {"public.filename-extension": ["atlasflow"]}}, {
@@ -122,6 +125,8 @@ else:
                        "UTTypeConformsTo": ["public.zip-archive"],
                        "UTTypeTagSpecification": {"public.filename-extension": ["atlaspack"]}}],
                    "CFBundleDocumentTypes": [
+                       {"CFBundleTypeName": "Atlas Toolkit project", "CFBundleTypeRole": "Editor",
+                        "LSHandlerRank": "Owner", "LSItemContentTypes": ["org.atlastoolkit.project"]},
                        {"CFBundleTypeName": "Atlas Toolkit workflow", "CFBundleTypeRole": "Editor",
                         "LSHandlerRank": "Owner", "LSItemContentTypes": ["org.atlastoolkit.workflow"]},
                        {"CFBundleTypeName": "Atlas Toolkit presets", "CFBundleTypeRole": "Viewer",

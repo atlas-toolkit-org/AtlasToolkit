@@ -31,7 +31,7 @@ import numpy as np
 from atlas_toolkit.geom.svgout import Layer, dashed, join_segments, order_polylines, simplify_all, travel  # noqa: F401
 
 from . import hidden as hl
-from atlas_toolkit.geom.camera import NEAR, Camera, Frame, camera_from, frame_for  # noqa: F401
+from atlas_toolkit.geom.camera import NEAR, Camera, Frame, camera_from, frame_for, frame_of  # noqa: F401
 from .model import Model
 
 RED, BLUE = "#ff0000", "#0000ff"          # plotter.vision's download colours
@@ -202,7 +202,7 @@ def render(model: Model, p, progress=None, log=None, cancel=None) -> dict:
     log = log or (lambda *_: None)
     t = {}
     t0 = time.perf_counter()
-    frame = frame_for(p.paper, p.orientation, p.margin, (p.get("paper_width", 200.), p.get("paper_height", 200.)))
+    frame = frame_of(p)
     cam = camera_from(p)
     # Roll: the model turned about the line of sight; edges only, so the same as the camera turned (geom/camera)
     cam.roll = float(p.get("roll", 0.0) or 0.0)

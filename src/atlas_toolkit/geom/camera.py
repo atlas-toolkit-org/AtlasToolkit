@@ -173,6 +173,12 @@ def frame_for(paper: str, orientation: str, margin: float, custom: tuple | None 
     return Frame((W, H), (m, m, W - 2 * m, H - 2 * m))
 
 
+def frame_of(p) -> Frame:
+    """The paper frame a tool's values describe: paper (custom size included), orientation and margin."""
+    from atlas_toolkit.geom.paper import custom_of
+    return frame_for(p["paper"], p.get("orientation", "portrait"), float(p.get("margin", 0.0)), custom_of(p))
+
+
 def roll_screen(S: np.ndarray, roll: float) -> np.ndarray:
     """Screen points turned by `roll` degrees about the look-at axis, as a camera with roll sees them: the picture's
     right becomes right·cos + up·sin (the Hatch Maker's Roll)."""

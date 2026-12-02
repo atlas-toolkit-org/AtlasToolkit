@@ -10,7 +10,7 @@ from atlas_toolkit.core import (CAMERA_KEYS, CAMERA_NOTE, FRAME_KEYS, Bool, Floa
 TOOL = Tool(
     id="contour-lines",
     name="Contour Lines",
-    version="1.2.0",
+    version="1.2.1",
     category="mesh2svg", group="lines",
     icon="contours",
     action="Draw",
@@ -65,7 +65,7 @@ TOOL = Tool(
                       decimals=2, advanced=True,
                       help="A contour hidden for less than this is drawn straight through: one pen lift less."),
                 ),
-        Section("Paper", *paper_params("A3", "landscape", 25.0, custom=True)),
+        Section("Paper", *paper_params("A3", "landscape", 25.0)),
         Section("Pen",
                 Float("line_width", "Pen", 0.3, unit="mm", min=0.05, max=3.0, step=0.05, decimals=2),
                 Bool("optimise", "Order strokes to cut travel", True),

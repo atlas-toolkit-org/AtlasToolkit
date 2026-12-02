@@ -12,8 +12,9 @@ preset packs, loaded separately from the app; see [Presets](PRESETS.md).
 
 ## Tools
 
-**Shape Crop 0.1.0** keeps the part of a model inside a box, sphere, cylinder or pyramid that you move, turn and size
-in its Shape tab (handles, a rectangle drawn over the view, or numbers), with the crop shown live whatever the model's
+**Shape Crop 0.2.0** keeps the part of a model inside a shape that you move, turn and size in its Shape tab: a box,
+sphere, cylinder, a pyramid or prism of any number of sides, a Platonic solid, a faceted solid (from an even ball of
+faces to a chipped stone) or any closed model from a file (handles, a rectangle drawn over the view, or numbers), with the crop shown live whatever the model's
 size. **Cut away** removes the region instead; **Add the shape** unites model and shape (a plinth, a block) and **Both
 remainders** keeps the model without the shape and the shape without the model, as one file or two. Closed models get
 closed cuts (manifold3d booleans); open scans are clipped exactly along the shape and stay open. Sizes are % of the
@@ -26,7 +27,7 @@ Hatching, Stipple, FlowRep Sketch and Photo Hatching) save them the same way, as
 file per pen, or all on one pen. Dashed pens are drawn as real dashes, so the plotter draws them dashed. See
 [Pens](#pens-how-a-drawing-with-several-pens-is-saved).
 
-**Motion Sculpture 0.6.2** turns a still model into swept laminae or splintered bars, inspired by layered glass
+**Motion Sculpture 0.6.3** turns a still model into swept laminae or splintered bars, inspired by layered glass
 and wind-carved bronze sculptures. Stream, Pulse, Gust and Vortex fields stretch tapered wakes behind a retained
 leading silhouette. Seven presets, seeded irregularity, layer tilt, base hold, feathered regions and bounded
 conforming refinement. Final-geometry previews and signed STL/OBJ/PLY, original units, UI/CLI/Workflows;
@@ -126,7 +127,7 @@ with the same controls in UI, CLI and Workflows. Draw with Plotter Vision or Con
 See [Voxelize Fill methods, controls and drawing recipes](VOXELIZE_FILL.md) and
 [Cutaway blocks](workflows/voxel_fill_cutaway.atlasflow).
 
-**Image to Mesh 0.1.1** turns non-geographic photos, illustrations and grayscale heightmaps into faithful,
+**Image to Mesh 0.1.3** turns non-geographic photos, illustrations and grayscale heightmaps into faithful,
 smooth, faceted or terraced relief. Choose grayscale conversion or an RGB channel, adjust brightness, contrast,
 gamma, levels and smoothing, and preserve transparent silhouettes. Black is zero height and white is the
 requested relief; tonal changes are never stretched away. Neutral image rotation and the shared plate editor
@@ -135,7 +136,7 @@ See [preparation, height mapping and examples](IMAGE_TO_MESH.md),
 [Image Relief Contours](workflows/image_contours.atlasflow) and
 [Image Faceted Network](workflows/image_facets.atlasflow).
 
-**Raster DEM to Mesh 0.3.2** focuses on geographic numeric DEMs with a CRS in the source or override.
+**Raster DEM to Mesh 0.3.3** focuses on geographic numeric DEMs with a CRS in the source or override.
 Metric terrain scaling, masks, adaptive TIN, plate fitting and validated STL/OBJ/PLY exports remain available.
 Non-geographic heightmaps now use Image to Mesh; old heightmap workflow steps give a migration message.
 Both tools share physical layout, sampling, solid construction and the same UI/CLI/Workflow contract.
@@ -199,26 +200,26 @@ See [Surface Stripes](SURFACE_STRIPES.md) for controls, build instructions and l
 | **Bend** 0.1.0 | Mesh → mesh | new | Arc-length spine bending with transported sections, arcs/S-bends/waves, active range and anchors, spatial sweep and roll, local fold protection, conforming refinement and stage sequences. Signed `<name>_bend.stl` / OBJ / PLY. |
 | **Surface Texture** 0.2.0 | Mesh → mesh | new | Twelve offline CC0 heightmaps or custom PNG/TIFF to real surface relief; surface-following, cylindrical and triplanar mapping, feathered regions, a face budget spent worst-first, local collision protection and plotter presets. Signed `<name>_textured.stl` / OBJ / PLY. |
 | **Voxelize Fill** 0.1.0 | Mesh → mesh | new | Full volumetric occupancy as cubes, adaptive blocks or directional bars; joined boundaries, cutaways, exploded strata, depth bands and seeded erosion. Nine presets. Signed `<name>_voxel-fill.obj` (also PLY or triangulated STL). |
-| **Raster DEM to Mesh** 0.3.2 | Image → mesh | R 3d_DEM prototype | Geographic numeric DEM to faithful, smooth, faceted or terraced terrain. CRS, elevation units and masks; adaptive detail, plate sizing and validated printable solids or open drawing surfaces. `<name>_dem_solid.stl` / `<name>_dem_surface.stl` |
-| **Image to Mesh** 0.1.2 | Image → mesh | DEM heightfield foundation | Non-geographic photos and grayscale images to calibrated relief. Grayscale/channel selection, tonal preparation, alpha masks, neutral placement and seven presets; printable solids or open surfaces for pen drawings. `<name>_image_solid.stl` / `<name>_image_surface.stl` |
+| **Raster DEM to Mesh** 0.3.3 | Image → mesh | R 3d_DEM prototype | Geographic numeric DEM to faithful, smooth, faceted or terraced terrain. CRS, elevation units and masks; adaptive detail, plate sizing and validated printable solids or open drawing surfaces. `<name>_dem_solid.stl` / `<name>_dem_surface.stl` |
+| **Image to Mesh** 0.1.3 | Image → mesh | DEM heightfield foundation | Non-geographic photos and grayscale images to calibrated relief. Grayscale/channel selection, tonal preparation, alpha masks, neutral placement and seven presets; printable solids or open surfaces for pen drawings. `<name>_image_solid.stl` / `<name>_image_surface.stl` |
 | **Remesh/Decimate** 0.2.0 | Mesh → mesh | new | Constrained decimation, uniform/adaptive and directional triangles, aligned quads, native dual cells, planar dissolve and voxel rebuilding. Regional detail, source projection, measured surface error, ten presets. Signed `<name>_remesh.obj` (also PLY or triangulated STL). |
-| **[Shape Crop](SHAPE_CROP.md)** 0.1.0 | Mesh → mesh | new | Keeps the part of a model inside a box, sphere, cylinder or pyramid placed live in the Shape tab, cuts it away, adds the shape or keeps both remainders. Closed models get closed cuts; open scans are clipped exactly and stay open. Quick on millions of faces; no presets (placements belong to each model). Signed `<name>_crop.stl` (also OBJ or PLY). |
+| **[Shape Crop](SHAPE_CROP.md)** 0.2.0 | Mesh → mesh | new | Keeps the part of a model inside a box, sphere, cylinder, pyramid, prism, Platonic or faceted solid, or a model from a file, placed live in the Shape tab, cuts it away, adds the shape or keeps both remainders. Closed models get closed cuts; open scans are clipped exactly and stay open. Quick on millions of faces; no presets (placements belong to each model). Signed `<name>_crop.stl` (also OBJ or PLY). |
 | **[Plane Cut](PLANE_CUT.md)** 0.1.2 | Mesh → mesh | new | Trims or splits a model with a plane drawn and refined in the Plane tab: kept side, capped or open cut, both halves together or apart. Signed `<name>_plane-cut.stl` (also OBJ or PLY). |
 | **[Mirror](MIRROR.md)** 0.1.0 | Mesh → mesh | new | Reflects a whole model through a plane placed in the Plane tab; keeps the original or saves only the reflection, as one file or two. Signed `<name>_mirror.stl` (also OBJ or PLY). |
 | **[Repair Mesh](REPAIR_MESH.md)** 1.0.1 | Mesh → mesh | new | Fixes what stops the sculpting tools: back-to-back faces, crumbs, holes, non-manifold edges and bow-ties, wrongly wound or inside-out faces; rebuilds only if still not a solid. Before/after table and the tools it is ready for. Signed `<name>_repaired.ply` (also STL or OBJ). |
 | **[Pipe Fill](PIPE_FILL.md)** 0.1.1 | Mesh → mesh | new | Replaces a model with tubes throughout its interior: organic repulsive curves or orthogonal pipes with rounded elbows, strands or closed loops, solid or hollow; eight presets. Signed `<name>_pipes.stl` (also OBJ or PLY). |
-| **[Motion Sculpture](MOTION_SCULPTURE.md)** 0.6.2 | Mesh → mesh | new | A still model as swept laminae or splintered bars behind a kept leading silhouette: Stream, Pulse, Gust and Vortex fields, seven presets. Signed `<name>_motion.stl` (also OBJ or PLY). |
+| **[Motion Sculpture](MOTION_SCULPTURE.md)** 0.6.3 | Mesh → mesh | new | A still model as swept laminae or splintered bars behind a kept leading silhouette: Stream, Pulse, Gust and Vortex fields, seven presets. Signed `<name>_motion.stl` (also OBJ or PLY). |
 | **Line Simplify** 0.1.0 | SVG → SVG | new | Native distance-based or heap effective-area reduction, physical error cap, corner/reversal/length/area controls and conservative all-pen topology guards. `<name>_simplified.svg` |
 | **Overlap Cleaner** 1.2.1 | SVG → SVG | SVG Overlap Cleaner v1, SVG Join Paths v1/v2, svg_dedup | Cuts ink drawn twice, so every line is plotted once. Optional: join stroke ends, whole-duplicates mode, rect/circle/ellipse, stroke width as part of the pen. `<name>--nooverlap.svg` |
 | **Shape Cutter** 2.0 | SVG → SVG | svg_shape_cutter | Keeps the lines inside (or outside) a closed shape: the element or layer named “shape”, a chosen layer or another SVG. Every island and hole counts. `<name>_cutout.svg` |
-| **Shape Outline** 2.0 | SVG → SVG | SVG_Shape_outline_v1 | One closed outline around a drawing: an envelope that hugs the strokes (bridging gaps under N mm), a concave or a convex hull. All parts or the largest, optional holes, a margin in mm. Written alone on the same sheet (ready as the Shape Cutter's “Another SVG”) or as a new layer. `<name>_outline.svg` |
-| **Hatch Maker** 7.1.0 | Mesh → SVG | STL 3D Hatch Maker v2.1, v3, v5 | Draws a model through an orthographic camera aimed in the Aim tab: seven hatching styles, outlines and creases, hidden lines removed, cut at the paper's frame in mm, a pen each (saved as [Save pens as](#pens-how-a-drawing-with-several-pens-is-saved) asks), ordered to cut pen travel. `<name>_hatch.svg` |
-| **Plotter Vision** 1.7.0 | Mesh → SVG | plotter.vision (web app, reimplemented) | A model as the edges you can see through a perspective camera, aimed live in the Aim tab: drag to orbit, wheel for distance, 1-5 views, F fit; a light trace while you aim, the exact drawing with E. Edges flatter than an angle left out (0.01° = plotter.vision, a few degrees = clean quads, 30°+ = features; the Sketch preset is the Aim tab's look), lines where parts cross, optional decimation, depth pens, outline and hidden-line pens, red/blue stereo. `<name>_vision.svg` |
-| **Contour Lines** 1.2.0 | Mesh → SVG | new | A model as horizontal slices seen through a camera, hidden lines removed by ray casting: the melting and twisting heads' line language, for any model, without Blender. Spacing in mm on paper, converging lines tapered, strokes chained for few pen lifts. Draws a Twist or Melt stage set with one frame (same scale, position and slice heights on every plate). `<name>_contours.svg` |
-| **Sketch Hatching** 1.2.0 | Mesh → SVG | new | A model as an illustrator's pen sketch: lost-and-found outline, suggestive contours, valleys, creases, and hatching that follows the form in tone bands, with cast shadows and ambient occlusion; a focus point and a portrait light for a face. Two pens. `<name>_sketch.svg` |
-| **Stipple** 1.2 | Mesh → SVG | Digital divide's sphere (`projects/blender3d_project/digital_divide_1`) | A model in dots only: blue-noise stippling of its ray-cast light and shade, an empty highlight, edge darkening instead of an outline, a dot budget. `<name>_stipple.svg` |
-| **FlowRep Sketch** 0.3.1 | Mesh → SVG | new (FlowRep, Gori et al. 2017) | A model as a sparse network of curvature-aligned curves that describe its form, seen through a camera with hidden lines removed, plus an optional silhouette. Triangle meshes are remeshed into quads (Instant Meshes); quad-dominant OBJ/PLY keeps its topology. Descriptiveness sets how many curves remain (presets Clean, Detailed, Sparse; 25-30° suits organic models). As in the paper: only real sharp features become feature curves, side-by-side flowlines are decluttered (*Declutter parallel curves*), and no flowline ends in mid-air. Curves are smoothed between junctions (*Curve smoothing*), the silhouette is a smooth contour, and continuing strokes are joined. The 3D network is cached, so aiming again only redraws. `<name>_flowrep.svg` |
-| **Photo Hatching** 1.2.0 | Image → SVG | the DPT notebooks (a–d) in `google_colab` | Engraving-style hatching of a photo, guided by depth from a transformer (MiDaS 3.1 BEiT-L-512, DPT-Large or Depth Anything V2 Large on the GPU): strokes wrap the forms, ink density follows the tone, crossing layers only in the shadows, occlusion outlines. Also the notebooks' patches (mosaic) and depth contours, fixed. `<name>_photohatch.svg` |
+| **Shape Outline** 2.0.1 | SVG → SVG | SVG_Shape_outline_v1 | One closed outline around a drawing: an envelope that hugs the strokes (bridging gaps under N mm), a concave or a convex hull. All parts or the largest, optional holes, a margin in mm. Written alone on the same sheet (ready as the Shape Cutter's “Another SVG”) or as a new layer. `<name>_outline.svg` |
+| **Hatch Maker** 7.2.0 | Mesh → SVG | STL 3D Hatch Maker v2.1, v3, v5 | Draws a model through an orthographic camera aimed in the Aim tab: seven hatching styles, outlines and creases, hidden lines removed, cut at the paper's frame in mm, a pen each (saved as [Save pens as](#pens-how-a-drawing-with-several-pens-is-saved) asks), ordered to cut pen travel. `<name>_hatch.svg` |
+| **Plotter Vision** 1.7.1 | Mesh → SVG | plotter.vision (web app, reimplemented) | A model as the edges you can see through a perspective camera, aimed live in the Aim tab: drag to orbit, wheel for distance, 1-5 views, F fit; a light trace while you aim, the exact drawing with E. Edges flatter than an angle left out (0.01° = plotter.vision, a few degrees = clean quads, 30°+ = features; the Sketch preset is the Aim tab's look), lines where parts cross, optional decimation, depth pens, outline and hidden-line pens, red/blue stereo. `<name>_vision.svg` |
+| **Contour Lines** 1.2.1 | Mesh → SVG | new | A model as horizontal slices seen through a camera, hidden lines removed by ray casting: the melting and twisting heads' line language, for any model, without Blender. Spacing in mm on paper, converging lines tapered, strokes chained for few pen lifts. Draws a Twist or Melt stage set with one frame (same scale, position and slice heights on every plate). `<name>_contours.svg` |
+| **Sketch Hatching** 1.3.0 | Mesh → SVG | new | A model as an illustrator's pen sketch: lost-and-found outline, suggestive contours, valleys, creases, and hatching that follows the form in tone bands, with cast shadows and ambient occlusion; a focus point and a portrait light for a face. Two pens. `<name>_sketch.svg` |
+| **Stipple** 1.3 | Mesh → SVG | Digital divide's sphere (`projects/blender3d_project/digital_divide_1`) | A model in dots only: blue-noise stippling of its ray-cast light and shade, an empty highlight, edge darkening instead of an outline, a dot budget. `<name>_stipple.svg` |
+| **FlowRep Sketch** 0.4.0 | Mesh → SVG | new (FlowRep, Gori et al. 2017) | A model as a sparse network of curvature-aligned curves that describe its form, seen through a camera with hidden lines removed, plus an optional silhouette. Triangle meshes are remeshed into quads (Instant Meshes); quad-dominant OBJ/PLY keeps its topology. Descriptiveness sets how many curves remain (presets Clean, Detailed, Sparse; 25-30° suits organic models). As in the paper: only real sharp features become feature curves, side-by-side flowlines are decluttered (*Declutter parallel curves*), and no flowline ends in mid-air. Curves are smoothed between junctions (*Curve smoothing*), the silhouette is a smooth contour, and continuing strokes are joined. The 3D network is cached, so aiming again only redraws. `<name>_flowrep.svg` |
+| **Photo Hatching** 1.3.0 | Image → SVG | the DPT notebooks (a–d) in `google_colab` | Engraving-style hatching of a photo, guided by depth from a transformer (MiDaS 3.1 BEiT-L-512, DPT-Large or Depth Anything V2 Large on the GPU): strokes wrap the forms, ink density follows the tone, crossing layers only in the shadows, occlusion outlines. Also the notebooks' patches (mosaic) and depth contours, fixed. `<name>_photohatch.svg` |
 | **Cubic Replicator** 3.1 | Mesh → mesh | STL Cubic Replicator v2 | Copies of a model on a 3D grid, mirrored and turned at random (seeded). `<name>_replicated_3x3x1.stl` |
 | **Form Replicator** 1.0.3 | Mesh → mesh | new | Compose one model into planar/spatial crosses and stars, clock rings, rosettes, sea urchins, sunflower spirals, helices, toroidal wreaths, trefoil knots and Möbius bands. Aim, stretch, taper and roll copies with seeded variation; touching copies are always fused into solids. `<name>_forms_star2d.stl` |
 | **Grid Slicer** 3.2.0 | Mesh → mesh | cube_grid_slicer-v2 | Cuts a model into n × n × n capped blocks and pushes them apart; optionally shuffles them (blocks trade places, anywhere, in their layer or column) and shifts them at random. `<name>_grid3.stl` |
@@ -615,11 +616,19 @@ Mosaic.
 
 ## Using it
 
+The **Guide** in the About window (ⓘ) walks through each part of the app; this section has the details.
+
+- **Project** saves the whole session in one file (see [Projects](#projects)).
 - **Home** shows the tools. Drop files on it and it opens the tool that takes them (or asks which).
 - **A tool page:**
   - The **input queue** lists the files, each with its status and key numbers. The chevron left of **INPUTS** folds
     it and Report / Log away for a wider preview; a compact picker then selects the file, with its status beside it.
     The choice holds for every tool.
+  - **Tick the files to run.** Each file has a tick box, and only ticked files run: untick the ones that are
+    already fine to run just the others. The box in the list's header ticks all or none; right-click offers **Tick
+    only this file** (or the selected ones), Tick and Untick, and Space ticks or unticks the selected rows. With only
+    some ticked, Run counts them out of the whole: **Run · 2 / 5 files**. Unticked files can still be selected and
+    previewed. The ticks last for the session; a project does not keep them.
   - The **preview** shows the selected file: Before / After / Cut ink on paper for SVGs, the model in 3D for meshes.
     Wheel zooms, drag pans or orbits, double-click fits. The paper icon in the top bar switches paper and blueprint.
     A 3D view's **Display** menu (the sphere beside the face count) picks a style: Shaded, Shaded with edges, Hidden
@@ -634,12 +643,28 @@ Mosaic.
   - **SVG tools** analyse every file again as you change a setting.
   - **Mesh tools** have **Preview**, a dry run of the selected file. **Run** (or Clean, Cut, Draw…) writes every
     file. An output that exists is overwritten, or kept, as Setup says (below); originals are never changed.
+  - **Output** says where the files go (next to each input, or in a folder) and what they are called. **File name**
+    is the tool's own name (`{name}`, such as *head*_contours) until you type one of yours: `plot`, `{stem}_A3`,
+    `{name}_{date}`. Fields: `{name}` the tool's name for the file, `{stem}` the input's name, `{index}` its number in
+    the list, `{date}` today (2026-11-26), or a setting's key (`{seed}`). The extension is always the tool's or the
+    chosen format's, so `plot.svg` is `plot`. **Save as…** picks the folder and the name at once. One name for several
+    files numbers them in the list's order: `plot-1.svg`, `plot-2.svg` (`plot-01` … `plot-12` from ten files on); a
+    name with `{name}`, `{stem}` or `{index}` already differs per file. Two inputs that would still meet on one
+    file (the same name from two folders into one folder) are numbered too, and an output never lands on an input.
+    The line under the name shows what the selected file will be called, or what is wrong with the name (Run
+    waits until it is fixed). Setup's rule for files that exist applies to these names as well.
   - **Each file keeps its preview.** Preview one file, then another: both stay, and a preview still running goes
     on while you select or aim another file. A preview shows while its file's settings are the ones it was made
     with; after a change the file says *Outdated*, and going back to those settings (a preset, the same
     value again) shows it again at once. The last four previews of each file are kept.
 - **Mesh → SVG tools:** aim in the Aim tab (see [Aim](#aim-where-a-drawings-view-is-set)), then **Preview** or
   **Draw**; presets change the lines, never the view. The Input tab is for looking only.
+- **Paper:** every tool that lays a drawing out on paper offers the same sheets: A5 to A1, 30 × 40 and 50 × 70 cm,
+  Letter, Tabloid and the 9 × 12, 11 × 14 and 18 × 24 in art pads, and **Custom size**, which shows Width and Height
+  with a unit menu (mm or cm; inches in imperial). Width and height are as the sheet stands in portrait: Landscape
+  swaps them. **Setup › General › Units** chooses metric or imperial: the menu lists that system's sheets first, each
+  with its size in its units, and margins follow. Pen widths and spacings stay in mm. Settings are kept in mm, so a
+  preset or project reads the same whatever the units.
 - **Home** shows the tools as cards or as a one-line **List**; each section (Workflows, each tool category and its
   subgroups) folds under its header, and **Fold all** folds them together. Saved workflows show by their names.
 - **The tool list** groups the tools by category and subgroup, as the README does: click a header to fold or unfold it
@@ -651,7 +676,9 @@ Mosaic.
 - **Notices:** an amber ⚠ by a tool's name says it can be slow (a small clock in the lists). The ⓘ beside **Preview**
   says how a preview can differ from the final result.
 - A tool whose required program (Blender for Melt, the stripes helper) is missing is **faded** in every list, with an amber ⚠ and the reason in its tooltip; its page shows a notice under its name (Locate, Get, Setup guide) and Run waits. In Workflows its step turns amber at once. An optional program only adds a quiet note on the tool's page. The app looks again whenever its window comes back into focus.
-- **Activity** lists every run. Show an output, or open the tool again with the same file and settings.
+- **Activity** lists every run, from a tool, a workflow or the command line, with failed runs and their message.
+  Select one: **Show output** opens its folder, **Open with these settings** opens the tool again with the same file
+  and settings. **Clear history** empties the list; the files stay.
 - **Send output to** (right-click a saved file) chains tools, for example Replicator → Grid Slicer.
 - Dropping an SVG made by a tool back on that tool offers to restore the settings it was made with.
 
@@ -664,10 +691,16 @@ buttons above the list fold every group and switch to **icons only**, a narrow r
 lines. The button at the top left of the window (or `[`) hides the list. The Workflows step list works the same
 way. All of it is remembered.
 
+**The welcome window** opens with the app: a notice that Atlas is still under development, with **Leave feedback on GitHub**
+and **Support on Ko-fi**; the headlines of the latest versions; and tips, three at a time (each start shows the next
+three). **Don't show this window at start** turns it off, and **Setup › General › Welcome window** turns it on or off
+later. Search for *Welcome window* (or Help on macOS) to open it at any time. It stays away when the app is started to
+open something: a file, a tool, a page or a workflow.
+
 **Setup** (the gear, top right, or `Ctrl+,`): the app's own options, saved as they change.
 
 - **General:** the theme and artwork the app opens in (the last one used, dark, light or the system's), the interface
-  scale (next start), what opens at start (Home, or the tool or workflow it was closed on), asking before quitting
+  scale (next start), what opens at start (Home, or the tool or workflow it was closed on), the welcome window, asking before quitting
   during a run, the preview delay, and **New versions**: ask me, check once a day, or never check, with this
   version, when it last checked and **Check now** under it (see [Updates](#updates)).
 - **Outputs:** when an output file exists, for tools and workflows alike: **overwrite** without asking (the default),
@@ -689,15 +722,103 @@ way. All of it is remembered.
   **export / import** the options, every tool's settings and your own presets as one file (preset packs are not
   included), reset the options.
 
-**About** (ⓘ, top right): the toolkit and its version, the tools with their icons, the command line, the shortcuts,
-the changelog, credits, and **Copy diagnostics** for a bug report. **Check for updates** there asks at any time.
+**About** (ⓘ, top right, or **Guide** and **All tools** in the search box): the toolkit and its version; the
+**Guide**, a page for each part of the app (Project, Home, Tools, Workflows, Library, Activity) with what it is for,
+first steps, tips and its shortcuts, and a button that goes there; the **Tools**, every tool with its icon, version
+and summary, where **Settings** unfolds what the tool takes and writes and a table of its own settings (what each
+does, its values and its default; settings many tools share, such as Up, Front, Seed or Paper, are named under it);
+the command line, the shortcuts, the changelog, credits, and **Copy diagnostics** for a bug report. **Check for
+updates** there asks at any time. Each tab, guide page and settings table is made when it is first shown, so the
+window opens at once.
+
+### The Library
+
+The **Library** tab (after Workflows, **Ctrl+4**) keeps the files you work from in one place, in two sections kept
+apart: the **Atlas catalogue** of ready-made models (below), and **My assets**, your own 3D models, images, DEMs and
+SVG drawings. Every place a file is chosen opens it too: **Library…** beside a tool's inputs (or the link in its empty
+queue), the Library icon next to a file setting (Mesh Fusion's target, Dual's second mesh, a reference model),
+**Library…** in a workflow's Inputs tab or on a fixed-input step. A picker shows only what its tool takes (a DEM tool
+shows your DEMs; the catalogue appears for 3D tools).
+
+- **Adding:** drop files or folders on the Library, or **Add files…** / **Add folder…** (folders are searched with
+  their subfolders). Files stay where they are: the Library keeps a link to each, never a copy, and never changes or
+  deletes them (the one file it writes is an upright copy you ask for, below). On a tool page, right-click a file › **Add input to Library** or **Add output to Library** (an output
+  remembers the tool that made it).
+- **Types:** STL, OBJ, PLY, glTF and OFF are 3D models; PNG, JPEG, TIFF, BMP and WebP are images; a TIFF with a
+  coordinate reference system (a GeoTIFF) is a **DEM**; SVG files are drawings. The Type field in the details
+  changes it when the guess is wrong.
+- **Cards and details:** each asset gets a picture made once in the background (a clay render, the picture itself,
+  a hillshade, the drawing's lines) and a few numbers: triangles and size, pixels and bit depth, CRS, pixel size and
+  elevation range, sheet size and pens. The details give it a name of its own, **tags**, **notes** and a **star**.
+  With several chosen, the tags field shows the tags they all have: add or delete one there and it changes for all of
+  them; tags only some have are listed below it, **+ all** gives one to all, **× none** takes it from all. A line
+  typed in the notes and **Add to their notes** goes after the notes each one has. Name, type and star stay one
+  asset's own.
+- **Library folders:** All assets holds a tree of folders of your own (the files on disk never move): **New
+  folder…** in the rail, or right-click › New folder inside, Rename (F2), Move to, Remove folder from Library….
+  Drag cards onto a folder (or right-click › **Move to**) to put them there, drag a folder onto another or onto All
+  assets, drop files from disk onto a folder to add them there. Each asset sits in one folder or at the top. A folder
+  shows what it and its subfolders hold, and the search finds folder names too. Files you add go into the folder you are viewing; a
+  folder from disk asks whether its subfolders become Library folders or every file goes into that one. With a
+  folder chosen in the rail and no card chosen, the details are the folder's (its name can be changed there).
+- **Removing:** **Remove from Library** in the details (or Del) takes the chosen cards out of the Library. With no
+  card chosen and a Library folder chosen in the rail, it becomes **Remove folder from Library…**: after asking (it
+  says how many assets and subfolders go with it), the folder, its subfolders and their assets leave the Library,
+  and the rail shows the folder that held it. All assets, Favourites, Recently used and Missing are views of the
+  Library, never removed: with no card chosen the button is greyed. Picking a row in the rail never chooses a card
+  by itself, and a click on the row shown lets the chosen cards go, so the button always means what you see. The
+  files on disk never change.
+- **The rail's two sections fold:** click **ATLAS CATALOGUE** or **MY ASSETS** to fold or unfold it; the Library
+  remembers what was folded.
+- **Finding:** the rail has All assets, Favourites, Recently used and Missing; the bar picks a type (All, 3D models,
+  Images, DEMs, SVGs). **Search** looks through names, file names, folders, tags, notes and types; `type:dem`,
+  `tag:alps` and `ext:stl` narrow it. When the other section has matches too, a link says so ("Also 3 in My assets").
+- **Sorting:** the menu above the cards orders them, and the button beside it turns the direction (its words say
+  which: Fewest first, Newest first…). The catalogue sorts by its own order, Name, Triangles, Download size, Category
+  or Ready first; My assets by Name, Date added, Last used, File modified, File size, Triangles, Resolution (images
+  and DEMs, in pixels), Type or Library folder. Names sort as people read them (head 2 before head 10). An asset
+  without that number (another type, or not read yet) comes last in either direction and moves into place once it is
+  read; equal values go by name. While sorting by a size, a date or resolution, the cards show it. Each section
+  remembers its sort. **Recently used** keeps the order you used things in, newest first; a sort picked there is not
+  remembered.
+- **Search by numbers:** a word made of a field, an operator (`>` `>=` `<` `<=` `=` or `:`) and a value narrows the
+  cards. Both sections: `tris` (triangles: `tris>100k`, `tris<1.5m`) and `size` (`size<20mb`; k, m, g, kb, mb, gb).
+  My assets also: `px` (megapixels, `px>12`) and the dates `added`, `used` and `modified`: a year, month or day
+  (`added>2026-11` is after November, `added:2026-11-28` that day, `used<2026` before 2026), `today`, `yesterday`,
+  or a time back (`added>7d` within the last 7 days, `modified<30d` not changed for 30 days; d, w, y). `=` on a
+  number means "rounds to" (`tris:2k` finds 1.5k to 2.5k). A word that does not read is searched as plain text.
+  They mix with the other words: `bust tris<200k`, `type:mesh added>7d`.
+- **A 3D model that shows poorly:** a model's picture is a clay render from the front, a little to the side and above,
+  turned upright as the tools' Auto turns it. When that reads badly, the details of one 3D model have two buttons
+  (also in the card's right-click menu):
+  - **Adjust preview…** opens the model to orbit (drag; the wheel zooms, double-click fits), with the card's picture
+    beside it made from that view. **Frame the main piece** fits the picture to the model's real pieces, leaving out
+    loose crumbs (pieces with under 5% of the largest one's faces), so a scan with stray specks is not drawn tiny.
+    **Default view** goes back. **Use this view** keeps it for that asset and the picture is remade.
+  - **Stand upright…** turns a model stored lying down, upside down or facing away into Atlas's frame, the one every
+    catalogue model ships in and every 3D tool works in: **Z up, the front toward −Y**. It starts where the tools' Auto
+    would (the file's own frame, else the guess from its format and shape). Pick which way is **up** in the file and
+    which side is its **front**, turn it in steps about the canonical axes (**Spin** about up, **Tip** forward or back,
+    **Roll** sideways; 90°, 15°, 5° or 1°), or **Stand on its base**, which finds the largest flat underside (a
+    plinth, a neck cut) and makes it face straight down. **Look from** Front, Side, Top or ¾ checks it; the Front
+    view shows the side that will face you. **Save upright copy** writes `<name>_upright` beside the original (STL,
+    OBJ and PLY keep their format and polygons; glTF and OFF become PLY), turned, centred over the origin, its base
+    on the floor at Z = 0, in the same units, and marked as already in Atlas's frame, so every tool's Auto takes it
+    as it is. When the folder cannot be written, it asks for another. **The original is never changed**: it stays
+    as the backup. The asset keeps its name and uses the copy from then on, and so do the open tools, the workflow
+    and the project. **Use the original** (a link in the copy's details) goes back to it; the copy stays on disk.
+- **Missing files:** a file that moved or was deleted is flagged with a warning badge and listed under **Missing**;
+  one on a drive that is not connected is **Offline**. **Locate…** points to it, and the others that moved with it
+  are found too; **Find missing…** searches a folder for all of them. Tools and the workflow that use those files
+  follow the new place. A missing file is never used until it is found.
+- **Open in…** hands the chosen files to a tool that takes them (those made for their type first) or adds them to the
+  workflow's files. Setup › Storage › **Library** shows how many assets there are and clears their pictures.
 
 ### The model catalogue
 
-No model at hand? The **Model catalogue** has ready-made ones to try every 3D tool with. Open it with **Catalogue…**
-beside a mesh tool's inputs (or the link in its empty queue), the catalogue icon next to a mesh file setting (Mesh
-Fusion's target, Dual's second mesh, a reference model), **Catalogue…** in a workflow's Inputs tab or on a fixed-input
-step, or **Open the model catalogue…** on Home.
+No model at hand? The Library's **Atlas catalogue** has ready-made ones to try every 3D tool with: pick a category
+under ATLAS CATALOGUE in the Library tab, or open the Library from a 3D tool's inputs, a mesh file setting or a 3D
+workflow.
 
 - **Categories** on the left: Light & quick, Natural heads, Busts & heads, Statues & figures, Animals, Hands,
   faces & masks, Natural history, Objects & test classics, Shapes & forms; also All models and Recently used. **Light & quick** has
@@ -710,7 +831,8 @@ step, or **Open the model catalogue…** on Home.
   size, or *on this computer*.
 - **The right side** shows the chosen model's picture, large, with who made it, when, who scanned it, its licence
   and a link to its source.
-- **Use model** (or a double-click) gets it ready and adds it, like a file you dropped. Ctrl or Shift picks several
+- **Use model** in a picker (or a double-click) gets it ready and adds it, like a file you dropped; on the Library
+  tab, **Open in…** gets it ready and opens it in a tool. Ctrl or Shift picks several
   for a tool's queue or a workflow's run. Downloads show on their cards, can be stopped, and say plainly when there is
   no connection. **Download** fetches a model for later; **Remove from this computer** deletes a downloaded one.
 - **Where they go:** `Documents/Atlas Toolkit/Catalogue/<category>/<name>.ply`, each with a `.txt` of its credits.
@@ -746,6 +868,8 @@ everyone with the environment variable `ATLAS_TOOLKIT_NO_UPDATE_CHECK=1`.
 | Key | Action |
 |---|---|
 | `/` or `Ctrl+K` | Search tools and actions |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save the project / save it as |
+| `Ctrl+Shift+O` | Open a project |
 | `Ctrl+O` | Add files |
 | `Ctrl+Enter` | Run |
 | `Esc` | Cancel |
@@ -755,15 +879,65 @@ everyone with the environment variable `ATLAS_TOOLKIT_NO_UPDATE_CHECK=1`.
 | `Ctrl+,` | Setup |
 | `Alt+1…9` | Tools |
 
+## Projects
+
+A **project** (`.atlasproject`) saves the whole session in one file: the tools you are using with their files, their
+settings, each file's own view and the output settings, and its workflows with their files. The files themselves
+are not copied: the project says where they are. The **Project** tab (left of Home) has New, Open…, Save, Save as…,
+Back-ups…, the recent projects (pin the ones you keep coming back to), what the project holds, its files, its author and notes.
+
+- **Ctrl+S** saves the project, **Ctrl+Shift+S** saves it as, **Ctrl+Shift+O** opens one. The title shows the
+  project's name, with `*` while there are changes to save.
+- Opening a project replaces the session: tools it does not use lose their files, and its workflows open, each in
+  its own tab. A tool joins the project when you use it (files, or a changed setting or Output), never by being
+  opened, and leaves when its list is empty and its settings are back. A workflow belongs to it once it has a step
+  or a file. In **In this project**, double-click a tool or a workflow to open it; right-click › **Remove from
+  project…**, the trash button or Del takes it out (a workflow always after asking).
+- Each save keeps the version before it (the last ten): **Back-ups…** opens one as a copy. If the app does not close
+  properly, the next start offers to recover the unsaved session.
+- **Files that moved or are missing.** A project keeps each file's full path and its path from the project's folder,
+  so a folder moved or copied with its project opens as it is. Files still not found are listed: **Locate…** one and
+  the others that moved with it are found too, or **Search a folder…** for all of them. A file still missing stays in
+  the list as **Missing** and is not run (Run says so), and a file setting that names a missing file keeps Run off
+  until it is chosen again. Right-click › Locate… finds it later, as does the Project tab.
+
+[Projects](PROJECTS.md) has the details and the file format.
+
 ## Workflows
 
 The **Workflows** tab (Ctrl+3) chains tools into one pipeline, as in the QGIS model designer. For example:
 Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whole duplicates) → Save.
 
+- **Several workflows.** The slim strip of tabs above the workflow's name holds every workflow of the project:
+  click one to show it (Ctrl+PgUp / Ctrl+PgDn), **+** or **New** (Ctrl+N) adds an empty one, **Open…** adds a saved
+  one (or shows it, when it is open already), drag a tab to reorder them. Right-click a tab to rename, duplicate,
+  save it in the library or remove it from the project; **×** removes it too, asking first when it has steps or
+  files (the files and its library file stay where they are). Each keeps its own steps, files, undo and results.
+  One workflow runs at a time, but you can show and edit the others meanwhile: its tab shows a dot while it runs.
 - **Build.** Add steps from the list on the left: drag them, or double-click to add one next to the selected step,
   already connected. Drag from a step's output dot to another step's input to connect them. Tab adds a step at the
   cursor. One output can feed several steps. A tool's file settings (Shape Cutter's shape, Photo Hatching's depth)
   are extra input dots another step can feed.
+- **Tick the files to run.** The Inputs list has a tick box for each file, as on a tool page: only ticked files run,
+  and Run shows **2 / 5 files** when only some are. Each workflow keeps its own ticks while the app is open.
+- **Turn steps off, or bypass them,** to run only part of a workflow. Each card has a tick box (or press **M**):
+  a step that is off does not run, and neither does anything after it, through its main input or a side input
+  (those cards fade and say *skipped*). Turn a Save off to leave one file out, or right-click a step › **Only the
+  Saves after this step** to run one branch; **Turn everything on** brings them all back. **Bypass** (right-click
+  or **B**, tool steps only) skips the step and hands its input to the steps after it: leave out a Remesh, a
+  Repair or an Overlap Cleaner and run the rest. It works when what follows takes that file, so a mesh → mesh or
+  SVG → SVG step can always be bypassed, and a drawing step (mesh → SVG) only straight into a Save (which then
+  writes the mesh); otherwise Bypass is greyed out and says why. A bypassed step's side inputs are not used, and the
+  file names leave its part out, so a run with a bypass never overwrites the full run's files. Preview and Aim in
+  tool… still work on a step that is off or bypassed (it counts as on for them). Check and the run report say how
+  many steps are off or bypassed. A workflow with a step off or bypassed is saved in a format older versions refuse,
+  so they never run what you turned off.
+- **Each file keeps its own settings.** A step that works on the files of a run shows them as the selected file
+  (Inputs tab) has them. Its view settings (Aim, Up / Front, plane, painted area) are always that file's own, so
+  every model gets its own framing; right-click any other setting's name › **This file only** to give that file its
+  own value too. Its own settings are marked; **Back to the step's value** and **Use this value for every file**
+  undo or share them. A new file starts from the step's settings. They are kept with the session (the draft and
+  projects), not in the saved `.atlasflow`.
 - **Set up each step** with the same presets and settings as on the tool's page. **Aim in tool…** opens the step's
   input in the tool's page (Hatch Maker's view, Plotter Vision's camera); **Back to workflow** brings the settings
   back. Right-click a setting's name to show it on the workflow's own panel, which appears when no step is selected.
@@ -777,6 +951,11 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
 - **Fold the tabs away** with the arrow beside Inputs, for a wider preview (Stacked) or a taller pipeline (Side by
   side). A slim strip keeps one button per tab. While they are folded, a picker beside the preview's title chooses
   the file to preview. A Check that finds errors brings the tabs back on Problems.
+- **Canvas background.** Right-click empty canvas › **Canvas background** picks a tone (eight per theme, each keeping
+  the cards, arrows and text readable), one of your recent colours, or **Custom colour…**: a colour picker that shows
+  the colour on the canvas as you choose, and Cancel puts the old one back. The same menu sets the grid (**Dots**,
+  **Lines** with every fifth stronger, or **No grid**) and **Reset to the theme's default**. The dark and light themes
+  each keep their own choice. It is a view setting, kept with the app's settings, not in workflows or projects.
 - **New variation** (under Run, for workflows with seeded steps) runs again with new random seeds and the same
   settings; its files get the date and time, so every variation is kept, and the log lists the seeds drawn.
 - **Only Save writes files.** Intermediate results stay in a cache, so steps that did not change are not run again
@@ -784,7 +963,8 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
   the chain (`head_shattered_25pcs_hatch--nooverlap.svg`), or by a template: `{name}`, `{stem}`, `{workflow}`,
   `{node}`.
 - Workflows are `.atlasflow` files (JSON) in the settings folder's `workflows`. Open them from the list, Home or the
-  command palette. Undo with Ctrl+Z, save with Ctrl+S. The workflow you are editing survives a restart.
+  command palette. Undo with Ctrl+Z, save in the library with Ctrl+Alt+S (Ctrl+S saves the project, workflow
+  included). The workflows you are editing survive a restart.
 
 ## Command line
 
@@ -799,9 +979,10 @@ atlas-toolkit run voxelizer head.stl --across 80 --shape sphere --out-dir out
 atlas-toolkit self-test
 atlas-toolkit catalogue list shapes
 atlas-toolkit run contour-lines "$(atlas-toolkit catalogue get venus-de-milo-bust)"
+atlas-toolkit project check winter-show.atlasproject
 ```
 
-The output streams as it comes, and the exit code comes back: 0 done, 1 a file failed, 2 a mistake in the command. An output that exists is skipped unless you add `--force` (overwrite it) or `--suffix` (keep it; the new one gets a date-time suffix). About › Command line lists the commands.
+The output streams as it comes, and the exit code comes back: 0 done, 1 a file failed, 2 a mistake in the command. An output that exists is skipped unless you add `--force` (overwrite it) or `--suffix` (keep it; the new one gets a date-time suffix). `--out-name` names the outputs as File name does in the app (`--out-dir plots --out-name "series"` writes series-1.svg, series-2.svg …). About › Command line lists the commands.
 
 - **Windows:** `atlas-toolkit.exe` is the console companion next to `Atlas Toolkit.exe`. The installer can add it to PATH. Otherwise, in PowerShell, type `.\atlas-toolkit …` in its folder. `Atlas Toolkit.exe` takes the same commands, but the terminal does not wait for it.
 - **Linux:** the deb and rpm put `atlas-toolkit` on PATH, and it needs no display, so it also works on a server. An AppImage file takes the same commands.
@@ -815,6 +996,8 @@ The app keeps these in its settings folder:
 - installed preset packs (`packs/*.atlaspack`, in the data folder);
 - plug-ins (`plugins/`);
 - workflows (`workflows/*.atlasflow`);
+- the projects' back-ups and the unsaved session's copy (`projects/`, in the data folder; your `.atlasproject` files
+  stay where you save them);
 - the run history (`history.jsonl`), which on Linux is in the data folder.
 
 Models from the model catalogue go to `Documents/Atlas Toolkit/Catalogue` (Setup › Storage changes it).

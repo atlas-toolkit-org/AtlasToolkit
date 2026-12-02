@@ -59,7 +59,7 @@ def open_edges(F):
 class RegionTests(unittest.TestCase):
     def test_crossings_lie_on_the_shape(self):
         rng = np.random.default_rng(1)
-        for kind in R.SHAPES:
+        for kind in R.BUILT_IN:
             for c in R.constraints(kind):
                 a = rng.uniform(-1, 1, (4000, 3))
                 b = rng.uniform(-1, 1, (4000, 3))
@@ -83,16 +83,167 @@ class RegionTests(unittest.TestCase):
     def test_solids_match_the_exact_volumes(self):
         m = R.frame(np.array([[0., 0., 0.], [1., 1., 1.]]),
                     {"position": (0, 0, 0), "rotation": (10, 20, 30), "size_unit": "units", "size": (3, 4, 5)})
-        for kind in R.SHAPES:
+        for kind in R.BUILT_IN:
             body = R.solid(kind, m, 360)
             self.assertAlmostEqual(body.volume() / R.volume(kind, m), 1.0, delta=2e-3, msg=kind)
+
+    def test_box_and_square_pyramid_are_as_in_0_1(self):
+        """Saved settings keep their meaning: 0.1's box and pyramid constraints, as half-spaces."""
+        def halfspaces(cs):
+            rows = [np.append(n, d) / np.linalg.norm(n) for _, (n, d) in cs]
+            return sorted(tuple(np.round(r, 9)) for r in rows)
+        old_box = [("plane", (np.eye(3)[i] * s, .5)) for i in range(3) for s in (1.0, -1.0)]
+        old_pyramid = [("plane", (np.array([0., 0., -1.]), .5))] + [
+            ("plane", (np.array(n, float), .5)) for n in ((2, 0, 1), (-2, 0, 1), (0, 2, 1), (0, -2, 1))]
+        self.assertEqual(halfspaces(R.constraints("box")), halfspaces(old_box))
+        self.assertEqual(halfspaces(R.constraints(TOOL.values({"shape": "pyramid"}))), halfspaces(old_pyramid))
+        self.assertEqual(TOOL.values({}).shape, "box")
+
+    def test_polyhedra_agree_with_their_solids(self):
+        rng = np.random.default_rng(3)
+        m = np.eye(4)
+        q = rng.uniform(-.55, .55, (20000, 3))
+        cases = [{"shape": k} for k in R.POLYHEDRA] + [
+            {"shape": "prism", "prism_sides": n} for n in (3, 5, 64)] + [
+            {"shape": "pyramid", "pyramid_sides": n} for n in (3, 7)] + [
+            {"shape": "faceted", "facets": n, "irregularity": 100.0, "seed": 9} for n in (4, 11, 64)]
+        for p in cases:
+            s = R.shape(TOOL.values(p))
+            self.assertLessEqual(len(s.planes), R.MAX_PLANES)
+            body = R.solid(s, m)
+            data = body.to_mesh64()
+            mesh = trimesh.Trimesh(np.asarray(data.vert_properties)[:, :3], np.asarray(data.tri_verts), process=False)
+            away = np.abs(np.column_stack([R.value(c, q) for c in R.constraints(s)])).min(1) > 1e-6
+            np.testing.assert_array_equal(R.inside(s, q[away]), mesh.contains(q[away]), err_msg=str(p))
+            self.assertAlmostEqual(body.volume(), R.unit_volume(s), delta=1e-9, msg=str(p))
+            self.assertTrue(np.all(s.points >= -.5 - 1e-12) and np.all(s.points <= .5 + 1e-12), p)
+            self.assertAlmostEqual(float(np.ptp(s.points, axis=0).max()), 1.0, places=9)
+
+    def test_regular_shapes_keep_their_proportions(self):
+        hexagon = R.shape({"shape": "prism", "prism_sides": 6}).points
+        ring = hexagon[hexagon[:, 2] > 0][:, :2]
+        ring = ring[np.argsort(np.arctan2(*(ring - ring.mean(0)).T[::-1]))]
+        sides = np.linalg.norm(np.roll(ring, -1, 0) - ring, axis=1)
+        np.testing.assert_allclose(sides, sides[0], rtol=1e-9)
+        for kind in ("tetrahedron", "octahedron", "dodecahedron", "icosahedron"):
+            s = R.shape(kind)
+            np.testing.assert_allclose(np.ptp(s.points, axis=0), 1.0, err_msg=kind)
+            e = np.linalg.norm(s.edges[:, 1] - s.edges[:, 0], axis=1)
+            np.testing.assert_allclose(e, e[0], rtol=1e-9, err_msg=kind)
+            self.assertEqual(len(s.edges), {"tetrahedron": 6, "octahedron": 12}.get(kind, 30), kind)
+
+    def test_faceted_solids(self):
+        def facet(**kw):
+            return R.shape({"shape": "faceted", **kw})
+        a = facet(facets=17, irregularity=60.0, seed=5)
+        self.assertIs(facet(facets=17, irregularity=60.0, seed=5), a)              # cached, the same solid
+        b = R._built.__wrapped__("faceted", 17, 60.0, 5)
+        np.testing.assert_allclose(a.planes, b.planes)                            # and reproducible
+        self.assertFalse(np.allclose(np.sort(a.planes, 0), np.sort(facet(facets=17, irregularity=60.0,
+                                                                          seed=6).planes, 0)))
+        cube = facet(facets=6, irregularity=0.0)
+        self.assertEqual(sorted(map(tuple, np.round(cube.planes, 9))),
+                         sorted(map(tuple, np.round(R.shape("box").planes, 9))))
+        for n in (4, 5, 9, 20, 40, 64):
+            for seed in range(4):
+                s = facet(facets=n, irregularity=100.0, seed=seed)
+                self.assertTrue(4 <= len(s.planes) <= n, (n, seed, len(s.planes)))
+                np.testing.assert_allclose(s.points.min(0), -.5)
+                np.testing.assert_allclose(s.points.max(0), .5)
+                self.assertIn(f"{len(s.planes)} faces", s.label)
+
+    def test_choices_with_separators(self):
+        p = TOOL.param("shape")
+        self.assertNotIn(None, p.pairs())
+        self.assertEqual([v for v, _ in p.pairs()], list(R.SHAPES))
+        self.assertEqual(p.menu().count(None), 3)
+        self.assertEqual(p.describe("faceted"), "Faceted solid")
+        self.assertEqual(TOOL.values({"shape": "prism"}).shape, "prism")
+
+
+class FileShapeTests(unittest.TestCase):
+    """Any closed model as the shape: read, fitted into the unit cube, cut with like a built-in shape."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp(prefix="atlas_crop_file_"))
+
+    def save(self, mesh, name):
+        path = self.dir / name
+        gm.write_stl(path, mesh.vertices, mesh.faces, "test")
+        return str(path)
+
+    def test_fit_and_native_placement(self):
+        V = np.array([[0., 0, 0], [4, 0, 0], [0, 2, 0], [0, 0, 1]]) + (10, 20, 30)
+        F = np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]])
+        for fit, ext in (("contain", (1, .5, .25)), ("stretch", (1, 1, 1))):
+            s = R.file_shape(V, F, fit)
+            np.testing.assert_allclose(np.ptp(s.mesh[0], axis=0), ext)
+            np.testing.assert_allclose((s.mesh[0].min(0) + s.mesh[0].max(0)) / 2, 0, atol=1e-12)
+            centre, size = R.native_placement(V, fit)
+            m = R.frame(np.array([[0., 0, 0], [1, 1, 1]]), {"reference": "world", "position": centre,
+                                                           "rotation": (0, 0, 0), "size_unit": "units",
+                                                           "size": size})
+            np.testing.assert_allclose(R.to_world(s.mesh[0], m), V, atol=1e-9)
+
+    def test_a_ball_from_a_file_cuts_like_the_sphere(self):
+        ball = trimesh.creation.icosphere(subdivisions=5, radius=7.0)
+        ball.apply_translation((3.0, -2.0, 1.0))                   # its own place does not matter: it is fitted
+        path = self.save(ball, "ball.stl")
+        s = sphere(5)
+        place = {"size": (60.0, 60.0, 60.0), "rotation": (0.0, 0.0, 0.0)}
+        for op in ("intersect", "subtract", "union", "xor"):
+            built, info_b = crop(Ctx(), s.copy(), values(shape="sphere", operation=op, segments=256, **place))
+            filed, info_f = crop(Ctx(), s.copy(), values(shape="file", shape_file=path, operation=op, **place))
+            vb = sum(trimesh.Trimesh(v, f, process=False).volume for _, v, f in built)
+            vf = sum(trimesh.Trimesh(v, f, process=False).volume for _, v, f in filed)
+            self.assertAlmostEqual(vf / vb, 1.0, delta=0.01, msg=op)
+            for _, v, f in filed:
+                self.assertTrue(repair.closed_and_consistent(f), op)
+            self.assertIn("file ball.stl", info_f["shape"])
+
+    def test_open_clip_by_a_file_box_matches_the_box(self):
+        path = self.save(trimesh.creation.box((2.0, 2.0, 2.0)), "cube.stl")
+        s = sphere(5)
+        V, F = np.asarray(s.vertices), np.asarray(s.faces)
+        p = values(shape="file", shape_file=path)
+        m = R.frame(s.bounds, p)
+        box = R.file_shape(*gm.load_arrays_cached(path))
+        for keep in ("inside", "outside"):
+            v1, f1, _ = clip(V, F, "box", m, keep)
+            v2, f2, _ = clip(V, F, box, m, keep)
+            # a crease of a mesh shape that falls inside one of the model's faces is cut straight across
+            self.assertAlmostEqual(area(v2, f2) / area(v1, f1), 1.0, delta=2e-3, msg=keep)
+            rim = np.unique(open_edges(f2))
+            local = R.to_local(v2[rim], m)
+            on_box = np.abs(np.abs(local).max(1) - .5)
+            self.assertLess(on_box.max(), 1e-7, keep)
+
+    def test_problems_with_the_file_are_explained(self):
+        s = sphere(3)
+        with self.assertRaises(ToolError) as e:
+            crop(Ctx(), s.copy(), values(shape="file"))
+        self.assertIn("Choose a shape file", str(e.exception))
+        with self.assertRaises(ToolError) as e:
+            crop(Ctx(), s.copy(), values(shape="file", shape_file=str(self.dir / "gone.stl")))
+        self.assertIn("missing", str(e.exception))
+        cap = sphere(3, radius=12.0)
+        z = cap.vertices[cap.faces].mean(1)[:, 2]
+        bowl = trimesh.Trimesh(cap.vertices, cap.faces[z < 2], process=False)    # a wide opening: no tidy closes it
+        path = self.save(bowl, "bowl.stl")
+        with self.assertRaises(ToolError) as e:
+            crop(Ctx(), s.copy(), values(shape="file", shape_file=path, operation="union"))
+        self.assertIn("Repair Mesh", e.exception.hint)
+        pieces, info = crop(Ctx(), s.copy(), values(shape="file", shape_file=path, cut="open"))
+        self.assertGreater(len(pieces[0][2]), 0)
+        self.assertEqual(info["path"], "open")
 
 
 class ClipTests(unittest.TestCase):
     def test_open_clip_is_exact_and_conforming(self):
         s = sphere(5)
         V, F = np.asarray(s.vertices), np.asarray(s.faces)
-        for kind in R.SHAPES:
+        for kind in R.BUILT_IN:
             p = values(shape=kind)
             m = R.frame(s.bounds, p)
             v, f, _ = clip(V, F, kind, m, "inside")
@@ -109,7 +260,7 @@ class ClipTests(unittest.TestCase):
 
     def test_open_and_closed_cuts_keep_the_same_surface(self):
         s = sphere(6)
-        for kind in R.SHAPES:
+        for kind in R.BUILT_IN:
             pieces, _ = crop(Ctx(), s.copy(), values(shape=kind, cut="open"))
             open_area = area(pieces[0][1], pieces[0][2])
             pieces, info = crop(Ctx(), s.copy(), values(shape=kind))
@@ -136,7 +287,7 @@ class BooleanTests(unittest.TestCase):
         for offset in ((0.0, 0.0, 0.0), (1e6, -2e6, 5e5)):
             s = sphere(5, offset=offset)
             A = s.volume
-            for kind in R.SHAPES:
+            for kind in R.BUILT_IN:
                 vol = {}
                 for op in ("intersect", "subtract", "union", "xor"):
                     pieces, info = crop(Ctx(), s.copy(), values(shape=kind, operation=op))
@@ -198,6 +349,16 @@ class EngineTests(unittest.TestCase):
         self.assertIn("union", check["when"])
         self.assertIsNone(TOOL.needs_for(TOOL.values({"operation": "intersect"})))
         self.assertEqual(TOOL.needs_for(TOOL.values({"operation": "xor"})), "solid")
+
+    def test_the_report_names_the_shape(self):
+        src = self.save(sphere(4), "ball.stl")
+        cutter = self.save(trimesh.creation.icosphere(subdivisions=3, radius=4.0), "pebble.stl")
+        for kw, words in (({"shape": "faceted", "facets": 9, "seed": 2}, "faceted, 9 faces"),
+                          ({"shape": "prism", "prism_sides": 5}, "prism, 5 sides"),
+                          ({"shape": "file", "shape_file": str(cutter)}, "file pebble.stl, proportions kept")):
+            box = self.run_tool(src, **kw)
+            self.assertNotIn("error", box, kw)
+            self.assertIn(words, box["done"][0].report)
 
     def test_a_shape_away_from_the_model(self):
         s = sphere(3)

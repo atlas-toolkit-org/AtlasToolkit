@@ -25,9 +25,20 @@ src/atlas_toolkit/
     history.py     history.jsonl of finished runs
     cli.py         command line generated from the specs
     selftest.py    run every tool on a sample (in the worker for heavy tools), used after every build
-    workflow.py    workflows: graph of steps, Check, chain names, content-addressed cache, run_workflow (a Job)
+    workflow.py    workflows: graph of steps, Check, chain names, content-addressed cache, run_workflow (a Job);
+                   each batch file's own step settings (per_file, for_file)
+    project.py     Atlas projects (.atlasproject): the session as JSON that keeps what it does not know, finding
+                   moved and missing files (absolute, relative, search, relink), back-ups, autosave, recent list
+                   (docs/PROJECTS.md)
+    catalogue.py   the Atlas catalogue's ready-made models: the index, bundled or downloaded files (docs/CATALOGUE.md)
+    library.py     the Library's My assets: the user's own files referenced where they are (library.json), their
+                   kind (a TIFF with a CRS is a DEM), search, missing/offline status, relinking, the picture cache
     paths.py       per-platform folders, portable mode, reveal/open files
     errors.py      ToolError: an expected problem the user can fix (message, hint, a tool to open): no traceback
+    guide.py       the About window's Guide: one Markdown page per top tab in help/guide/ (front matter, a small
+                   safe Markdown subset turned into themed HTML when a page is shown)
+    tool_help.py   a tool's settings as a reference table, from its spec; settings many tools share word for word
+                   are named once under it
   geom/      shared geometry, no Qt
     svg.py         SVG reading (re-exported from the Overlap Cleaner's engine), drawings for previews,
                    signing, <metadata> run records, default SVG inspect
@@ -38,6 +49,10 @@ src/atlas_toolkit/
                    full repair (Repair Mesh, the catalogue), NeedsRepair: the error that names Repair Mesh
     paper.py       paper sizes, fitting
     image.py       photos: EXIF-aware loading, the default image inspect, raster preview views
+    asset_preview.py  a Library asset's stats and picture: clay render, picture, DEM hillshade, SVG lines
+    thumbnail.py   the clay render (embree, no OpenGL) of the catalogue's cards and the Library's 3D assets
+    orient.py      standing a model upright in the canonical frame: turns, the base finder, the main piece (no
+                   crumbs), the upright copy the Library writes beside the original (Stand upright)
     depth.py       depth maps: the GPU runtime client (cached per photo/model/detail), depth files, rough depth
     polylines.py   graph trails: thin edge pixels or mesh edges into polylines drawn once
     camera.py      plotter.vision's orbit camera and the paper frame it looks through (all 3D drawing tools)
@@ -56,7 +71,10 @@ src/atlas_toolkit/
   ui/        PySide6
     app.py         start-up, splash, snapshot mode
     shell.py       main window: top bar, sidebar, pages, footer, log, shortcuts, palette
-    about.py       the About window: tools, command line, shortcuts, changelog, credits, diagnostics
+    about.py       the About window: the Guide, tools (each with its settings table on demand), command line,
+                   shortcuts, changelog, credits, diagnostics; each tab is built when first shown
+    welcome.py     the welcome window at start: the development notice, what's new, tips (its plate is
+                   theme/welcome.svg, drawn by scripts/dev/welcome_art.py)
     setup.py       the Setup window (gear): options, optional components, folders and housekeeping
     preset_install.py  loading preset files and packs, from anywhere: shows the install plan, asks, installs
     setup_presets.py  Setup › Presets: preset packs (and whether they are Official) and every preset, to manage
@@ -64,14 +82,22 @@ src/atlas_toolkit/
                    Workflows library mirrors it)
     toolbar.py     the same list along the top (preference tool_nav): a button per category, panels of subgroups
     tool_page.py   the generic tool page
+    project.py     the Project tab and the session it saves and opens; project_files.py: the missing-files dialog
+    library/       the Library tab and the picker every file chooser opens: one browser with the Atlas catalogue
+                   (catalogue.py: its cards) and My assets (the hub keeps one library per app and makes pictures in a
+                   background thread); rail.py: the folding sections and the tree of Library folders, drops on them;
+                   adjust.py: a 3D asset's Adjust preview and Stand upright windows
     home.py  activity.py  palette.py  bridge.py (runner events → Qt signals)  context.py
     workflow/      the Workflows page: canvas (steps, ports, arrows; left to right or top to bottom), step library,
-                   inspector, page (check, run; stacked or side-by-side layout, foldable tabs)
+                   inspector, page (check, run; stacked or side-by-side layout, foldable tabs; one tab per open
+                   workflow), doc.py (one open workflow's own state: steps, files, undo, results)
     theme/         tokens.json and icons.json (synced from the studio design system), Geist fonts, qss.py stylesheet
     widgets/       spin (the one number field: triangles, steps that fit the parameter), param_form, file_queue, preview (stage), plot_view (2D), mesh_view (3D), common
                    face_paint: the shared paint-a-face-area dialog (Surface Eject, Crumble, Stairs); it picks
                    in screen space through a face-id buffer (geom/screen_pick.py), so big meshes paint as fast as small
                    (a tool's own interactive view, spec `viewer`, is hosted by the stage as a "widget" view)
+  help/guide/  the Guide's pages, NN-<key>.md: text to edit, no code (core/guide.py; test_guide checks that every
+             top tab has one and every link leads somewhere)
   tools/     one folder per tool = one Atlas code unit
 ```
 

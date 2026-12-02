@@ -47,7 +47,7 @@ RestartApplications=no
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: association; Description: "Open .atlasflow workflows, .atlaspreset presets and .atlaspack preset packs with Atlas Toolkit"
+Name: association; Description: "Open .atlasproject projects, .atlasflow workflows, .atlaspreset presets and .atlaspack preset packs with Atlas Toolkit"
 Name: path; Description: "Add atlas-toolkit to PATH, for the command line"; Flags: unchecked
 
 [Files]
@@ -64,6 +64,10 @@ Name: "{autodesktop}\Atlas Toolkit"; Filename: "{app}\Atlas Toolkit.exe"; Tasks:
 
 [Registry]
 ; HKA is the current user's hive or the machine's, whichever this install is for.
+Root: HKA; Subkey: "Software\Classes\.atlasproject"; ValueType: string; ValueName: ""; ValueData: "AtlasToolkit.Project"; Flags: uninsdeletevalue; Tasks: association
+Root: HKA; Subkey: "Software\Classes\AtlasToolkit.Project"; ValueType: string; ValueName: ""; ValueData: "Atlas Toolkit project"; Flags: uninsdeletekey; Tasks: association
+Root: HKA; Subkey: "Software\Classes\AtlasToolkit.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Atlas Toolkit.exe,0"; Tasks: association
+Root: HKA; Subkey: "Software\Classes\AtlasToolkit.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Atlas Toolkit.exe"" ""%1"""; Tasks: association
 Root: HKA; Subkey: "Software\Classes\.atlasflow"; ValueType: string; ValueName: ""; ValueData: "AtlasToolkit.Workflow"; Flags: uninsdeletevalue; Tasks: association
 Root: HKA; Subkey: "Software\Classes\AtlasToolkit.Workflow"; ValueType: string; ValueName: ""; ValueData: "Atlas Toolkit workflow"; Flags: uninsdeletekey; Tasks: association
 Root: HKA; Subkey: "Software\Classes\AtlasToolkit.Workflow\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Atlas Toolkit.exe,0"; Tasks: association

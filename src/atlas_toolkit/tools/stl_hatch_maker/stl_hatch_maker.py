@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from atlas_toolkit.geom.paper import custom_of
 from atlas_toolkit.geom.svgout import Layer, join_segments, order_polylines, simplify_all, travel
 
 from atlas_toolkit.tools.contour_lines.contour_lines import clip_rect
@@ -31,7 +32,8 @@ def render(mesh, p, progress=None, log=None, bounds=None) -> dict:
     when `mesh` is a lighter copy of it (a draft), so the picture sits where Draw puts it."""
     say = progress or (lambda *_: None)
     say(0.05, "setting up the view")
-    scene = Scene(mesh, view_camera(p), p.roll, p.paper, p.orientation, p.margin, p.light, bounds=bounds)
+    scene = Scene(mesh, view_camera(p), p.roll, p.paper, p.orientation, p.margin, p.light, bounds=bounds,
+                  custom=custom_of(p))
     rng = np.random.default_rng(int(p.seed))
     layers = []
     fn = STYLES.get(p.style, (None, None))[1]

@@ -24,7 +24,7 @@ import numpy as np
 
 from atlas_toolkit.geom import depth as gdepth
 from atlas_toolkit.geom.image import load_rgb
-from atlas_toolkit.geom.paper import fit, sheet
+from atlas_toolkit.geom.paper import custom_of, fit, sheet
 from atlas_toolkit.geom.svgout import Layer, join_segments, order_polylines, simplify_all, travel
 
 from . import field as fld
@@ -100,8 +100,8 @@ def render(src: Path, p, progress=None, log=None, draft: bool = False, cancel=No
     t1 = time.perf_counter()
     say(0.25, "tone and direction")
     tone = fld.tone(L, depth, p.contrast, p.curve, p.fog)
-    W, H = sheet(p.paper, p.orientation)
-    s, tx, ty = fit((0.0, 0.0, float(w), float(h)), p.paper, p.orientation, p.margin)    # mm per px
+    W, H = sheet(p.paper, p.orientation, custom_of(p))
+    s, tx, ty = fit((0.0, 0.0, float(w), float(h)), p.paper, p.orientation, p.margin, custom_of(p))    # mm per px
     field2 = fld.directions(p.direction, depth, L, p.angle, p.field_smooth / s)
     need_bar = p.occlusions or (p.style == "flow" and p.stop_at_edges) or p.style == "contours" or p.add_contours
     barrier = fld.occlusions(depth, p.occlusion_sens, 1.5) if need_bar else None

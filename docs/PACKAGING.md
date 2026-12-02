@@ -36,7 +36,7 @@ Use a clone inside the Linux file system, never a mount of a Windows folder, bec
 ## What every installer must do
 
 - Install without touching anything outside its own places, and start from the system's menu.
-- Open `.atlasflow` workflows, `.atlaspreset` presets and `.atlaspack` preset packs, where the format can register
+- Open `.atlasproject` projects, `.atlasflow` workflows, `.atlaspreset` presets and `.atlaspack` preset packs, where the format can register
   them. An AppImage cannot. A preset file or pack opened this way loads into the preset library after asking.
 - Upgrade in place, so that no file of an older version stays mixed in with the new one.
 - Uninstall completely, and leave the user's settings alone.
@@ -68,7 +68,7 @@ docker run --rm -v "$PWD:/w:ro" -v /tmp/py:/py:ro ubuntu:24.04 \
 
 Use the Python folder with the full version in its name. The shorter name beside it is an absolute link, which does not resolve inside the container.
 
-In CI, `.github/workflows/build.yml` runs it with the label `full-ci`:
+In CI, `.github/workflows/build.yml` runs it on every pull request:
 
 | Runner | What it tests |
 |---|---|
@@ -147,7 +147,7 @@ git push origin v2.0.0
 `.github/workflows/release.yml` then does three things:
 
 1. **Checks the tag.** It must match `version.py`, the version must have a `CHANGELOG.md` entry, and the commit must be on `main`. A mistyped tag stops here, before the long work starts.
-2. **Runs all of `build.yml`:** the freeze, every gate and the install tests on all three OSes, plus the depth environment's real install on each (below). It takes a little longer than the label `full-ci`. The test suites themselves ran on the version's pull request.
+2. **Runs all of `build.yml`:** the freeze, every gate and the install tests on all three OSes, plus the depth environment's real install on each (below). It takes a little longer than a pull request's run. The test suites themselves ran on the version's pull request.
 3. **Makes a draft release** with all five installers, `SHA256SUMS.txt`, the changelog entry and links to the install guides (`scripts/release_notes.py`). If any installer is missing, there is no draft.
 
 It never publishes. A draft is visible only to people who can write to the repository, and it doesn't expire as CI artifacts do.
@@ -159,10 +159,12 @@ the latest release.
 
 To redo a release, delete the draft and the tag, then push the tag again.
 
-## Decisions waiting for the distribution model
+## Distribution decisions
 
-- **Maintainer:** `nfpm.yaml` has a placeholder address (`noreply@atlastoolkit.invalid`), because a deb must name someone.
-- **Licence field:** it points at `LICENSE`, which says no licence has been chosen yet. Update `nfpm.yaml` when one is.
+- **Maintainer:** `nfpm.yaml` names sci.co.plot, `hello@atlas-toolkit.org`; the Windows installer names the same
+  publisher and <https://atlas-toolkit.org>.
+- **Licence field:** `GPL-3.0-or-later` in `nfpm.yaml`, as `LICENSE` and `version.LICENSE_ID`. The Windows installer
+  has no licence page on purpose (the GPL is not an agreement to accept); `LICENSE` ships next to the app.
 - **Inno Setup's licence:** the licence shipped with 6.7.3 permits commercial use. Its publisher also sells commercial licences, so read the terms at <https://jrsoftware.org/isorder-terms.php> again before selling anything.
 - **Package repositories, winget, Homebrew, Flatpak:** not started. Each needs somewhere to host packages and a signing key.
 

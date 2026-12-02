@@ -25,7 +25,7 @@ They are set by the libraries the app is built on, not chosen. `[tool.uv] requir
 
 ## What has been proven
 
-**Every platform, on each milestone (CI):** the whole test suite, a frozen build that passes `self-test --strict` with every helper started, a bundle audit, and `scripts/install_test.py` on the real installer.
+**Every platform, on every pull request (CI):** the whole test suite, a frozen build that passes `self-test --strict` with every helper started, a bundle audit, and `scripts/install_test.py` on the real installer.
 
 The install test checks the following:
 

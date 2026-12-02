@@ -80,7 +80,7 @@ workflow ports. The tool has its own icon and an external-runtime declaration fo
 helper in source installations. The release bundles that helper and its notices; a compiler is unnecessary
 when using the app. Build instructions are in `native/README.md` and `native/stripes/README.md`.
 
-`ATLAS_TOOLKIT_STRIPES` overrides the helper path; About → Setup can also locate it. `ATLAS_STRIPES_CACHE`
+`ATLAS_TOOLKIT_STRIPES` overrides the helper path; Setup › Components › Locate can also find it. `ATLAS_STRIPES_CACHE`
 overrides the curve cache directory; otherwise Atlas's normal portable/user cache is used. Cached results are
 keyed by geometry, field preparation, spacing, rotation, families, seed and the executable's SHA-256. Corrupt
 cache files are recomputed. Switching Export stripes only reuses the same cached field; the bundled native helper

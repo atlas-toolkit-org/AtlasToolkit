@@ -14,6 +14,8 @@ def stylesheet(t: Theme) -> str:
     dark = t.dark
     inset = c["bg-2"]                    # fields and tracks sit one step above their panel
     hover = c["bg-3"]
+    amber = t.q("warning")
+    warn = f"{amber.red()}, {amber.green()}, {amber.blue()}"
     return f"""
 * {{ color: {c['text']}; outline: none; }}
 QMainWindow, #root, #page {{ background: {c['bg']}; }}
@@ -134,6 +136,7 @@ QDoubleSpinBox:hover, QSpinBox:hover, QLineEdit:hover, QComboBox:hover {{ border
 QDoubleSpinBox:focus, QSpinBox:focus, QLineEdit:focus, QComboBox:focus {{ border-color: {c['focus']}; }}
 QDoubleSpinBox:disabled, QSpinBox:disabled, QLineEdit:disabled, QComboBox:disabled {{ color: {c['text-4']};
     background: {c['bg-1']}; border-color: {c['line']}; }}
+QLineEdit[invalid="true"], QLineEdit[invalid="true"]:focus {{ border-color: {c['danger']}; }}
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button, QSpinBox::up-button, QSpinBox::down-button {{
     subcontrol-origin: border; width: 18px; border: none; border-left: 1px solid {c['line']}; background: transparent; }}
 QDoubleSpinBox::up-button, QSpinBox::up-button {{ subcontrol-position: top right; border-top-right-radius: 6px; }}
@@ -155,6 +158,10 @@ QCheckBox:hover, QRadioButton:hover {{ color: {c['text']}; }}
 QCheckBox::indicator, QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {c['line-3']};
     background: {inset}; }}
 QCheckBox::indicator {{ border-radius: 4px; }}
+QTreeView::indicator {{ width: 13px; height: 13px; border: 1px solid {c['line-3']}; border-radius: 4px;
+    background: {inset}; }}
+QTreeView::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
+QCheckBox::indicator:indeterminate {{ background: {inset}; border: 4px solid {c['accent']}; width: 6px; height: 6px; }}
 QRadioButton::indicator {{ border-radius: 8px; }}
 QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ background: {c['bg-1']}; border-color: {c['line']}; }}
@@ -198,7 +205,8 @@ QTextBrowser {{ font-family: "Geist"; font-size: 13px; }}
 /* ---------------------------------------------------------------- surfaces */
 #card {{ background: {c['bg-1']}; border: 1px solid {c['line']}; border-radius: 14px; }}
 QLabel[class="h3"] {{ color: {c['text']}; font-size: 14px; font-weight: 500; }}
-QDialog#aboutDialog, QDialog#setupDialog, QDialog#catalogueDialog {{ background: {c['bg']}; }}
+QDialog#aboutDialog, QDialog#setupDialog, QDialog#catalogueDialog,
+QDialog#welcomeDialog {{ background: {c['bg']}; }}
 #aboutHead {{ background: {c['bg-1']}; border-bottom: 1px solid {c['line']}; }}
 #aboutFoot {{ background: {c['bg-1']}; border-top: 1px solid {c['line']}; }}
 #aboutTabs QTabBar {{ background: {c['bg-1']}; }}
@@ -217,6 +225,19 @@ QDialog#aboutDialog, QDialog#setupDialog, QDialog#catalogueDialog {{ background:
     padding: 0 8px; }}
 #releaseList::item:selected {{ background: {c['accent-softer']}; color: {c['text']}; }}
 #releaseNotes {{ padding: 14px 18px; color: {c['text-2']}; }}
+#guideList {{ background: {c['bg-1']}; border: 1px solid {c['line']}; border-radius: 12px; padding: 6px; }}
+#guideList::item {{ padding: 0; margin: 1px 0; color: {c['text-2']}; }}
+#guideList::item:selected {{ background: {c['accent-softer']}; color: {c['text']}; }}
+#guidePane {{ background: {c['bg-1']}; border: 1px solid {c['line']}; border-radius: 12px; }}
+#guideText {{ background: transparent; border: none; padding: 4px 24px 18px 24px; }}
+#toolSettings {{ background: {c['bg']}; border: 1px solid {c['line']}; border-radius: 10px; }}
+#toolRow[open="true"] {{ background: {c['bg-1']}; border-color: {c['line-2']}; }}
+#welcomeNotice {{ background: rgba({warn}, 0.08); border: 1px solid rgba({warn}, 0.42);
+    border-left: 4px solid {c['warning']}; border-radius: 6px; }}
+#warnTile {{ background: rgba({warn}, 0.14); border: 1px solid rgba({warn}, 0.5); border-radius: 12px; }}
+#warnDot {{ color: {c['warning']}; font-weight: 700; }}
+#welcomeNews {{ background: transparent; border: none; padding: 0; }}
+QLabel[class="labelNo"] {{ color: {c['highlight']}; }}
 #card[hover="true"] {{ background: {c['bg-2']}; border-color: {c['line-3']}; }}
 #panel {{ background: {c['bg-1']}; border: 1px solid {c['line']}; border-radius: 12px; }}
 #stat {{ background: {c['bg-1']}; border: 1px solid {c['line']}; border-radius: 10px; }}
@@ -272,6 +293,7 @@ QMenu::icon {{ padding-left: 6px; }}
 #catalogueRail::item {{ border-radius: 8px; padding: 0 8px; color: {c['text-2']}; border: none; }}
 #catalogueRail::item:hover {{ background: {c['bg-2']}; color: {c['text']}; }}
 #catalogueRail::item:selected {{ background: {c['accent-soft']}; color: {c['accent-text']}; }}
+QTreeWidget#catalogueRail {{ show-decoration-selected: 0; }}
 #catalogueGrid {{ background: transparent; border: none; outline: none; }}
 #catalogueGrid::item, #catalogueGrid::item:selected, #catalogueGrid::item:hover {{ background: transparent;
                                                                                   border: none; }}
@@ -310,6 +332,7 @@ QPushButton[nav="true"][unavailable="true"]:hover {{ color: {c['text-3']}; }}
     color: {c['warning']}; }}
 #borrowBanner QLabel {{ color: {c['text']}; }}
 QLabel[marked="true"] {{ color: {c['highlight']}; }}
+QLabel[own="true"] {{ color: {c['accent-text']}; font-style: italic; }}
 QWidget[marked="true"] QCheckBox {{ color: {c['highlight']}; }}
 QMessageBox, QDialog {{ background: {c['bg-1']}; }}
 QInputDialog QLineEdit {{ min-width: 260px; }}

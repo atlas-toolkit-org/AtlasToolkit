@@ -132,6 +132,18 @@ class Float(Param):
 
 
 @dataclass
+class Length(Float):
+    """A length on paper (a margin, a custom sheet's width). The value is always in mm, wherever it goes: settings,
+    presets, projects, workflows, the CLI and the engine. The inspector shows it in the user's measurement system
+    (core/units.py: mm, or inches): `unit_picker` adds a menu of that system's units beside the field (mm or cm;
+    in), shared by every picker so a width and its height always read in the same unit."""
+    unit_picker: bool = False
+
+    def __post_init__(self):
+        self.unit = "mm"
+
+
+@dataclass
 class Int(Param):
     min: int = -2**31
     max: int = 2**31 - 1
@@ -187,14 +199,22 @@ class Bool(Param):
 
 @dataclass
 class Choice(Param):
-    choices: list = field(default_factory=list)       # values, or (value, label) pairs
+    choices: list = field(default_factory=list)       # values, or (value, label) pairs; None: a menu separator
     options_from: Callable | None = None              # fn(info) -> list of choices, from the selected input
     segmented: bool = False                           # few short options: segmented control instead of a menu
+    # fn(system) -> the inspector's (value, label) list for a measurement system ("metric", "imperial"), the same values
+    # as `choices` in its own order and words; None between two entries is a separator (the paper sizes)
+    unit_pairs: Callable | None = None
     kind = "choice"
 
     def pairs(self, info=None) -> list[tuple[Any, str]]:
+        return [item for item in self.menu(info) if item is not None]
+
+    def menu(self, info=None) -> list[tuple[Any, str] | None]:
+        """The (value, label) pairs as a menu lists them, None between groups (a separator)."""
         items = self.options_from(info) if (self.options_from and info is not None) else self.choices
-        return [c if isinstance(c, tuple) else (c, str(c).replace("_", " ").capitalize()) for c in items]
+        return [c if (c is None or isinstance(c, tuple)) else (c, str(c).replace("_", " ").capitalize())
+                for c in items]
 
     def coerce(self, v):
         if self.options_from:          # dynamic: validated against the input at run time
@@ -350,21 +370,26 @@ def resolve_auto(params: list[Param], values: Params, info) -> Params:
     return out
 
 
-def paper_params(default: str = "A3", orientation: str = "portrait", margin: float = 15.0,
-                 custom: bool = False) -> list[Param]:
-    """Paper size, orientation and margin, shared by every tool that lays a drawing out on paper."""
-    from ..geom.paper import PAPERS
-    out = [
-        Choice("paper", "Paper", default, [(k, k) for k in PAPERS] + ([("Custom", "Custom")] if custom else []), help="Sheet the drawing is fitted on."),
+def paper_params(default: str = "A3", orientation: str = "portrait", margin: float = 15.0) -> list[Param]:
+    """Paper size, orientation and margin, shared by every tool that lays a drawing out on paper: the same sheets for
+    every tool (geom/paper.py) and a custom size. Lengths are in mm (`Length`), shown in the user's units.
+    An engine reads the sheet with geom.paper.sheet_of(p) or geom.camera.frame_of(p), never p.paper alone."""
+    from ..geom import paper
+    return [
+        Choice("paper", "Paper", default, [(k, paper.label(k)) for k in paper.PAPERS] + [(paper.CUSTOM, "Custom size")],
+               unit_pairs=paper.pairs,
+               help="Sheet the drawing is fitted on. Custom size: type its width and height."),
+        Length("paper_width", "Width", paper.CUSTOM_DEFAULT[0], min=10., max=5000., step=1., decimals=1,
+               unit_picker=True, visible_if={"paper": paper.CUSTOM},
+               help="The custom sheet's width as it stands in portrait (Landscape swaps width and height)."),
+        Length("paper_height", "Height", paper.CUSTOM_DEFAULT[1], min=10., max=5000., step=1., decimals=1,
+               unit_picker=True, visible_if={"paper": paper.CUSTOM},
+               help="The custom sheet's height as it stands in portrait (Landscape swaps width and height)."),
         Choice("orientation", "Orientation", orientation, [("portrait", "Portrait"), ("landscape", "Landscape")],
                segmented=True),
-        Float("margin", "Margin", margin, unit="mm", min=0, max=150, step=1, decimals=1,
-              help="Empty border kept on every side."),
+        Length("margin", "Margin", margin, min=0, max=150, step=1, decimals=1,
+               help="Empty border kept on every side."),
     ]
-    if custom:
-        out += [Float("paper_width", "Custom width", 200., unit="mm", min=10., max=5000., visible_if={"paper": "Custom"}),
-                Float("paper_height", "Custom height", 200., unit="mm", min=10., max=5000., visible_if={"paper": "Custom"})]
-    return out
 
 
 # How a drawing with more than one pen is saved (geom/svgout.write_pens), shared by every tool that draws several pens

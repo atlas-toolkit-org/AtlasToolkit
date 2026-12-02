@@ -632,7 +632,7 @@ class View3D:
     def __init__(self, src, p, draft: bool = False, draft_faces: int = 150_000, log=None):
         from . import frame3d
         from . import mesh as gm
-        from .camera import Camera, camera_from, frame_for, turn_in_view, turn_matrix
+        from .camera import Camera, camera_from, frame_of, turn_in_view, turn_matrix
         from .raycast import Caster
         mesh = gm.load_mesh(src)
         from .surface import polygon_data
@@ -655,7 +655,7 @@ class View3D:
         self.roll = float(p.get("roll", 0.0) or 0.0)
         self.turn = turn_matrix(self.cam, self.roll)
         self.V = turn_in_view(self.V, self.cam, self.roll)
-        self.paper = frame_for(p.paper, p.orientation, p.margin)
+        self.paper = frame_of(p)
         self.proj = Projector(self.cam, self.paper)
         self.caster = Caster(self.V, self.F)
         x0, y0, x1, y1 = self.proj.bounds(self.V)

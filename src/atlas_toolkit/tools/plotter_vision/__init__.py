@@ -22,7 +22,7 @@ def several_pens(v):
 TOOL = Tool(
     id="plotter-vision",
     name="Plotter Vision",
-    version="1.7.0",
+    version="1.7.1",
     category="mesh2svg", group="lines",
     icon="eye",
     action="Draw",
@@ -94,7 +94,7 @@ TOOL = Tool(
             Float("eye_sep", "Eye separation", 2.0, unit="°", min=0.1, max=6.0, step=0.1, decimals=1,
                   visible_if={"stereo": True}),
         ),
-        Section("Paper", *paper_params("A3", "portrait", 15.0, custom=True)),
+        Section("Paper", *paper_params("A3", "portrait", 15.0)),
         Section(
             "Pens",
             Float("line_width", "Line pen", 0.3, unit="mm", min=0.05, max=3, step=0.05, decimals=2),

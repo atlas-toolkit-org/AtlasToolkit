@@ -90,6 +90,25 @@ def load_mesh(path, merge: bool = True):
     return _load_mesh(path, merge)
 
 
+_ARRAYS: dict = {}
+
+
+def load_arrays_cached(path) -> tuple:
+    """(vertices, faces) of a mesh file, read-only, kept while the file is unchanged (the last few files): a second
+    input a tool and its viewer read again and again, such as Shape Crop's shape from a file."""
+    st = Path(path).stat()
+    key = (str(Path(path).resolve()), st.st_size, st.st_mtime_ns)
+    if key not in _ARRAYS:
+        mesh = load_mesh(path)
+        V = np.asarray(mesh.vertices, dtype=np.float64).copy()
+        F = np.asarray(mesh.faces, dtype=np.int64).copy()
+        V.flags.writeable = F.flags.writeable = False
+        while len(_ARRAYS) >= 3:
+            _ARRAYS.pop(next(iter(_ARRAYS)))
+        _ARRAYS[key] = (V, F)
+    return _ARRAYS[key]
+
+
 def _load_mesh(path, merge: bool = True):
     if Path(path).suffix.lower() in ('.obj', '.ply', '.off'):
         from .surface import load_surface

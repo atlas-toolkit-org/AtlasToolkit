@@ -21,7 +21,7 @@ from .tool import CATEGORIES, GROUPS, Tool
 
 ENV_PLUGINS = "ATLAS_TOOLKIT_PLUGINS"
 # options every `run <tool>` command already has (core/cli.py); a parameter may not reuse them
-RESERVED_KEYS = {"inputs", "output", "out_dir", "format", "preset", "preset_file", "suffix", "dry_run", "force", "quiet", "tool", "command"}
+RESERVED_KEYS = {"inputs", "output", "out_dir", "out_name", "format", "preset", "preset_file", "suffix", "dry_run", "force", "quiet", "tool", "command"}
 
 
 @dataclass
