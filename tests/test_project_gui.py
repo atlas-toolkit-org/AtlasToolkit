@@ -688,10 +688,16 @@ class ProjectGuiTests(unittest.TestCase):
 
     def test_shortcuts_are_the_projects_and_not_ambiguous(self):
         from PySide6.QtGui import QKeySequence, QShortcut
-        seqs = {}
+        from PySide6.QtWidgets import QMenuBar
+        seqs = {}                                                   # key -> what it fires
         for sc in self.win.findChildren(QShortcut):
             if sc.context() == 1 or sc.parent() is self.win:      # window-wide ones
-                seqs.setdefault(sc.key().toString(), []).append(sc)
+                seqs.setdefault(sc.key().toString(), []).append(sc.activated.emit)
+        bar = self.win.findChild(QMenuBar)                          # macOS: the File menu holds the project keys
+        for menu in ([a.menu() for a in bar.actions() if a.menu()] if bar is not None else []):
+            for act in menu.actions():
+                if not act.shortcut().isEmpty():
+                    seqs.setdefault(act.shortcut().toString(), []).append(act.trigger)
         for key in ("Ctrl+S", "Ctrl+Shift+S", "Ctrl+Shift+O"):
             self.assertEqual(len(seqs.get(QKeySequence(key).toString(), [])), 1, key)
         wf_keys = {sc.key().toString() for sc in self.win.workflows.findChildren(QShortcut)}
@@ -700,7 +706,7 @@ class ProjectGuiTests(unittest.TestCase):
         d = self.folder("keys")
         with unittest.mock.patch("PySide6.QtWidgets.QFileDialog.getSaveFileName",
                                  return_value=(str(d / "via-key"), "")):
-            [sc for sc in seqs[QKeySequence("Ctrl+S").toString()]][0].activated.emit()
+            seqs[QKeySequence("Ctrl+S").toString()][0]()
         self.assertTrue((d / "via-key.atlasproject").is_file())
         self.assertEqual(self.session.path, d / "via-key.atlasproject")
 

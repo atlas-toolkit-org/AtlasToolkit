@@ -230,7 +230,11 @@ class WindowTests(unittest.TestCase):
         self.app.processEvents()
         self.assertNotEqual(paper.pixelColor(5, 5), d.plate.grab().toImage().pixelColor(5, 5))
         self.assertGreater(len({paper.pixelColor(x, 300).rgb() for x in range(0, paper.width(), 2)}), 2)   # the drawing
-        self.assertEqual(d.scroll.verticalScrollBar().maximum(), 0)
+        if (d.width(), d.height()) == (1084, 720):
+            self.assertEqual(d.scroll.verticalScrollBar().maximum(), 0)
+        else:                     # macOS keeps a window within a small screen, and then the text scrolls, as meant
+            room = d.screen().availableGeometry()
+            self.assertTrue(room.width() < 1084 + 80 or room.height() < 720 + 80, (d.size(), room))
         d.setMinimumSize(0, 0)
         d.resize(640, 460)
         self.app.processEvents()
