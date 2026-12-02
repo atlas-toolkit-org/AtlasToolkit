@@ -12,6 +12,10 @@ A public release in five steps, each one checked, with you reviewing between the
     python scripts/release.py publish  X.Y.Z    after you have tried the draft: publish it on GitHub as the latest
                                                 release, then the website: fill public/X.Y.Z/ on the server and
                                                 update the site's version texts (both shown first, then asked).
+    python scripts/release.py prune   [X.Y.Z]   the server's old public versions: lists public/ and removes the ones
+                                                older than the newest live versions (--keep 2: the one served and the
+                                                one before it, the rollback), after asking; X.Y.Z, if given, stays too.
+                                                Early access (releases/) and preset packs are never touched.
 
 Every step that changes something outside this checkout asks first (--yes skips the questions, for when you have
 read them). The website's parts read `[release]` in dev.local.toml:
@@ -61,6 +65,19 @@ echo "public/$v is live"
 """
 # what ssh runs on the server: the script arrives on stdin, any CR (a CRLF file) removed before bash reads it
 REMOTE_FILL = "tr -d '\\r' | bash -s -- {v}"
+# The prune step's listing, on the server: each version folder of public/ (never a link), whether it is live (its sums
+# are there) and its size in KiB, one per line. Only public/: early access and preset packs are the website's records.
+PUBLIC_DIR = "private/atlas-toolkit.org/public"
+SERVER_LIST = r"""set -eu
+cd "$HOME/private/atlas-toolkit.org/public" 2>/dev/null || exit 0
+for d in */; do
+  d="${d%/}"
+  { [ -d "$d" ] && [ ! -L "$d" ]; } || continue
+  live=0; [ -f "$d/SHA256SUMS.txt" ] && live=1
+  printf '%s\t%s\t%s\n' "$d" "$live" "$(du -sk -- "$d" | cut -f1)"
+done
+"""
+REMOTE_LIST = "tr -d '\\r' | bash -s"
 
 
 # ----------------------------------------------------------------------------- small helpers
@@ -270,6 +287,8 @@ def publish(version: str, yes: bool) -> None:
               f"< build/server-fill.sh")
     # 3. The website's texts
     site_texts(version, cfg, yes)
+    print(f"\nOnce {version} is checked on the live site, older installers on the server can go: "
+          f"python scripts/release.py prune")
 
 
 def fill_server(host: str, version: str) -> None:
@@ -320,6 +339,73 @@ def site_texts(version: str, cfg: dict, yes: bool) -> None:
     deploy_site(site, cfg.get("ssh"), yes)
 
 
+def semver(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.split("."))
+
+
+def parse_listing(text: str) -> list[dict]:
+    """SERVER_LIST's lines as {version, live, kib}; anything that is not a version folder is left out."""
+    rows = []
+    for line in text.splitlines():
+        parts = line.strip().split("\t")
+        if len(parts) == 3 and SEMVER.match(parts[0]) and parts[1] in ("0", "1") and parts[2].isdigit():
+            rows.append({"version": parts[0], "live": parts[1] == "1", "kib": int(parts[2])})
+    return rows
+
+
+def prune_plan(rows: list[dict], keep: int = 2, protect: str | None = None) -> tuple[list[dict], list[dict]]:
+    """What stays in public/ and what goes. Stays: the `keep` newest live versions (the download page serves the
+    newest; the one before it is the rollback), `protect`, and every folder newer than those (an upload still going
+    in, not live yet). Goes: every folder older than the oldest live version kept, live or not. With no live version
+    at all, nothing goes."""
+    keep = max(1, keep)
+    live = sorted((r for r in rows if r["live"]), key=lambda r: semver(r["version"]), reverse=True)
+    ordered = sorted(rows, key=lambda r: semver(r["version"]))
+    if not live:
+        return ordered, []
+    floor = semver(live[:keep][-1]["version"])
+    stays, goes = [], []
+    for r in ordered:
+        (stays if semver(r["version"]) >= floor or r["version"] == protect else goes).append(r)
+    return stays, goes
+
+
+def prune(version: str | None, keep: int, yes: bool) -> None:
+    host = local_config().get("ssh")
+    if not host:
+        print(f"Set [release] ssh in dev.local.toml to do this from here. By hand, on the server:\n"
+              f"  cd ~/{PUBLIC_DIR} && du -sh */\n"
+              f"  rm -rf -- <old version> <old version>      (never the newest two live ones)")
+        return
+    r = subprocess.run(["ssh", host, REMOTE_LIST], input=SERVER_LIST.encode("utf-8"), capture_output=True)
+    if r.returncode:
+        sys.exit(f"could not list public/ on {host} (exit {r.returncode}): "
+                 f"{r.stderr.decode('utf-8', 'replace').strip()}")
+    rows = parse_listing(r.stdout.decode("utf-8", "replace"))
+    stays, goes = prune_plan(rows, keep, version)
+
+    def gb(kib: int) -> str:
+        return f"{kib / 1024 / 1024:.2f} GB"
+
+    print(f"public/ on {host}:")
+    for row in sorted(rows, key=lambda row: semver(row["version"]), reverse=True):
+        print(f"  {'remove' if row in goes else 'keep  '} {row['version']:<10} "
+              f"{'live' if row['live'] else 'not live':<9} {gb(row['kib'])}")
+    if not goes:
+        print("Nothing to remove.")
+        return
+    names = [g["version"] for g in goes]
+    if not all(SEMVER.match(n) for n in names):             # only version names ever reach the command line
+        sys.exit(f"refusing to remove {names}")
+    if not ask(f"Remove {', '.join(names)} from public/ on {host} ({gb(sum(g['kib'] for g in goes))}; "
+               f"GitHub keeps them)?", yes):
+        return
+    r = subprocess.run(["ssh", host, f"cd ~/{PUBLIC_DIR} && rm -rf -- {' '.join(names)}"])
+    if r.returncode:
+        sys.exit(f"the removal failed (exit {r.returncode}): see above")
+    print(f"removed {', '.join(names)}")
+
+
 SITE_ROOT = "sites/atlas-toolkit.org"      # the web root on the server (the website's README, "Layout")
 
 
@@ -352,11 +438,15 @@ def deploy_site(site: Path, host: str | None, yes: bool) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["check", "prepare", "tag", "status", "notes", "publish"])
+    ap.add_argument("step", choices=["check", "prepare", "tag", "status", "notes", "publish", "prune"])
     ap.add_argument("version", nargs="?")
     ap.add_argument("--yes", action="store_true", help="answer yes to every question (you have read them)")
     ap.add_argument("--base", default="origin/main", help="prepare: the branch to start from (default origin/main)")
+    ap.add_argument("--keep", type=int, default=2, help="prune: how many live versions stay (default 2, at least 1)")
     a = ap.parse_args()
+    if a.step == "prune":                                     # the server only: no gh needed
+        prune(need_version(a.version) if a.version else None, a.keep, a.yes)
+        return 0
     if not shutil.which("gh"):
         sys.exit("needs the GitHub CLI (gh), signed in")
     v = need_version(a.version or app_version())

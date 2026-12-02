@@ -115,8 +115,8 @@ Also do it on Linux (in WSL, CUDA comes through Windows' driver) when the pins c
 
 ## Releasing
 
-`scripts/release.py` walks a public release through five steps, checking each and asking before anything leaves this
-computer. You review between them:
+`scripts/release.py` walks a public release through five steps, and a sixth that tidies the server afterwards, checking
+each and asking before anything leaves this computer. You review between them:
 
 | Step | Command | What it does | Then you |
 |---|---|---|---|
@@ -126,6 +126,7 @@ computer. You review between them:
 | 4 | `python scripts/release.py status X.Y.Z` | The release run, and the draft's five installers and checksums | download the draft and try it |
 | 4b | `python scripts/release.py notes X.Y.Z` | Only when the changelog changed after the tag: the draft's notes again from `main`'s changelog | |
 | 5 | `python scripts/release.py publish X.Y.Z` | Publishes the draft as the latest release; fills the server's `public/X.Y.Z/` from it (every checksum verified before the version goes live on /download/); merges the website's `release/X.Y.Z` branch (its changes for this release, made ahead), or else updates its roadmap caption, lists any version its pages still name, clears /download/'s cached GitHub answer, then pushes the website's `main` and deploys `site/` (tar over ssh) | check atlas-toolkit.org |
+| 6 | `python scripts/release.py prune` | Once the new version is checked on the live site: lists the server's `public/` (versions, live or not, sizes) and, after asking, removes the versions older than the newest two live ones (the one served and its rollback; `--keep N` changes that, and a version named after `prune` stays too). A folder newer than those, an upload still going in, stays. Only `public/`: early access (`releases/`) is retired from the website's manage interface, never by hand, and preset packs keep their rollback there | nothing: GitHub keeps every release |
 
 Step 5 reads `[release]` in `dev.local.toml` (`site` = the website's checkout, `ssh` = the server); without them it
 prints the commands instead. The install guides name only the current version's files: their sizes are on the
