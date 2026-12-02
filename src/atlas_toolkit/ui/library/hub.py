@@ -5,6 +5,8 @@ worker that makes the pictures and stats.
     h = hub(ctx)
     h.add(paths)          # -> AddResult; saved, pictures queued, `changed` emitted
     h.status_of(asset)    # ok | changed | missing | offline (as last checked; check() looks again)
+    h.set_view(aid, view) # a 3D model's picture from another view: remade in the background
+    h.upright(aid, R)     # its upright copy replaces it here, in the open tools, workflows and project
 
 Pictures are made one at a time in a background thread (Library.read_preview touches no asset) and stored on the UI
 thread (apply_preview), so nothing is shared while it works.
@@ -42,11 +44,11 @@ class _Worker(QObject):
         self.thread: threading.Thread | None = None
 
     def want(self, items: list) -> None:
-        """[(id, path, kind)], first ones first."""
+        """[(id, path, kind, view)], first ones first."""
         with self.lock:
-            for aid, path, kind in items:
+            for aid, path, kind, view in items:
                 if aid not in self.queued and aid != self.current:
-                    self.queue.append((aid, path, kind))
+                    self.queue.append((aid, path, kind, view))
                     self.queued.add(aid)
         if self.thread is None or not self.thread.is_alive():
             self.thread = threading.Thread(target=self._run, daemon=True, name="library-previews")
@@ -69,9 +71,9 @@ class _Worker(QObject):
                 if not self.wake.wait(30):
                     return
                 continue
-            aid, path, kind = item
+            aid, path, kind, view = item
             try:
-                r = self.lib.read_preview(path, kind)
+                r = self.lib.read_preview(path, kind, view=view)
                 _emit(self.done, aid, r)
             except Exception as e:      # a file that cannot be read: say so, keep going
                 _emit(self.failed, aid, f"{type(e).__name__}: {e}"[:300])
@@ -147,13 +149,16 @@ class LibraryHub(QObject):
             if a.id in self.errors and st != "changed":
                 continue
             if st == "changed" or (st == "ok" and (not a.stats or not self.lib.has_thumb(a))):
-                want.append((a.id, a.path, a.kind))
+                want.append((a.id, a.path, a.kind, self.lib.view_of(a)))
         if want:
             self.worker.want(want)
 
     def _done(self, aid: str, r) -> None:
         a = self.lib.get(aid)
-        if a is None or not self.lib.apply_preview(a, r):
+        if a is None:
+            return
+        if not self.lib.apply_preview(a, r):        # it moved or got another view meanwhile: read it again
+            QTimer.singleShot(0, lambda: self._queue([a]) if self.lib.get(aid) is a else None)
             return
         self.errors.pop(aid, None)
         self.statuses[aid] = self.lib.status(a)
@@ -281,6 +286,56 @@ class LibraryHub(QObject):
             try:
                 session.relink(mapping)
             except Exception:           # the session follows if it can; the library has moved either way
+                pass
+        return mapping
+
+    # ------------------------------------------------------------------ a 3D model's picture, and an upright copy
+    def set_view(self, aid: str, view) -> bool:
+        """Its picture from this view (None: the default); remade in the background."""
+        a = self.lib.get(aid)
+        if a is None or not self.lib.set_view(a, view):
+            return False
+        self.errors.pop(aid, None)
+        self.save_now()
+        self._queue([a])
+        self.asset_changed.emit(aid)
+        return True
+
+    def upright(self, aid: str, R) -> dict:
+        """Write the model's upright copy (Library.upright) and switch to it: here, and in the open tools, workflows
+        and project (as a relink). Raises what writing raises."""
+        a = self.lib.get(aid)
+        if a is None:
+            return {}
+        return self._switched(a, self.lib.upright(a, R))
+
+    def adopt(self, aid: str, copy) -> dict:
+        """Switch to an upright copy already written (geom/orient.write_placed in a worker), as upright does."""
+        a = self.lib.get(aid)
+        if a is None:
+            return {}
+        return self._switched(a, self.lib.adopt(a, copy))
+
+    def use_original(self, aid: str) -> dict:
+        """Back to the file an upright copy was made from (Library.use_original); {} when that cannot be."""
+        a = self.lib.get(aid)
+        if a is None:
+            return {}
+        return self._switched(a, self.lib.use_original(a))
+
+    def _switched(self, a, mapping: dict) -> dict:
+        if not mapping:
+            return {}
+        self.statuses.pop(a.id, None)
+        self.errors.pop(a.id, None)
+        self.save_now()
+        self.check([a])
+        self.changed.emit()
+        session = getattr(self.ctx, "project", None)
+        if session is not None and hasattr(session, "relink"):
+            try:
+                session.relink(mapping)
+            except Exception:           # the session follows if it can; the Library has switched either way
                 pass
         return mapping
 

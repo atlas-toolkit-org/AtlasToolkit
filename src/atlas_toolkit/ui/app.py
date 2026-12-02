@@ -207,6 +207,10 @@ def run_app(argv: list) -> int:
     if args.snapshot:                                # a screenshot shows the app, never the update strip
         os.environ["ATLAS_TOOLKIT_NO_UPDATE_CHECK"] = "1"
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    if QApplication.instance() is None:
+        # every 3D view shares one set of GL resources: pyqtgraph compiles a shader once for the whole app, so a
+        # view in a window of its own (a tool's viewer, the Library's Stand upright) must see what the others made
+        QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     _match_opengl_to_qt(app)
     opener = FileOpener(args.files)

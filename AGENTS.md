@@ -64,7 +64,8 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
   Tests: `tests/test_project.py`, `tests/test_project_gui.py`.
 - **The Library** (`core/library.py`, `ui/library/`, `docs/TOOLS.md#the-library`) has two sections kept apart: the
   Atlas catalogue (`core/catalogue.py`) and My assets, the user's files referenced where they are, never copied,
-  changed or deleted; Library folders are the Library's own, never folders on disk. `library.json` only grows by
+  changed or deleted (the one file it writes is an upright copy the user asks for, beside the original, which stays
+  as it was: `geom/orient.py`); Library folders are the Library's own, never folders on disk. `library.json` only grows by
   optional keys. Every file chooser opens the Library through `pick_assets`; a tool says which asset types it takes
   with `Inputs.assets`, never a tool check in `ui/`.
   Tests: `tests/test_library.py`, `tests/test_library_ui.py`.

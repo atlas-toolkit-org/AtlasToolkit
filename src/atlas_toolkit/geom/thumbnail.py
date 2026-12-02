@@ -38,7 +38,8 @@ def _hemisphere(n, rng):
 
 
 def render(V, F, size: int = 384, azimuth: float = -28.0, elevation: float = 14.0, supersample: int = 2,
-           ao_rays: int = 12, shadow_rays: int = 4, margin: float = 0.06, seed: int = 7):
+           ao_rays: int = 12, shadow_rays: int = 4, margin: float = 0.06, seed: int = 7, fit=None):
+    """`fit`: the points the picture is framed on (the model's main pieces, say); all of V by default."""
     from PIL import Image
 
     from .raycast import Caster
@@ -49,7 +50,8 @@ def render(V, F, size: int = 384, azimuth: float = -28.0, elevation: float = 14.
     back, right, up = _camera(azimuth, elevation)
 
     # fit the silhouette: the vertices' extent across the view
-    px, py = V @ right, V @ up
+    P = V if fit is None or not len(fit) else np.asarray(fit, dtype=np.float64)
+    px, py = P @ right, P @ up
     cx, cy = (px.min() + px.max()) / 2, (py.min() + py.max()) / 2
     span = max(np.ptp(px), np.ptp(py)) * (1 + 2 * margin)
     n = size * supersample

@@ -442,8 +442,29 @@ class LibraryBrowser(QWidget):
         v.addWidget(self.b_note, 0, Qt.AlignLeft)
         self.a_facts = QLabel(wordWrap=True, textFormat=Qt.RichText)
         self.a_facts.setFont(sans(12))
-        self.a_facts.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.a_facts.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
+        self.a_facts.linkActivated.connect(lambda href: self.use_original() if href == "original" else None)
         v.addWidget(self.a_facts)
+        self.a_tools3d = QWidget()                     # one 3D model: its picture, standing it upright
+        row = QHBoxLayout(self.a_tools3d)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.b_preview = QPushButton("Adjust preview…")
+        self.b_preview.setIcon(icon("eye", self.theme["text-2"], 16))
+        self.b_preview.setToolTip("Orbit the model and choose the view its picture is taken from, when the usual "
+                                  "one shows it poorly")
+        self.b_preview.clicked.connect(self.adjust_preview)
+        self.b_upright = QPushButton("Stand upright…")
+        self.b_upright.setIcon(icon("up", self.theme["text-2"], 16))
+        self.b_upright.setToolTip("Turn the model so it stands up and faces the front, centred on the floor, and save "
+                                  "that as a copy the Library and the tools use from then on. The original stays "
+                                  "as it is.")
+        self.b_upright.clicked.connect(self.stand_upright)
+        for b in (self.b_preview, self.b_upright):
+            b.setMinimumWidth(b.sizeHint().width())
+            row.addWidget(b)
+        row.addStretch(1)
+        self.a_tools3d.hide()
+        v.addWidget(self.a_tools3d)
         row = QHBoxLayout()
         self.b_locate = QPushButton("Locate…")
         self.b_locate.setIcon(icon("search", self.theme["text-2"], 16))
@@ -926,6 +947,12 @@ class LibraryBrowser(QWidget):
             for w in (self.a_tags, self.a_notes):                      # tags and a note line: several at once too
                 w.setEnabled(bool(sel))
             self.b_note.setVisible(many)
+            model = one is not None and one.kind == "mesh"
+            self.a_tools3d.setVisible(model)
+            if model:
+                there = not self.hub.unavailable(one)
+                self.b_preview.setEnabled(there)
+                self.b_upright.setEnabled(there)
             self.b_locate.setVisible(bool(sel) and any(self.hub.unavailable(a) for a in sel))
             self.b_reveal.setEnabled(bool(sel) and not all(self.hub.unavailable(a) for a in sel))
             self.b_forget.setEnabled(bool(sel))
@@ -989,6 +1016,12 @@ class LibraryBrowser(QWidget):
             if a.made_with:
                 t = self.ctx.registry.tools.get(a.made_with)
                 facts.append(f"Made with {_esc(t.name if t else a.made_with)}")
+            if a.original:
+                if Path(a.original).is_file():           # the original, kept as it was: a link goes back to it
+                    facts.append(f"Upright copy of {_esc(Path(a.original).name)} · <a href='original' "
+                                 f"style='color:{self.theme['highlight']}'>Use the original</a>")
+                else:
+                    facts.append(f"Upright copy of {_esc(Path(a.original).name)} (not there any more)")
             facts.append(f"<span style='color:{self.theme['text-3']}'>Added {_esc(a.added[:10])}"
                          + (f" · used {_esc(a.used[:10])}" if a.used else "") + "</span>")
             self.a_facts.setText("<br>".join(facts))
@@ -1019,6 +1052,7 @@ class LibraryBrowser(QWidget):
             for w in (self.a_star, self.a_kind, self.a_tags, self.a_notes):
                 w.setEnabled(False)
             self.b_locate.hide()
+            self.a_tools3d.hide()
             self.b_reveal.setEnabled(False)
             muted = self.theme["text-3"]
             if fid:
@@ -1357,6 +1391,45 @@ class LibraryBrowser(QWidget):
         if sel:
             reveal(Path(sel[0].path))
 
+    # ------------------------------------------------------------------ one 3D model: its picture, upright
+    def _one_model(self):
+        a = self._one()
+        return a if a is not None and a.kind == "mesh" and not self.hub.unavailable(a) else None
+
+    def adjust_preview(self):
+        """The Adjust preview window for the chosen 3D model (ui/library/adjust.py); returns it (opened modal)."""
+        a = self._one_model()
+        if a is None:
+            return None
+        from .adjust import PreviewDialog
+        dlg = PreviewDialog(self.ctx, self.hub, a.id, self.window())
+        dlg.open()
+        return dlg
+
+    def stand_upright(self):
+        """The Stand upright window for the chosen 3D model; returns it (opened modal)."""
+        a = self._one_model()
+        if a is None:
+            return None
+        from .adjust import OrientDialog
+        dlg = OrientDialog(self.ctx, self.hub, a.id, self.window())
+        dlg.accepted.connect(lambda: self._say(f"{a.title} now uses its upright copy; the original is kept as it "
+                                               "was.", ""))
+        dlg.open()
+        return dlg
+
+    def use_original(self) -> None:
+        a = self._one()
+        if a is None or not a.original:
+            return
+        orig = a.original
+        if self.hub.use_original(a.id):
+            self._say(f"{a.title} uses {Path(orig).name} again; the upright copy stays on disk.", "")
+        elif not Path(orig).is_file():
+            self._say(f"{Path(orig).name} is not where it was any more.", "warning")
+        else:
+            self._say(f"{Path(orig).name} is another asset of the Library already: use that one.", "warning")
+
     def _asset_menu(self, pos) -> None:
         idx = self.a_grid.indexAt(pos)
         if not idx.isValid():
@@ -1386,6 +1459,11 @@ class LibraryBrowser(QWidget):
             a = sel[0]
             m.addAction(icon("star", th, 16), "Remove the star" if a.favourite else "Favourite",
                         lambda: self.a_star.setChecked(not a.favourite))
+            if a.kind == "mesh":
+                m.addAction(icon("eye", th, 16), "Adjust preview…", self.adjust_preview).setEnabled(bool(ok))
+                m.addAction(icon("up", th, 16), "Stand upright…", self.stand_upright).setEnabled(bool(ok))
+                if a.original:
+                    m.addAction("Use the original", self.use_original).setEnabled(Path(a.original).is_file())
         m.addSeparator()
         m.addAction(icon("trash", th, 16), "Remove from Library…", self.remove_assets)
         m.exec(self.a_grid.viewport().mapToGlobal(pos))

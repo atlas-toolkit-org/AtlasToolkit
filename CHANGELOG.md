@@ -56,6 +56,17 @@ never published on its own.
   newest first. Assets without that number yet come last either way, and move into place once their numbers are
   read. The cards show the value sorted by (a size, a date, megapixels). The search takes number words too:
   `tris>100k`, `size<20mb`, `px>12`, `added>2026-11`, `added>7d` (the last seven days), `used:today`, `modified<30d`.
+- **Show a 3D model better, and stand it upright.** Two buttons in the Library's details of one 3D model of My assets.
+  **Adjust preview…** opens it to orbit, with the card's picture made beside it from that view; **Frame the main
+  piece** leaves a scan's loose crumbs out of the framing; **Use this view** keeps it. **Stand upright…** turns a
+  model stored lying down or facing away into Atlas's frame (Z up, front toward −Y, as every catalogue model): pick
+  its up and front, turn it in steps of 90° to 1°, or **Stand on its base** for a scan at a slant, then **Save
+  upright copy** writes `<name>_upright` beside the original, centred with its base on the floor, polygons and units
+  kept. The original stays exactly as it was, as the backup; the asset, the open tools, the workflow and the project
+  use the copy from then on, every tool's Auto takes it as it is, and **Use the original** goes back. A picture now
+  also turns a model by the frame written in its file, not only by the guess.
+- **3D views in windows of their own draw again after another one closed.** Every 3D view now shares one set of
+  OpenGL resources, so a viewer window (a tool's, the Library's) no longer comes up black.
 - **Tick the files to run.** Every file list (a tool's inputs, a workflow's Inputs) has a tick box per file, and
   only ticked files run, so files that are already fine can stay in the list. The header's box ticks all or none;
   right-click ticks only the selected files, ticks or unticks them, and Space toggles them. With only some ticked,

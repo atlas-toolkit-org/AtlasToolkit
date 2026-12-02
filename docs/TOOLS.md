@@ -742,7 +742,7 @@ shows your DEMs; the catalogue appears for 3D tools).
 
 - **Adding:** drop files or folders on the Library, or **Add files…** / **Add folder…** (folders are searched with
   their subfolders). Files stay where they are: the Library keeps a link to each, never a copy, and never changes or
-  deletes them. On a tool page, right-click a file › **Add input to Library** or **Add output to Library** (an output
+  deletes them (the one file it writes is an upright copy you ask for, below). On a tool page, right-click a file › **Add input to Library** or **Add output to Library** (an output
   remembers the tool that made it).
 - **Types:** STL, OBJ, PLY, glTF and OFF are 3D models; PNG, JPEG, TIFF, BMP and WebP are images; a TIFF with a
   coordinate reference system (a GeoTIFF) is a **DEM**; SVG files are drawings. The Type field in the details
@@ -788,6 +788,25 @@ shows your DEMs; the catalogue appears for 3D tools).
   or a time back (`added>7d` within the last 7 days, `modified<30d` not changed for 30 days; d, w, y). `=` on a
   number means "rounds to" (`tris:2k` finds 1.5k to 2.5k). A word that does not read is searched as plain text.
   They mix with the other words: `bust tris<200k`, `type:mesh added>7d`.
+- **A 3D model that shows poorly:** a model's picture is a clay render from the front, a little to the side and above,
+  turned upright as the tools' Auto turns it. When that reads badly, the details of one 3D model have two buttons
+  (also in the card's right-click menu):
+  - **Adjust preview…** opens the model to orbit (drag; the wheel zooms, double-click fits), with the card's picture
+    beside it made from that view. **Frame the main piece** fits the picture to the model's real pieces, leaving out
+    loose crumbs (pieces with under 5% of the largest one's faces), so a scan with stray specks is not drawn tiny.
+    **Default view** goes back. **Use this view** keeps it for that asset and the picture is remade.
+  - **Stand upright…** turns a model stored lying down, upside down or facing away into Atlas's frame, the one every
+    catalogue model ships in and every 3D tool works in: **Z up, the front toward −Y**. It starts where the tools' Auto
+    would (the file's own frame, else the guess from its format and shape). Pick which way is **up** in the file and
+    which side is its **front**, turn it in steps about the canonical axes (**Spin** about up, **Tip** forward or back,
+    **Roll** sideways; 90°, 15°, 5° or 1°), or **Stand on its base**, which finds the largest flat underside (a
+    plinth, a neck cut) and makes it face straight down. **Look from** Front, Side, Top or ¾ checks it; the Front
+    view shows the side that will face you. **Save upright copy** writes `<name>_upright` beside the original (STL,
+    OBJ and PLY keep their format and polygons; glTF and OFF become PLY), turned, centred over the origin, its base
+    on the floor at Z = 0, in the same units, and marked as already in Atlas's frame, so every tool's Auto takes it
+    as it is. When the folder cannot be written, it asks for another. **The original is never changed**: it stays
+    as the backup. The asset keeps its name and uses the copy from then on, and so do the open tools, the workflow
+    and the project. **Use the original** (a link in the copy's details) goes back to it; the copy stays on disk.
 - **Missing files:** a file that moved or was deleted is flagged with a warning badge and listed under **Missing**;
   one on a drive that is not connected is **Offline**. **Locate…** points to it, and the others that moved with it
   are found too; **Find missing…** searches a folder for all of them. Tools and the workflow that use those files

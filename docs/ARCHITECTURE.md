@@ -51,6 +51,8 @@ src/atlas_toolkit/
     image.py       photos: EXIF-aware loading, the default image inspect, raster preview views
     asset_preview.py  a Library asset's stats and picture: clay render, picture, DEM hillshade, SVG lines
     thumbnail.py   the clay render (embree, no OpenGL) of the catalogue's cards and the Library's 3D assets
+    orient.py      standing a model upright in the canonical frame: turns, the base finder, the main piece (no
+                   crumbs), the upright copy the Library writes beside the original (Stand upright)
     depth.py       depth maps: the GPU runtime client (cached per photo/model/detail), depth files, rough depth
     polylines.py   graph trails: thin edge pixels or mesh edges into polylines drawn once
     camera.py      plotter.vision's orbit camera and the paper frame it looks through (all 3D drawing tools)
@@ -83,7 +85,8 @@ src/atlas_toolkit/
     project.py     the Project tab and the session it saves and opens; project_files.py: the missing-files dialog
     library/       the Library tab and the picker every file chooser opens: one browser with the Atlas catalogue
                    (catalogue.py: its cards) and My assets (the hub keeps one library per app and makes pictures in a
-                   background thread); rail.py: the folding sections and the tree of Library folders, drops on them
+                   background thread); rail.py: the folding sections and the tree of Library folders, drops on them;
+                   adjust.py: a 3D asset's Adjust preview and Stand upright windows
     home.py  activity.py  palette.py  bridge.py (runner events → Qt signals)  context.py
     workflow/      the Workflows page: canvas (steps, ports, arrows; left to right or top to bottom), step library,
                    inspector, page (check, run; stacked or side-by-side layout, foldable tabs; one tab per open

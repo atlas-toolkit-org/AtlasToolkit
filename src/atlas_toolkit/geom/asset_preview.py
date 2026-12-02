@@ -3,9 +3,12 @@ A picture and a few numbers for a file in the Library's My assets (core/library.
 thread, the CLI and the tests alike.
 
     stats, picture = preview(path, kind, size=256)     # stats: a JSON-ready dict; picture: PIL RGBA or None
+    preview(path, "mesh", view={"azimuth": 20, "elevation": 30, "main": True})   # a view the user chose
 
     mesh  faces, vertices, W × H × D (model units), watertight; a clay render (geom/thumbnail.py) of a lighter copy,
-          turned upright as the tools guess it (geom/frame3d.guess_axes)
+          turned upright as the tools' Auto turns it (its own frame, else geom/frame3d.guess_axes); `view` turns
+          the camera and can frame the main pieces only (geom/orient.main_piece), for models the default shows
+          poorly (ui/library/adjust.py)
     image width, height, mode, bits per channel; the picture itself, scaled
     dem   width, height, CRS, pixel size, elevation range, no-data share; a hillshade read from an overview
     svg   sheet size (mm), pens, strokes, ink; the lines drawn on a white sheet
@@ -21,10 +24,30 @@ import numpy as np
 
 THUMB_FACES = 150_000            # the clay render works on a copy at most this heavy
 DEM_SIDE = 512                   # the hillshade reads an overview with this long side
+VIEW = {"azimuth": -28.0, "elevation": 14.0, "main": False}     # a mesh picture's camera (geom/thumbnail.py's)
 
 
-def preview(path, kind: str, size: int = 256, picture: bool = True) -> tuple[dict, object]:
-    fn = {"mesh": _mesh, "image": _image, "dem": _dem, "svg": _svg}[kind]
+def mesh_view(view) -> dict:
+    """A saved view made whole and safe: the defaults for what it lacks or cannot read."""
+    out = dict(VIEW)
+    if isinstance(view, dict):
+        for k in ("azimuth", "elevation"):
+            try:
+                v = float(view.get(k, out[k]))
+                if math.isfinite(v):
+                    out[k] = v
+            except (TypeError, ValueError):
+                pass
+        out["main"] = bool(view.get("main", False))
+    out["azimuth"] = (out["azimuth"] + 180.0) % 360.0 - 180.0
+    out["elevation"] = max(-89.0, min(89.0, out["elevation"]))
+    return out
+
+
+def preview(path, kind: str, size: int = 256, picture: bool = True, view: dict | None = None) -> tuple[dict, object]:
+    if kind == "mesh":
+        return _mesh(Path(path), size, picture, view)
+    fn = {"image": _image, "dem": _dem, "svg": _svg}[kind]
     return fn(Path(path), size, picture)
 
 
@@ -67,9 +90,45 @@ def short(kind: str, s: dict) -> str:
 
 
 # ----------------------------------------------------------------------------- the kinds
-def _mesh(path: Path, size: int, picture: bool):
-    from .frame3d import fmt_of, guess_axes, rotation
-    from .mesh import describe, load_mesh, simplify_faces
+def light_copy(path, mesh=None, max_faces: int = THUMB_FACES):
+    """(V, F) of a lighter copy of a mesh file, as it is stored."""
+    from .mesh import load_mesh, simplify_faces
+    mesh = load_mesh(path) if mesh is None else mesh
+    return simplify_faces(np.asarray(mesh.vertices, np.float64), np.asarray(mesh.faces, np.int64), max_faces)
+
+
+def upright_copy(path, mesh=None, max_faces: int = THUMB_FACES):
+    """light_copy turned upright as the tools' Auto turns it (geom/orient.start_rotation)."""
+    from .orient import start_rotation
+    V, F = light_copy(path, mesh, max_faces)
+    R, _how = start_rotation(path, np.ptp(V, axis=0) if len(V) else None)
+    return V @ R.T, F
+
+
+def render_mesh(V, F, size: int = 256, view: dict | None = None):
+    """The card's clay picture of an upright (V, F) from a view (mesh_view)."""
+    from .thumbnail import render
+    v = mesh_view(view)
+    V, F = np.asarray(V, np.float64), np.asarray(F, np.int64)
+    fit = None
+    if v["main"]:
+        from .orient import main_piece
+        keep = main_piece(V, F)
+        if keep.any() and not keep.all():
+            fit = V[keep]
+    try:                                    # hard edges stay hard (a box, a CAD part): split the vertices there
+        import trimesh
+        from trimesh.graph import smooth_shade
+        s = smooth_shade(trimesh.Trimesh(V, F, process=False), angle=math.radians(30))
+        V, F = np.asarray(s.vertices, np.float64), np.asarray(s.faces, np.int64)
+    except Exception:
+        pass
+    return render(V, F, size=size, azimuth=v["azimuth"], elevation=v["elevation"], ao_rays=8, shadow_rays=2,
+                  fit=fit)
+
+
+def _mesh(path: Path, size: int, picture: bool, view: dict | None = None):
+    from .mesh import describe, load_mesh
     mesh = load_mesh(path)
     _text, v = describe(mesh)
     stats = {"faces": v["faces"], "vertices": v["vertices"], "extents": [round(x, 6) for x in v["extents"]],
@@ -78,18 +137,8 @@ def _mesh(path: Path, size: int, picture: bool):
         stats["polygons"] = int(v["native_faces"])
     if not picture or not len(mesh.faces):
         return stats, None
-    from .thumbnail import render
-    V, F = simplify_faces(np.asarray(mesh.vertices), np.asarray(mesh.faces), THUMB_FACES)
-    try:                                    # hard edges stay hard (a box, a CAD part): split the vertices there
-        import trimesh
-        from trimesh.graph import smooth_shade
-        s = smooth_shade(trimesh.Trimesh(V, F, process=False), angle=math.radians(30))
-        V, F = np.asarray(s.vertices, np.float64), np.asarray(s.faces, np.int64)
-    except Exception:
-        pass
-    up, front = guess_axes(np.ptp(V, axis=0), fmt_of(path))
-    V = V @ rotation(up, front, (0.0, 0.0, 0.0)).T
-    return stats, render(V, F, size=size, ao_rays=8, shadow_rays=2)
+    V, F = upright_copy(path, mesh)
+    return stats, render_mesh(V, F, size, view)
 
 
 def _bits(mode: str) -> int:

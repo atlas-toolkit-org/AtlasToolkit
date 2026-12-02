@@ -12,10 +12,14 @@ Library, the Atlas catalogue, is core/catalogue.py. No Qt: ui/library/ shows it,
     f = lib.add_folder("Terrain")              # Library folders: a tree for organising (the files never move)
     lib.move_assets(ids, f.id)                 # an asset sits in one folder, or at the top level ("")
     lib.assets_in(f.id)                        # what the folder and its subfolders hold
+    lib.set_view(a, {"azimuth": 20, "elevation": 30, "main": True})   # how a 3D model's picture is taken
+    lib.upright(a, R)                          # an upright copy beside the file; the asset uses it from now on
+    lib.use_original(a)                        # back to the file it was made from (the copy stays on disk)
 
 The file is JSON, `format_version` 1. It only grows by optional keys: readers keep the keys they do not know (each
 asset's and folder's `extra`) and write them back. `folders` ({id, name, parent}) and each asset's `folder_id` came
-after the first files: a file without them has every asset at the top level. Pictures are cached in cache_dir()/library/thumbs/<thumb>.png, so clearing
+after the first files: a file without them has every asset at the top level. A 3D model's `view` (its picture's
+camera) and `original` (the file its upright copy was made from, kept as it was) are written only when set. Pictures are cached in cache_dir()/library/thumbs/<thumb>.png, so clearing
 the cache only costs remaking them; the stats live in the file, so a missing asset still shows what it was.
 """
 from __future__ import annotations
@@ -118,10 +122,12 @@ class Asset:
     thumb: str = ""                   # the cached picture's name ("" : not made yet)
     source: str = ""                  # "output:<tool-id>" for a tool's output added from its page
     folder_id: str = ""               # the Library folder it sits in ("" : the top level of My assets)
+    view: dict = field(default_factory=dict)   # a 3D model's picture: {azimuth, elevation, main} ({} : the default)
+    original: str = ""                # an upright copy's original file, untouched ("" : the asset is no copy)
     extra: dict = field(default_factory=dict)
 
     KNOWN = ("id", "path", "kind", "kind_auto", "name", "tags", "notes", "favourite", "added", "used", "size", "mtime",
-             "stats", "thumb", "source", "folder_id")
+             "stats", "thumb", "source", "folder_id", "view", "original")
 
     @property
     def title(self) -> str:
@@ -143,6 +149,10 @@ class Asset:
     def to_dict(self) -> dict:
         d = {k: getattr(self, k) for k in self.KNOWN}
         d["tags"] = list(self.tags)
+        d["view"] = dict(self.view)
+        for k in ("view", "original"):          # only written when set: older files stay as they were
+            if not d[k]:
+                del d[k]
         return {**self.extra, **d}
 
     @classmethod
@@ -153,6 +163,8 @@ class Asset:
         extra = {k: v for k, v in d.items() if k not in cls.KNOWN}
         known["tags"] = [str(t) for t in known.get("tags") or [] if str(t).strip()]
         known["stats"] = dict(known.get("stats") or {})
+        known["view"] = dict(known["view"]) if isinstance(known.get("view"), dict) else {}
+        known["original"] = str(known.get("original") or "")
         known.setdefault("id", uuid.uuid4().hex)
         return cls(**known, extra=extra)
 
@@ -551,24 +563,28 @@ class Library:
         st = self.status(a)
         return st == "changed" or (st == "ok" and (not a.stats or not self.has_thumb(a)))
 
-    def read_preview(self, path: str, kind: str, size: int = THUMB_SIZE) -> dict:
-        """Read a file's stats and write its picture into the cache (geom/asset_preview.py). Touches no asset, so a
-        worker thread may run it; `apply_preview` then stores the result. Raises for a file that cannot be read."""
+    def read_preview(self, path: str, kind: str, size: int = THUMB_SIZE, view: dict | None = None) -> dict:
+        """Read a file's stats and write its picture into the cache (geom/asset_preview.py), from `view` for a 3D
+        model (view_of). Touches no asset, so a worker thread may run it; `apply_preview` then stores the result.
+        Raises for a file that cannot be read."""
         from ..geom.asset_preview import preview
         st = os.stat(path)
-        stats, picture = preview(path, kind, size=size)
-        key = hashlib.sha1(f"{same_key(path)}|{st.st_size}|{st.st_mtime}|{kind}|{size}".encode()).hexdigest()[:20]
+        view = view if kind == "mesh" and view else None
+        stats, picture = preview(path, kind, size=size, view=view)
+        how = json.dumps(view, sort_keys=True) if view else ""
+        key = hashlib.sha1(f"{same_key(path)}|{st.st_size}|{st.st_mtime}|{kind}|{size}|{how}".encode()
+                           ).hexdigest()[:20]
         if picture is not None:
             self.thumbs.mkdir(parents=True, exist_ok=True)
             tmp = self.thumbs / f"{key}.{uuid.uuid4().hex[:8]}.part"
             picture.save(tmp, format="PNG", optimize=True)
             os.replace(tmp, self.thumbs / f"{key}.png")
         return {"path": path, "kind": kind, "stats": stats, "size": st.st_size, "mtime": st.st_mtime,
-                "thumb": key if picture is not None else ""}
+                "thumb": key if picture is not None else "", "view": view or {}}
 
     def apply_preview(self, a: Asset, r: dict) -> bool:
-        """Store what read_preview found, unless the asset moved or changed type meanwhile."""
-        if r.get("path") != a.path or r.get("kind") != a.kind:
+        """Store what read_preview found, unless the asset moved, changed type or got another view meanwhile."""
+        if r.get("path") != a.path or r.get("kind") != a.kind or (r.get("view") or {}) != (self.view_of(a) or {}):
             return False
         old = self.thumb_path(a)
         a.stats, a.size, a.mtime, a.thumb = r["stats"], r["size"], r["mtime"], r["thumb"]
@@ -578,8 +594,68 @@ class Library:
 
     def inspect(self, a: Asset, size: int = THUMB_SIZE) -> Asset:
         """read_preview + apply_preview, in one go."""
-        self.apply_preview(a, self.read_preview(a.path, a.kind, size))
+        self.apply_preview(a, self.read_preview(a.path, a.kind, size, self.view_of(a)))
         return a
+
+    # ------------------------------------------------------------------ a 3D model's picture, and an upright copy
+    @staticmethod
+    def view_of(a: Asset) -> dict | None:
+        """The view its picture is taken from (geom/asset_preview.mesh_view), or None for the default."""
+        if a.kind != "mesh" or not a.view:
+            return None
+        from ..geom.asset_preview import mesh_view
+        return mesh_view(a.view)
+
+    def set_view(self, a: Asset, view: dict | None) -> bool:
+        """Take its picture from this view from now on (None or {}: the default). True when it changed; the picture
+        is then remade (needs_inspect: it has none)."""
+        if a.kind != "mesh":
+            return False
+        from ..geom.asset_preview import VIEW, mesh_view
+        new = mesh_view(view) if view else {}
+        if new == VIEW:
+            new = {}
+        if new == (mesh_view(a.view) if a.view else {}):
+            return False
+        a.view = new
+        a.thumb = ""
+        return True
+
+    def upright(self, a: Asset, R, dst=None) -> dict[str, str]:
+        """Write an upright copy of a 3D model beside its file (geom/orient.write_placed: turned by R, centred, its
+        base on the floor) and point the asset at it. The original is never touched and the asset remembers it
+        (`original`), so use_original goes back. Returns {old path: new path}, for the open session to follow."""
+        from ..geom.orient import write_placed
+        if a.kind != "mesh":
+            raise ValueError("Only 3D models can be stood upright.")
+        return self.adopt(a, write_placed(a.path, R, dst))
+
+    def adopt(self, a: Asset, copy) -> dict[str, str]:
+        """The asset uses `copy` (an upright copy written from its file) from now on, remembering the original."""
+        old = a.path
+        new = os.path.normpath(os.path.abspath(str(copy)))
+        if not a.name:                          # the same model: its card keeps its name
+            a.name = Path(old).stem
+        a.original = a.original or old
+        a.path = new
+        a.stats, a.size, a.mtime, a.thumb = {}, None, None, ""
+        return {old: new}
+
+    def use_original(self, a: Asset) -> dict[str, str]:
+        """Point an upright copy's asset back at its original file; the copy stays on disk. {} when there is no
+        original, it is missing, or it is another asset of the Library already."""
+        orig = a.original
+        if not orig or not os.path.exists(orig):
+            return {}
+        other = self.by_path(orig)
+        if other is not None and other is not a:
+            return {}
+        old = a.path
+        a.path, a.original = os.path.normpath(orig), ""
+        if a.name == Path(orig).stem:           # the name adopt gave it is the file's own again
+            a.name = ""
+        a.stats, a.size, a.mtime, a.thumb = {}, None, None, ""
+        return {old: a.path}
 
     def thumbs_size(self) -> int:
         try:
@@ -634,6 +710,9 @@ class Library:
         for k, v in kw.items():
             if k == "tags":
                 v = _tags(v)
+            elif k == "view":
+                self.set_view(a, v)
+                continue
             elif k == "kind":
                 if v not in KINDS:
                     continue
