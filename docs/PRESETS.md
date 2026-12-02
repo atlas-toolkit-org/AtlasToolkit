@@ -329,9 +329,10 @@ CI runs the tests that need real presets only when it can read the private repos
 fresh clone. Every test job runs `.github/actions/private-presets`, which checks the repository out next to the app
 and sets `ATLAS_PRESETS_DIR` and `ATLAS_TEST_REQUIRE_PRESETS=1`. It costs one extra checkout and no extra job.
 
-**Off for now (decided 2026-11-11):** with the key set, every CI job would also run every pack preset, which takes
-minutes per job and costs too much CI. So the secret stays unset. Preset changes are tested locally instead: run
-`tests/test_private_presets.py` and the test module of each tool whose presets changed. To switch it on later:
+**Off, and kept off:** the app's repository is public, so its CI logs and failure artifacts are public too, and a
+failing preset test could show paid preset values there. So the secret stays unset. Preset changes are tested locally
+instead: run `tests/test_private_presets.py` and the test module of each tool whose presets changed. Only if the
+packs ever became free would it make sense to switch it on:
 
 1. The packs live in the private repository `atlas-toolkit-org/AtlasToolkit-presets`. Put that `owner/name` in the
    app repository's variable `PRESETS_REPOSITORY` (there is no default).

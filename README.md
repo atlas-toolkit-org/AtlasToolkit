@@ -584,6 +584,8 @@ transforms.
 - **[Tools and user guide](docs/TOOLS.md):** every tool in depth, presets, shortcuts, the files the app keeps.
 - **[Workflows](docs/TOOLS.md#workflows):** chain tools into one visual pipeline and run it over many files.
 - **[Projects](docs/PROJECTS.md):** save the whole session (tools, files, settings, the workflows) and open it again.
+- **[The Library](docs/TOOLS.md#the-library):** your own models, images, DEMs and drawings beside the catalogue,
+  sorted and searched by their numbers, with a lying-down scan stood upright in a few clicks.
 - **In the app:** the About window (ⓘ) has a **Guide** to each part of the app and, for every tool, a table of its
   settings.
 - **[Command line](docs/TOOLS.md#command-line):** the same tools and settings, for scripts and batches.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.0 (unreleased)
+## 2.6.0 (2026-12-02)
 
 **Projects and the Library.** This version also brings what was made as 2.5.3 (the welcome window, file names of your own), which was
 never published on its own.
@@ -167,6 +167,10 @@ never published on its own.
 - **The documentation is up to date:** tool versions in the user guide (Shape Outline 2.0.1, Image to Mesh 0.1.3,
   Raster DEM to Mesh 0.3.3), Setup › Components where some guides still said About › Setup, and the Activity and
   About sections of `docs/TOOLS.md`.
+- **For contributors: every pull request runs everything.** The repository is public, so the label `full-ci` is
+  gone: each pull request runs the suites on Linux, Windows and macOS and on the oldest Python, and freezes, checks
+  and test-installs the app on all three (`ci.yml`, `build.yml`). `scripts/dev/preset_sample.py` runs a seeded,
+  stratified sample of the official presets (an `essentials` one and another per tool) as a release check.
 
 ## 2.5.2 (2026-11-25)
 

@@ -129,10 +129,13 @@ class Scripts(unittest.TestCase):
         self.assertRegex(text, r"(?m)^permissions:\n  contents: read$")
         self.assertIn("uses: ./.github/workflows/build.yml", text)
 
-    def test_build_can_be_called_for_a_release_and_still_needs_the_label_on_a_pull_request(self):
+    def test_build_runs_on_every_pull_request_and_can_be_called_for_a_release(self):
         text = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_call:", text)
-        self.assertEqual(text.count("if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'"), 3)
+        self.assertNotIn("full-ci", text)                       # no label gates it any more
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("needs: [lint, linux, windows, macos, oldest-python]", ci)    # ci-ok waits for every OS
+        self.assertNotIn("full-ci", ci)
 
     def test_the_disk_image_shows_the_app_and_a_link_to_applications(self):
         settings = (ROOT / "packaging" / "macos" / "dmg_settings.py").read_text(encoding="utf-8")

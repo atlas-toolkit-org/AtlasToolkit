@@ -106,16 +106,14 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
 - **Child processes start through `core/procs.py`** (`spawn`, `finish`), and web pages and files open through
   `paths.open_url`, never `QDesktopServices`. A child then gets a clean environment and dies with its job on every OS
   (`test_portability` checks, `test_procs` proves it). A new helper uses `runtimes.find_helper` and `check_helper`.
-- **CI is rationed.** The public repository's runners are free, but full runs are long and the private presets
-  repository's are not. Test locally first (Windows, then Linux in WSL) and push batches that already pass. Pull requests run Linux and Windows (only the
-  documentation tests when just Markdown changed); the label `full-ci` runs macOS and the oldest Python, once per
-  milestone before merging. Every run ends in `ci-ok`, the check the `main` ruleset requires with DCO. Every
-  milestone ends with a full run on all three OSes.
-- **No full preset testing, for now (decided 2026-11-11).** It takes too long and costs too much CI. CI does not
-  read the private presets: do not add the `PRESETS_DEPLOY_KEY` secret, so those tests skip there. Locally, after a
-  preset change, run `tests/test_private_presets.py` (seconds) and the test module of each tool whose presets changed,
-  not every preset of every tool. The full local suite runs them anyway when the packs are configured; that is
-  fine when a full run is due.
+- **CI runs everything.** The repository is public, so GitHub's runners are free: every pull request to `main` runs
+  lint and the suites on Linux, Windows and macOS and on the oldest Python (`ci.yml`), and the freeze, gates and
+  install tests on all three OSes (`build.yml`). Every run ends in `ci-ok`, the check the `main` ruleset requires
+  with DCO. Testing locally first still saves waiting.
+- **CI never reads the private presets.** Paid preset values must stay out of public logs and artifacts, so do not
+  add the `PRESETS_DEPLOY_KEY` secret: those tests skip there. Locally, after a preset change, run
+  `tests/test_private_presets.py` (seconds) and the test module of each tool whose presets changed; the full local
+  suite runs them all when the packs are configured.
 - **Dependencies live in `pyproject.toml` and `uv.lock`.** After changing them run `python scripts/setup_env.py --lock`,
   which also exports `requirements.lock.txt` for machines without uv.
 - **Native helpers** (`native/<helper>`, see `native/README.md`):

@@ -1,16 +1,13 @@
-# Freeze the app on each OS and run every release gate on the result. It is long (macOS especially), so this runs
-# only with the label `full-ci` (once per milestone before merging), by hand, or from release.yml when a version tag is pushed.
-# Local first: docs/dev/multi-os-port.md.
+# Freeze the app on each OS and run every release gate on the result: on every pull request to main, by hand, and from
+# release.yml when a version tag is pushed. Local first: docs/dev/multi-os-port.md.
 # With `depth: true` (always from release.yml; by hand: gh workflow run build.yml --ref <branch> -f depth=true) each OS also
 # installs the depth environment for real from the frozen app and runs a model: scripts/dev/depth_install_test.py. It
-# downloads about 1.5 GB per OS, so the label `full-ci` leaves it out.
+# downloads about 1.5 GB per OS, so pull requests leave it out.
 name: build
 
 on:
   pull_request:
     branches: [main]
-    types: [labeled]
-    paths-ignore: ["docs/**", "**/*.md", "LICENSE"]
   workflow_dispatch:
     inputs:
       depth:
@@ -36,7 +33,6 @@ env:
 
 jobs:
   linux:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -119,7 +115,6 @@ jobs:
           python3 scripts/dev/depth_install_test.py --app "$app"
 
   windows:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     runs-on: windows-2025
     timeout-minutes: ${{ inputs.depth && 90 || 60 }}   # the depth install adds about 15 minutes
     steps:
@@ -157,7 +152,6 @@ jobs:
           compression-level: 0
 
   macos:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     runs-on: macos-15
     timeout-minutes: ${{ inputs.depth && 75 || 45 }}
     steps:
