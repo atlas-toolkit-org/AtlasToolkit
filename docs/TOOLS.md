@@ -672,7 +672,8 @@ The **Guide** in the About window (ⓘ) walks through each part of the app; this
   unfolds its group. The list is a **side bar** (`]`: icons only) or a **top bar**, whose categories drop down as panels
   with every subgroup in view: point at another category to switch; the arrow keys, Enter and Esc work too. Switch in
   **Setup › General › Tool list**, with the button at the top of the side bar or the right end of the top bar, or from
-  the search box. `[` shows or hides either.
+  the search box. `[` shows or hides either. The list is on the tools' pages only: Project, Home, Library and
+  Activity have the whole width, and on Workflows the step list takes its place.
 - **The order of the groups** is yours: **Setup › General › Tool groups** has one order for the **Tools tab** (side
   bar, top bar, Home, the search, Alt+1…9, Send output to, Open with and the Library's Open in…) and one for the
   **Workflows tab** (its step list and Tab's quick add). Drag a group, or select it and use the arrows or Alt+Up /

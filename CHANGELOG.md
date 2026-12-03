@@ -35,6 +35,9 @@ Library shows a model in a viewer of its own, and Setup orders the tool groups.
   (side bar, top bar, Home, search, Alt+1…9, Send output to, Open with / Open in…) and the **Workflows tab** (the
   step list and Tab's quick add). Workflows follow the Tools order until you untick **Same order as the Tools tab**;
   **Default order** puts the usual one back. Changes show at once, and Reset, export and import include them.
+- **The tool list stays on the tools' pages.** The side bar or top bar of tools no longer shows on Project, Home,
+  Library or Activity, which get the whole width; `[` and its button work on the tool pages (and on Workflows, for
+  the step list).
 - **Nefertiti is back on the welcome window.** Its plate is again the Bust of Nefertiti in contour lines, as in 2.5.
 
 ## 2.6.0 (2026-12-02)

@@ -719,6 +719,23 @@ class GuiFlowTests(unittest.TestCase):
         self.assertIn("mesh/prepare", self.ctx.registry.folded_at_first())
         self.assertNotIn("svg/clean", self.ctx.registry.folded_at_first())
 
+    def test_the_tool_list_is_only_on_tool_pages(self):
+        win = self.win
+        win.show()
+        for top in ("side", "top"):
+            self.ctx.set_pref("tool_nav", top)
+            nav = win.toolbar if top == "top" else win.sidebar
+            for show in (win.show_project, win.show_home, win.show_activity, win.show_library):
+                show()
+                self.assertTrue(win.sidebar.isHidden() and win.toolbar.isHidden(), (top, show.__name__))
+                self.assertFalse(win.btn_side.isEnabled())
+                win.toggle_sidebar()                              # [ does nothing there
+                self.assertTrue(win.sidebar.isHidden() and win.toolbar.isHidden())
+            win.open_tool("mesh-twist")
+            self.assertFalse(nav.isHidden(), top)
+            self.assertTrue(win.btn_side.isEnabled())
+        self.ctx.set_pref("tool_nav", "side")
+
     def test_top_bar_layout(self):
         from PySide6.QtCore import QPointF, Qt
         from PySide6.QtGui import QEnterEvent
@@ -766,7 +783,9 @@ class GuiFlowTests(unittest.TestCase):
         self.assertIsNone(bar.opened)
         win.open_workflow()
         self.assertTrue(bar.isHidden() and win.sidebar.isHidden())
-        win.show_home()
+        win.show_home()                                          # the tool list is only on tool pages
+        self.assertTrue(bar.isHidden() and win.sidebar.isHidden())
+        win.open_tool("mesh-twist")
         win.toggle_sidebar()
         self.assertTrue(bar.isHidden() and win.sidebar.isHidden())
         win.toggle_sidebar()
@@ -1504,7 +1523,7 @@ class GuiFlowTests(unittest.TestCase):
         self.assertEqual(len(page.wf.nodes), 4)
         self.assertEqual(len(page.view.nodes), 4)
         self.assertIn(path, page.saved_workflows())
-        self.win.show_home()
+        self.win.open_tool("mesh-twist")
         self.assertFalse(self.win.sidebar.isHidden())
 
     def test_workflow_parameters_write_through_to_the_step(self):

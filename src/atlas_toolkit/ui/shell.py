@@ -433,8 +433,11 @@ class MainWindow(QMainWindow):
 
     def toggle_sidebar(self) -> None:
         """Show or hide the tool list; on Workflows, the step list that takes its place."""
-        if self.stack.currentWidget() is self.workflows:
+        page = self.stack.currentWidget()
+        if page is self.workflows:
             self.workflows.toggle_library()
+            return
+        if not self._on_tool_page():               # Project, Home, Library, Activity: no tool list to show
             return
         self._sidebar_on = not self._sidebar_on
         self.ctx.settings.set("sidebar_on", self._sidebar_on)
@@ -443,15 +446,21 @@ class MainWindow(QMainWindow):
     def switch_nav(self) -> None:
         self.ctx.set_pref("tool_nav", "top" if self.ctx.pref("tool_nav") == "side" else "side")
 
-    def _show_nav(self) -> None:
-        """The tool list as the settings have it: a side bar or a top bar, shown or hidden (never on Workflows, whose
-        step list takes its place)."""
-        top = self.ctx.pref("tool_nav") == "top"
+    def _on_tool_page(self) -> bool:
         page = self.stack.currentWidget()
-        on = self._sidebar_on and page is not self.workflows and (page is not self.library_page or page is None)
+        return page is not None and any(page is p for p in self.pages.values())
+
+    def _show_nav(self) -> None:
+        """The tool list as the settings have it: a side bar or a top bar, shown or hidden. Only on the tools' own
+        pages: Project, Home, Library and Activity are not where tools are picked, and on Workflows its step list
+        takes its place (the button then shows or hides that)."""
+        top = self.ctx.pref("tool_nav") == "top"
+        tools = self._on_tool_page()
+        on = self._sidebar_on and tools
         self.sidebar.setVisible(on and not top)
         self.toolbar.setVisible(on and top)
         apply_icon(self.btn_side, self.ctx.theme, "topbar" if top else "sidebar")
+        self.btn_side.setEnabled(tools or self.stack.currentWidget() is self.workflows)
 
     def _mark_current(self, tool_id: str | None) -> None:
         self.sidebar.set_current(tool_id)
