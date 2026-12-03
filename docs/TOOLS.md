@@ -673,6 +673,12 @@ The **Guide** in the About window (ⓘ) walks through each part of the app; this
   with every subgroup in view: point at another category to switch; the arrow keys, Enter and Esc work too. Switch in
   **Setup › General › Tool list**, with the button at the top of the side bar or the right end of the top bar, or from
   the search box. `[` shows or hides either.
+- **The order of the groups** is yours: **Setup › General › Tool groups** has one order for the **Tools tab** (side
+  bar, top bar, Home, the search, Alt+1…9, Send output to, Open with and the Library's Open in…) and one for the
+  **Workflows tab** (its step list and Tab's quick add). Drag a group, or select it and use the arrows or Alt+Up /
+  Alt+Down. Workflows follow the Tools order while **Same order as the Tools tab** is ticked; **Default order** puts
+  the usual one back. It applies at once; Reset, export and import include it. `atlas-toolkit list` and the README
+  keep the usual order.
 - **Notices:** an amber ⚠ by a tool's name says it can be slow (a small clock in the lists). The ⓘ beside **Preview**
   says how a preview can differ from the final result.
 - A tool whose required program (Blender for Melt, the stripes helper) is missing is **faded** in every list, with an amber ⚠ and the reason in its tooltip; its page shows a notice under its name (Locate, Get, Setup guide) and Run waits. In Workflows its step turns amber at once. An optional program only adds a quiet note on the tool's page. The app looks again whenever its window comes back into focus.
@@ -788,6 +794,24 @@ shows your DEMs; the catalogue appears for 3D tools).
   or a time back (`added>7d` within the last 7 days, `modified<30d` not changed for 30 days; d, w, y). `=` on a
   number means "rounds to" (`tris:2k` finds 1.5k to 2.5k). A word that does not read is searched as plain text.
   They mix with the other words: `bust tris<200k`, `type:mesh added>7d`.
+- **View in 3D.** Double-click a 3D model (a catalogue card or one of My assets), press Space, right-click › **View in
+  3D…** or use the **View in 3D…** button in its details to open the **Model viewer**, a window of its own beside the
+  Library (one per file; several at once). A catalogue model is fetched or unpacked first. In a file chooser,
+  double-click still chooses the file, and Enter and the footer's button keep their action everywhere.
+  - **Toolbar:** Front, Back, Left, Right, Top, Bottom and Iso; Fit; perspective or orthographic; the Display menu of
+    the tool pages (styles and what is shown); **Quality**; Upright (as the tools see it) or As stored; **Save
+    image…**; the keys; the side panel; full screen (F11). An axis gizmo in the corner looks along an axis when
+    clicked, and the corner readout says how many triangles are shown, of how many.
+  - **Moving around:** drag orbits, right- or middle-drag pans, the wheel zooms, double-click fits. Keys: arrows
+    orbit, Shift+arrows pan, + and − zoom, 1 / 3 / 7 front, right and top (Ctrl: the other side), 5 orthographic,
+    W the next display style, F fit, Home the default view, Esc leaves full screen.
+  - **Quality:** **Draft** (150 000 triangles), **Balanced** (600 000) or **Full**, picked from the model's size so
+    a big scan opens fast. Its numbers and a quick preview show first, then the finer level takes its place without
+    moving the camera; a level once made comes back at once.
+  - **Side panel:** the model (source, file, format, size), its geometry (triangles, vertices, dimensions, diagonal,
+    centre, area, volume when closed) and its **health**, checked in the background (by itself up to 2 million
+    triangles, with a button above that): open edges, pieces, non-manifold edges, degenerate and flipped faces, in
+    words. **Show problems** marks them in the view; **Open in Repair Mesh** hands the file to that tool.
 - **A 3D model that shows poorly:** a model's picture is a clay render from the front, a little to the side and above,
   turned upright as the tools' Auto turns it. When that reads badly, the details of one 3D model have two buttons
   (also in the card's right-click menu):
@@ -914,6 +938,9 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
   save it in the library or remove it from the project; **×** removes it too, asking first when it has steps or
   files (the files and its library file stay where they are). Each keeps its own steps, files, undo and results.
   One workflow runs at a time, but you can show and edit the others meanwhile: its tab shows a dot while it runs.
+  With two or more, the arrows beside the strip step to the previous and next workflow, and the list button with
+  their number (Ctrl+Shift+W) shows them all, the one shown ticked, with a filter above eight. Long names are
+  shortened on their tabs (whole in the tip), and a crowded strip scrolls to the one shown.
 - **Build.** Add steps from the list on the left: drag them, or double-click to add one next to the selected step,
   already connected. Drag from a step's output dot to another step's input to connect them. Tab adds a step at the
   cursor. One output can feed several steps. A tool's file settings (Shape Cutter's shape, Photo Hatching's depth)
@@ -944,7 +971,9 @@ Mesh input → Mesh Shatter → Hatch Maker (Contours) → Overlap Cleaner (Whol
 - **Check, then Run.** The tinted **Workflow controls** panel under the step settings runs the whole workflow, and
   its bright button is always the next thing to do. Check lists anything that would stop the workflow, both on the
   canvas and in Problems. Run is enabled once Check passes, and runs once per file in Inputs. Any edit asks for a
-  new Check.
+  new Check. The arrow on the panel's title row folds it to one line that keeps the bright button; the other button
+  (Ctrl+Shift+D) moves it to a small window of its own that stays above Atlas, so the step settings get the whole
+  height. Close that window to put the controls back; both choices and the window's place are remembered.
 - **Two layouts.** **Stacked** puts the pipeline across the top, left to right, with the tabs and the preview below.
   **Side by side** puts the pipeline on the left, drawn top to bottom, with the tabs under it, and the preview on the
   right at full height. Lay out (L) and Fit (F) follow the layout. Switching never changes the workflow itself.

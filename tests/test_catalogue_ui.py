@@ -87,6 +87,7 @@ class CatalogueUiTests(unittest.TestCase):
         d.show_seg.picked.emit("download")
         self.assertTrue(self.visible_ids(d) and all(d.cat.get(i).kind == "remote" for i in self.visible_ids(d)))
         d.show_seg.picked.emit("all")
+        d.grid.clearSelection()                      # one model, whatever an earlier filter left chosen (multiple)
         d.grid.setCurrentIndex(d.proxy.index(0, 0))
         self.assertTrue(d.d_name.text())
         self.assertIn("triangles", d.d_facts.text())

@@ -35,12 +35,14 @@ NEEDS = Qt.UserRole + 3               # a tool's missing required program, for t
 KIND_ICONS = {"mesh": "cube", "svg": "vector", "image": "image"}
 
 
-def entries(reg) -> list[tuple[str, str, str, str, str, str, str]]:
-    """(entry, title, subtitle, icon, group, subgroup key, subgroup heading) for every step that can be added."""
+def entries(reg, order=None) -> list[tuple[str, str, str, str, str, str, str]]:
+    """(entry, title, subtitle, icon, group, subgroup key, subgroup heading) for every step that can be added: the
+    Workflow group first, then the tools with their groups in `order` (category ids, AppContext.group_order
+    ("workflows"); None: the standard order)."""
     out = [(f"input:{k}", f"{badge.capitalize() if k != 'svg' else 'SVG'} input", f"{badge} · the files of a run",
             KIND_ICONS.get(k, "file"), "Workflow", "", "") for k, (_exts, badge) in KINDS.items()]
     out.append(("save", "Save", "write a step's file to disk", "save", "Workflow", "", ""))
-    for cat, subs in reg.by_group():
+    for cat, subs in reg.by_group(order):
         for key, title, tools in subs:
             out += [(f"tool:{t.id}", t.name, t.io_badge, t.icon, cat, key, title) for t in tools]
     return out
@@ -326,7 +328,7 @@ class Library(QWidget):
         groups: dict = {}
         subs: dict = {}
         reg = self.ctx.registry
-        for entry, title, sub, ic, group, key, heading in entries(reg):
+        for entry, title, sub, ic, group, key, heading in entries(reg, self.ctx.group_order("workflows")):
             t = reg.tools.get(entry[5:]) if entry.startswith("tool:") else None
             hay = f"{title} {sub} {group} {heading} {entry} {t.summary if t else ''}"
             if not matches(q, hay):
@@ -483,7 +485,7 @@ class QuickAdd(QFrame):
         th = self.ctx.theme
         reg = self.ctx.registry
         self.list.clear()
-        for entry, title, sub, ic, group, _key, heading in entries(reg):
+        for entry, title, sub, ic, group, _key, heading in entries(reg, self.ctx.group_order("workflows")):
             if entry.startswith("input:") and self.kind is not None:
                 continue
             if self.kind is not None and entry.startswith("tool:") and entry_kind(entry, reg) != self.kind:

@@ -734,7 +734,8 @@ class AboutDialog(QDialog):
         self.tool_more: dict[str, QPushButton] = {}       # tool id -> its Settings button
         self.tool_heads: list[tuple[QWidget, list]] = []
         for cat, tools in ((f"{cat} · {title}" if title else cat, tools)
-                           for cat, subs in self.ctx.registry.by_group() for _key, title, tools in subs):
+                           for cat, subs in self.ctx.registry.by_group(self.ctx.group_order("tools"))
+                           for _key, title, tools in subs):
             head = QWidget(objectName="transparent")
             hl = QHBoxLayout(head)
             hl.setContentsMargins(0, 12, 0, 4)

@@ -282,7 +282,7 @@ class PresetsPanel(QWidget):
         hidden = self.library.hidden()
         reg = self.ctx.registry
         rows = [self._row(p, tool, category, g.title, hidden)
-                for category, tools in reg.by_category() for tool in tools
+                for category, tools in reg.by_category(self.ctx.group_order("tools")) for tool in tools
                 for g in self.library.groups(tool, include_hidden=True) for p in g.presets]
         rows += [self._row(p, None, NOT_INSTALLED, p.pack.title, hidden)
                  for pack in self.library.packs() for p in pack.presets if p.tool not in reg.tools]
@@ -301,7 +301,7 @@ class PresetsPanel(QWidget):
         names = {}
         for pack in packs:                    # one entry a collection: its tiers share one heading in the tree
             names.setdefault(pack.collection, pack.name)
-        groups = [(c, c) for c, _t in self.ctx.registry.by_category()]
+        groups = [(c, c) for c, _t in self.ctx.registry.by_category(self.ctx.group_order("tools"))]
         if any(r.group == NOT_INSTALLED for r in rows):
             groups.append((NOT_INSTALLED, NOT_INSTALLED))
         self._refill(self.f_group, "All tool groups", groups)

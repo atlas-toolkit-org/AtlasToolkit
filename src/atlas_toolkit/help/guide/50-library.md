@@ -34,6 +34,13 @@ with: heads, busts, statues, animals, masks and simple shapes, all free to use.
 - **Remove from Library** (Del) only takes an asset out of the Library.
 - A file that moved is flagged **Missing** (on a drive that is not connected, **Offline**). **Locate…** finds it and the others that moved with it; the open tools and workflows follow.
 
+## View a model in 3D
+
+- **Double-click** a 3D model, press **Space**, right-click › **View in 3D…** or use the **View in 3D…** button to open it in the **Model viewer**; in a file chooser, double-click still chooses. A catalogue model is fetched first.
+- Drag to orbit, right- or middle-drag to pan, the wheel zooms, double-click fits. **1**, **3** and **7** look from the front, right and top (**Ctrl** for the other side), **5** switches to orthographic, **W** changes the display style and **F** fits.
+- Big scans start at a lighter **quality** (Draft or Balanced) so they open fast; raise it to Full in the toolbar.
+- The side panel shows the model's file, size, area, volume and **health**, with **Show problems** and **Open in Repair Mesh** when something is wrong. **Save image…** keeps the view as a picture.
+
 ## A 3D model that shows poorly
 
 - **Adjust preview…** (in the details of one 3D model) opens it to orbit. The card's picture beside it follows the view; **Frame the main piece** leaves a scan's loose crumbs out of the framing. **Use this view** keeps it.

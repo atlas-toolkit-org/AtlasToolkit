@@ -1583,7 +1583,8 @@ class ToolPage(QWidget):
                     lambda: self._to_library([key])).setEnabled(not row.missing)
         m.addAction(icon("catalogue", th, 16), "Add output to Library",
                     lambda: self._to_library(list(row.saved), f"output:{self.tool.id}")).setEnabled(bool(row.saved))
-        targets = [t for t in self.ctx.registry.ordered() if t.inputs.kind == self.tool.output.kind]
+        targets = [t for t in self.ctx.registry.ordered(self.ctx.group_order("tools"))
+                   if t.inputs.kind == self.tool.output.kind]
         if targets:
             sm = m.addMenu(icon("send", th, 16), "Send output to")
             sm.setEnabled(bool(row.saved))

@@ -324,6 +324,11 @@ QTreeWidget#catalogueRail {{ show-decoration-selected: 0; }}
     color: {c['text-4']}; font-weight: 500; }}
 #runPanel QPushButton[variant="danger"] {{ color: {c['danger']}; }}
 #runPanel QPushButton[variant="danger"]:hover {{ border-color: {c['danger']}; }}
+#runPanel QPushButton#runQuick {{ padding: 4px 14px; }}
+#runWindow {{ background: {c['bg-1']}; }}
+#docTabs::scroller {{ width: 0px; }}
+#docTabs::tear {{ width: 0px; border: none; image: none; }}
+#docsList {{ color: {c['text-2']}; padding: 2px 4px; font-weight: 500; }}
 #foldRail {{ background: {c['bg-1']}; border: 1px solid {c['line']}; border-radius: 10px; }}
 QPushButton[nav="true"][unavailable="true"] {{ color: {c['text-4']}; }}
 QPushButton[nav="true"][unavailable="true"]:hover {{ color: {c['text-3']}; }}

@@ -13,11 +13,10 @@ The models load, pictures render and copies are written in background threads, s
 """
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QToolButton, QVBoxLayout, QWidget)
@@ -27,10 +26,11 @@ from ...geom import orient
 from ...geom.asset_preview import VIEW, light_copy, mesh_view
 from ...geom.frame3d import rotation
 from ...geom.mesh import MeshData
-from ..catalogue import Picture, _esc, _readable
+from ..catalogue import Picture, _esc
 from ..theme import icon, sans
 from ..widgets.common import Segmented, hint
 from ..widgets.mesh_view import MeshView
+from .jobs import Jobs
 
 AXES = [("+x", "+X"), ("-x", "−X"), ("+y", "+Y"), ("-y", "−Y"), ("+z", "+Z"), ("-z", "−Z")]
 STEPS = [(90.0, "90°"), (15.0, "15°"), (5.0, "5°"), (1.0, "1°")]
@@ -57,29 +57,14 @@ def mesh_data(V, F) -> MeshData:
     return MeshData(V, np.asarray(F, np.int32), int(len(F)), (tuple(map(float, lo)), tuple(map(float, hi))))
 
 
-def _emit(signal, *args) -> None:
-    try:
-        signal.emit(*args)
-    except RuntimeError:                  # the window closed meanwhile
-        pass
-
-
-class _Jobs(QObject):
-    """Work for a window in background threads, its results back on the UI thread."""
+class _Jobs(Jobs):
+    """Work for a window in background threads (ui/library/jobs.py), with a signal for each kind of result."""
     loaded = Signal(object)                # (V, F) as stored, a lighter copy
     rendered = Signal(object, object)      # view, PIL image
     written = Signal(object)               # the copy's path
-    failed = Signal(str, str)              # what, message
 
     def run(self, what: str, fn, done: Signal) -> None:
-        def work():
-            try:
-                out = fn()
-            except Exception as e:         # a file that cannot be read or written: say so
-                _emit(self.failed, what, _readable(e))
-                return
-            _emit(done, *(out if isinstance(out, tuple) and done is self.rendered else (out,)))
-        threading.Thread(target=work, daemon=True, name=f"library-{what}").start()
+        super().run(what, fn, done, spread=done is self.rendered)
 
 
 class _ModelWindow(QDialog):

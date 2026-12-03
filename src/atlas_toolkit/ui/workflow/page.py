@@ -14,8 +14,12 @@ Run is enabled only after a Check without errors; any edit asks for a new Check.
 worker process (core/workflow.py), and steps whose tool, settings and inputs did not change come from the cache.
 Edits are undoable (snapshots of the workflow), and the open workflows are kept as a draft across restarts.
 
+The workflow controls fold to one line or move to a small window of their own (controls.py), so the step settings
+get the inspector's height.
+
 Several workflows can be open at once (a project's, doc.py): a slim strip of tabs above the title switches between
-them, + adds one, × removes it from the project. Each keeps its own steps, files, undo, checks and results; one runs
+them, + adds one, × removes it from the project; with two or more, arrows step through them and a list (Ctrl+Shift+W)
+shows them all. Each keeps its own steps, files, undo, checks and results; one runs
 at a time, and its run goes on (its events update its own WorkflowDoc) while another is shown.
 """
 from __future__ import annotations
@@ -31,7 +35,7 @@ from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut, QUndoCommand, QUndoGroup
 from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
-                               QScrollArea, QSplitter, QTabBar, QTabWidget, QVBoxLayout, QWidget)
+                               QScrollArea, QSizePolicy, QSplitter, QTabBar, QTabWidget, QVBoxLayout, QWidget)
 
 from ...core import workflow as W
 from ..keys import shown
@@ -50,6 +54,8 @@ from ..widgets.file_queue import FileQueue, run_label
 from ..widgets.preview import PreviewStage
 from .backdrop import BackdropController
 from .canvas import HEAD_H, NODE_W, Card, WorkflowView
+from .controls import COLLAPSED as CONTROLS_COLLAPSED, DETACHED as CONTROLS_DETACHED
+from .controls import GEOMETRY as CONTROLS_GEOMETRY, ControlsWindow, RunControls
 from .doc import WorkflowDoc
 from .inspector import NodeInspector, WorkflowPanel
 from .library import KIND_ICONS, Library, QuickAdd
@@ -62,6 +68,12 @@ DRAFT_SET = ".draft-set.json"            # every open workflow and the one shown
 def QIcon_null():
     from PySide6.QtGui import QIcon
     return QIcon()
+
+
+def _tab_label(name: str, most: int = 24) -> str:
+    """A workflow's name on its tab: long ones shortened, so a crowded strip scrolls instead of squeezing every tab
+    to a few letters (the whole name is in the tab's tip and the list)."""
+    return name if len(name) <= most else name[:most - 1].rstrip() + "…"
 
 
 def _same(a, b) -> bool:
@@ -278,17 +290,32 @@ class WorkflowPage(QWidget):
         self.doc_tabs.setExpanding(False)
         self.doc_tabs.setMovable(True)
         self.doc_tabs.setUsesScrollButtons(True)
-        self.doc_tabs.setElideMode(Qt.ElideRight)
+        self.doc_tabs.setElideMode(Qt.ElideNone)      # names are shortened by _tab_label: tabs keep a width
         self.doc_tabs.setFont(sans(11.5))
         self.doc_tabs.setContextMenuPolicy(Qt.CustomContextMenu)
         self.doc_tabs.currentChanged.connect(self._tab_chosen)
         self.doc_tabs.tabMoved.connect(self._tab_moved)
         self.doc_tabs.customContextMenuRequested.connect(self._tab_menu)
+        # many workflows: the strip elides and scrolls; arrows step through them, the list shows them all
+        self.btn_prev_doc = icon_button("left", "", self.theme, size=15)
+        self.btn_prev_doc.clicked.connect(lambda: self.step_doc(-1))
+        self.btn_next_doc = icon_button("right", "", self.theme, size=15)
+        self.btn_next_doc.clicked.connect(lambda: self.step_doc(1))
+        self.btn_docs = icon_button("down", "Every workflow of the project (Ctrl+Shift+W)", self.theme, size=14)
+        self.btn_docs.setObjectName("docsList")
+        self.btn_docs.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.btn_docs.setLayoutDirection(Qt.RightToLeft)      # the count, then the arrow
+        self.btn_docs.clicked.connect(self.show_doc_menu)
+        for b in (self.btn_prev_doc, self.btn_next_doc, self.btn_docs):
+            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)     # the strip is what gives way
+            top.addWidget(b, 0, Qt.AlignVCenter)
+        # its natural width while there is room; crowded, it shrinks (names elide, the shown tab is scrolled to)
         top.addWidget(self.doc_tabs, 0, Qt.AlignBottom)
         self.btn_add_doc = icon_button("plus", "Add a workflow to the project (Ctrl+N)", self.theme, size=16)
         self.btn_add_doc.clicked.connect(self.new_workflow)
         top.addWidget(self.btn_add_doc, 0, Qt.AlignVCenter)
         top.addStretch(1)
+        top.addSpacing(12)
         self.state_badge = badge("not checked")
         top.addWidget(self.state_badge)
         head.addLayout(top)
@@ -603,54 +630,23 @@ class WorkflowPage(QWidget):
         self.scroll.setWidgetResizable(True)
         outer.addWidget(self.scroll, 1)
         # the whole workflow's controls, set apart from the step settings above: a tinted panel with its own title,
-        # where the next thing to do (Check, then Run) is always the bright button
-        act = QFrame(objectName="runPanel")
+        # where the next thing to do (Check, then Run) is always the bright button. It folds to one line, or moves
+        # to a small window of its own (controls.py), so the step settings get the room.
+        act = RunControls(self)
         self.run_panel = act
-        al = QVBoxLayout(act)
-        al.setContentsMargins(20, 12, 20, 18)
-        al.setSpacing(8)
-        tr = QHBoxLayout()
-        tr.setSpacing(7)
-        self.run_icon = QLabel()
-        self.run_icon.setPixmap(icon("pipeline", self.theme["accent-text"], 15).pixmap(15, 15))
-        tr.addWidget(self.run_icon)
-        title = label("workflow controls")
-        title.setObjectName("runTitle")
-        tr.addWidget(title)
-        tr.addStretch(1)
-        self.run_badge = badge("not checked")
-        tr.addWidget(self.run_badge)
-        al.addLayout(tr)
-        self.run_note = hint("")
-        self.run_note.setWordWrap(True)
-        al.addWidget(self.run_note)
-        r1 = QHBoxLayout()
-        r1.setSpacing(6)
-        self.btn_check = QPushButton("Check")
-        self.btn_check.setToolTip("Look for anything that would stop the workflow, before running it.")
-        self.btn_check.setCursor(Qt.PointingHandCursor)
+        self.run_icon, self.run_badge, self.run_note = act.run_icon, act.run_badge, act.run_note
+        self.btn_check, self.btn_run, self.btn_vary = act.btn_check, act.btn_run, act.btn_vary
+        self.btn_cancel, self.btn_open = act.btn_cancel, act.btn_open
         self.btn_check.clicked.connect(self.check)
-        r1.addWidget(self.btn_check, 1)
-        self.btn_run = QPushButton("Run")
-        self.btn_run.setCursor(Qt.PointingHandCursor)
         self.btn_run.clicked.connect(lambda: self.run_all())
-        r1.addWidget(self.btn_run, 2)
-        al.addLayout(r1)
-        self.btn_vary = QPushButton("New variation")
-        self.btn_vary.setIcon(icon("dice", self.theme["text-2"], 16))
-        self.btn_vary.setCursor(Qt.PointingHandCursor)
         self.btn_vary.clicked.connect(self.run_variation)
-        al.addWidget(self.btn_vary)
-        r2 = QHBoxLayout()
-        r2.setSpacing(6)
-        self.btn_cancel = QPushButton("Cancel")
-        self.btn_cancel.setProperty("variant", "danger")
         self.btn_cancel.clicked.connect(self.cancel)
-        self.btn_open = QPushButton("Open folder")
         self.btn_open.clicked.connect(self.open_output_folder)
-        r2.addWidget(self.btn_cancel, 1)
-        r2.addWidget(self.btn_open, 1)
-        al.addLayout(r2)
+        act.fold_toggled.connect(lambda: self.set_controls_collapsed(not act.collapsed))
+        act.detach_toggled.connect(lambda: self.set_controls_detached(not act.detached))
+        act.set_collapsed(bool(self.ctx.settings.get(CONTROLS_COLLAPSED, False)))
+        self._inspector_lay = outer
+        self.controls_window = None
         outer.addWidget(act)
         return side
 
@@ -667,6 +663,52 @@ class WorkflowPage(QWidget):
         sc("Ctrl+Shift+Z", self.undo_group.redo)
         sc("Ctrl+PgDown", lambda: self.step_doc(1))
         sc("Ctrl+PgUp", lambda: self.step_doc(-1))
+        sc("Ctrl+Shift+W", self.show_doc_menu)
+        sc("Ctrl+Shift+D", lambda: self.set_controls_detached(not self.run_panel.detached))
+
+    # ================================================================== the workflow controls: folded, detached
+    def set_controls_collapsed(self, on: bool) -> None:
+        self.run_panel.set_collapsed(on)
+        self.ctx.settings.set(CONTROLS_COLLAPSED, bool(on))
+        if self.controls_window is not None and self.run_panel.detached:
+            self.controls_window.fit_height()
+
+    def set_controls_detached(self, on: bool, save: bool = True) -> None:
+        """Move the controls to their own small window (on) or back under the step settings (off)."""
+        panel = self.run_panel
+        if save:
+            self.ctx.settings.set(CONTROLS_DETACHED, bool(on))
+        if bool(on) == panel.detached:
+            return
+        if on:
+            if self.controls_window is None:
+                self.controls_window = ControlsWindow(self.window())
+                self.controls_window.closed.connect(lambda: self.set_controls_detached(False))
+                self.controls_window.moved.connect(self._save_controls_place)
+            self._inspector_lay.removeWidget(panel)
+            panel.set_detached(True)
+            self.controls_window.hold(panel)
+            self.controls_window.place(self.ctx.settings.get(CONTROLS_GEOMETRY, ""), self.window())
+            if self.isVisible():
+                self.controls_window.show()
+        else:
+            w = self.controls_window
+            if w is not None:
+                self._save_controls_place()
+                w.hide()
+            panel.set_detached(False)
+            self._inspector_lay.addWidget(panel)
+            panel.show()
+
+    def _save_controls_place(self) -> None:
+        w = self.controls_window
+        if w is not None and w.isVisible():
+            self.ctx.settings.set(CONTROLS_GEOMETRY, bytes(w.saveGeometry()).hex())
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        if self.controls_window is not None and not e.spontaneous():   # another page: the controls go with it
+            self.controls_window.hide()
 
     # ================================================================== files
     def workflow_dir(self) -> Path:
@@ -850,8 +892,8 @@ class WorkflowPage(QWidget):
         while bar.count() < len(self.docs):
             bar.addTab("")
         for i, d in enumerate(self.docs):
-            if bar.tabText(i) != d.name:
-                bar.setTabText(i, d.name)
+            if bar.tabText(i) != _tab_label(d.name):
+                bar.setTabText(i, _tab_label(d.name))
             close = bar.tabButton(i, QTabBar.RightSide)
             if close is None:              # a small ×, on the shown tab only: the strip stays quiet
                 close = icon_button("close", "Remove from the project", self.theme, size=12)
@@ -872,6 +914,84 @@ class WorkflowPage(QWidget):
         if i >= 0:
             bar.setCurrentIndex(i)
         bar.blockSignals(False)
+        self._sync_doc_nav()
+
+    def _sync_doc_nav(self) -> None:
+        """The arrows and the list button: shown with two workflows or more, their tips naming where they go."""
+        n = len(self.docs)
+        many = n > 1
+        for b in (self.btn_prev_doc, self.btn_next_doc, self.btn_docs):
+            b.setVisible(many)
+        if not many:
+            return
+        i = max(self.doc_index(), 0)
+        self.btn_prev_doc.setToolTip(f"Previous workflow: {self.docs[(i - 1) % n].name} (Ctrl+PgUp)")
+        self.btn_next_doc.setToolTip(f"Next workflow: {self.docs[(i + 1) % n].name} (Ctrl+PgDn)")
+        if self.btn_docs.text() != str(n):
+            self.btn_docs.setText(str(n))
+            # QToolButton keeps the size it worked out while hidden; changing the style makes it measure again
+            self.btn_docs.setToolButtonStyle(Qt.ToolButtonIconOnly)
+            self.btn_docs.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.btn_docs.setMinimumWidth(self.btn_docs.sizeHint().width())   # the style's min-width would win
+        self.btn_docs.setToolTip(f"All {n} workflows of the project: choose one to show it (Ctrl+Shift+W)")
+
+    def doc_menu(self) -> QMenu:
+        """Every workflow of the project, the shown one ticked, a running one dotted; a filter above eight."""
+        from PySide6.QtWidgets import QLineEdit, QWidgetAction
+        m = QMenu(self)
+        m.setToolTipsVisible(True)
+        acts = []
+        if len(self.docs) > 8:
+            field = QLineEdit()
+            field.setPlaceholderText("Find a workflow…")
+            field.setClearButtonEnabled(True)
+            wa = QWidgetAction(m)
+            box = QWidget()
+            bl = QHBoxLayout(box)
+            bl.setContentsMargins(8, 6, 8, 6)
+            bl.addWidget(field)
+            wa.setDefaultWidget(box)
+            m.addAction(wa)
+            m.addSeparator()
+
+            def filt(text):
+                t = text.strip().lower()
+                for a in acts:
+                    a.setVisible(not t or t in a.text().lower())
+            field.textChanged.connect(filt)
+
+            def first():                       # Enter shows the first match
+                hit = next((a for a in acts if a.isVisible()), None)
+                if hit is not None:
+                    hit.trigger()
+                    m.close()
+            field.returnPressed.connect(first)
+            m.aboutToShow.connect(field.setFocus)
+            m.field = field
+        for i, d in enumerate(self.docs):
+            a = m.addAction(d.name)
+            a.setCheckable(True)
+            a.setChecked(d is self.shown)
+            if d.batch is not None:
+                a.setIcon(self._dot(self.theme["accent"]))
+                a.setToolTip(f"Running: {d.batch['done']} of {d.batch['total']} done.")
+            elif d.raw is not None:
+                a.setToolTip("Made by a newer Atlas Toolkit: kept in the project as it is.")
+            else:
+                a.setToolTip(f"In the library: {d.path.name}" if d.path else "Not in the workflow library")
+            a.triggered.connect(lambda _=False, doc=d: self.show_doc(self.doc_index(doc)))
+            acts.append(a)
+        m.acts = acts
+        m.addSeparator()
+        m.addAction(icon("plus", self.theme["text-2"], 16), "New workflow", self.new_workflow)
+        return m
+
+    def show_doc_menu(self) -> None:
+        if not self.isVisible():
+            return
+        m = self.doc_menu()
+        b = self.btn_docs if self.btn_docs.isVisible() else self.doc_tabs
+        m.exec(b.mapToGlobal(b.rect().bottomLeft()))
 
     def _close_tab(self, button) -> None:
         doc = getattr(button, "_doc", None)
@@ -2505,6 +2625,9 @@ class WorkflowPage(QWidget):
             self.run_note.setText("Add the files to run on in the Inputs tab.")
         else:
             self.run_note.setText("Ready. Unchanged steps come from the cache.")
+        self.run_panel.sync()
+        if self.controls_window is not None and self.run_panel.detached:
+            self.controls_window.fit_height()
         self._tint_rail()
         self._sync_picker()
         self._update_head()
@@ -2552,13 +2675,14 @@ class WorkflowPage(QWidget):
         self.stage.set_theme(theme)
         self.queue.retheme(theme)
         self.library.retheme(theme)
-        self.btn_vary.setIcon(icon("dice", theme["text-2"], 16))
         apply_icon(self.btn_add_doc, theme)
         for i in range(self.doc_tabs.count()):
             b = self.doc_tabs.tabButton(i, QTabBar.RightSide)
             if b is not None:
                 apply_icon(b, theme)
-        self.run_icon.setPixmap(icon("pipeline", theme["accent-text"], 15).pixmap(15, 15))
+        self.run_panel.retheme(theme)
+        for b in (self.btn_prev_doc, self.btn_next_doc, self.btn_docs):
+            apply_icon(b, theme)
         self._apply_fold()
         self._refresh_cards()
         self._show_inspector()
@@ -2572,6 +2696,20 @@ class WorkflowPage(QWidget):
         if self._fit_pending:                  # fit once the canvas has its real size
             self._fit_pending = False
             QTimer.singleShot(0, self.view_fit)
+            want = int(self.ctx.settings.get("workflow_inspector_w", INSPECTOR_W))
+            sizes = self.outer.sizes()
+            if len(sizes) == 3 and sizes[2] != want and sizes[1] + sizes[2] > want + 300:
+                self.outer.setSizes([sizes[0], sizes[1] + sizes[2] - want, want])
+            self.outer.splitterMoved.connect(self._inspector_moved)
+            if self.ctx.settings.get(CONTROLS_DETACHED, False):
+                self.set_controls_detached(True, save=False)
+        if self.run_panel.detached and self.controls_window is not None:
+            self.controls_window.show()
+
+    def _inspector_moved(self, *_):
+        w = self.outer.sizes()[2]
+        if w > 0:
+            self.ctx.settings.set("workflow_inspector_w", int(w))
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():

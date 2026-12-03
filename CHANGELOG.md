@@ -1,5 +1,42 @@
 # Changelog
 
+## 2.6.1 (unreleased)
+
+**More room for the work.** The workflow controls fold away or float, many workflows are easy to move between, the
+Library shows a model in a viewer of its own, and Setup orders the tool groups.
+
+- **Fold the workflow controls, or give them a window of their own.** The tinted controls under a step's settings
+  (Check, Run, New variation, Cancel, Open folder) fold to one line with the arrow on their title row, keeping the
+  next thing to do (Check, Run, or Cancel while it runs) at hand. The other button (or **Ctrl+Shift+D**) moves them
+  to a small window that stays above Atlas, anywhere on any screen, so the step settings get the inspector's whole
+  height; it shows only with the Workflows page, remembers its place, and closing it puts the controls back. Both
+  are remembered, and so is the width you give the step settings.
+- **Move between many workflows.** With two or more open, arrows beside the strip of tabs step to the previous and
+  next one (as Ctrl+PgUp / Ctrl+PgDn), and the list button with their number (**Ctrl+Shift+W**) shows them all:
+  the one shown ticked, a running one dotted, a filter above eight, and New workflow. Long names are shortened on
+  their tabs (whole in the tip) and a crowded strip scrolls to the one shown, instead of squeezing every tab to a few
+  letters.
+- **See a 3D model in full: the Library's Model viewer.** Double-click a 3D model in the Library (a catalogue card or
+  one of My assets), press **Space**, right-click › **View in 3D…** (the catalogue's cards now have a right-click menu
+  too) or use the **View in 3D…** button in its details; a catalogue model is fetched or unpacked first. In a file
+  chooser double-click still chooses, and **Enter** and the footer's button do what they did. One window per file,
+  several at once, beside the Library: Front, Back, Left, Right, Top, Bottom and Iso views, Fit, perspective or
+  orthographic, the tool pages' Display styles, Upright (as the tools see it) or As stored, **Save image…**, full
+  screen and an axis gizmo (click an axis to look along it). Drag orbits, right- or middle-drag pans, the wheel zooms;
+  1, 3 and 7 look from the front, right and top (Ctrl for the other side), 5 switches to orthographic, W changes the
+  style and F fits.
+- **Big models open fast.** The viewer picks **Draft**, **Balanced** or **Full** from the model's size: its numbers
+  and a quick preview show first, then the finer level takes its place without moving the camera, and levels already
+  made come back at once. The side panel shows the source, file, triangles, size, area and volume, and a **health
+  check** made in the background (up to 2 million triangles by itself, a button above that): open edges, pieces,
+  non-manifold edges and the rest, with **Show problems** in the view and **Open in Repair Mesh**.
+- **Put the tool groups in your order.** **Setup › General › Tool groups** orders the groups (SVG, Mesh → SVG, Mesh →
+  Mesh, Image → SVG, Image → Mesh) by dragging or with the arrows (Alt+Up, Alt+Down), separately for the **Tools tab**
+  (side bar, top bar, Home, search, Alt+1…9, Send output to, Open with / Open in…) and the **Workflows tab** (the
+  step list and Tab's quick add). Workflows follow the Tools order until you untick **Same order as the Tools tab**;
+  **Default order** puts the usual one back. Changes show at once, and Reset, export and import include them.
+- **Nefertiti is back on the welcome window.** Its plate is again the Bust of Nefertiti in contour lines, as in 2.5.
+
 ## 2.6.0 (2026-12-02)
 
 **Projects and the Library.** This version also brings what was made as 2.5.3 (the welcome window, file names of your own), which was

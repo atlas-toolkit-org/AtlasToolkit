@@ -17,12 +17,11 @@ that way round: orbiting the 3D tab never changes the settings.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QStackedWidget, QTabBar, QToolButton,
-                               QVBoxLayout, QWidget, QWidgetAction)
+                               QVBoxLayout)
 
 from ..theme import icon, mono
-from .common import ElidedLabel, Mark, apply_icon, icon_button, label
+from .common import ElidedLabel, Mark, apply_icon, icon_button
 from .plot_view import PlotView
 
 
@@ -263,65 +262,27 @@ class PreviewStage(QFrame):
 
     @staticmethod
     def _open_text(n: int) -> str:
-        from ...geom.mesh import OPEN_EDGES_KEEP
-        if n == 0:
-            return "no open edges"
-        return f"{n:,}+ open edges" if n >= OPEN_EDGES_KEEP else f"{n:,} open edge{'s' if n != 1 else ''}"
+        from .mesh_view import open_text
+        return open_text(n)
 
     def _display_menu(self) -> QMenu:
-        """Styles (one at a time) and what is shown with them, as in MeshLab and Meshmixer."""
-        from .mesh_view import OPTIONS, STYLES
-        m = QMenu(self)
-        m.setToolTipsVisible(True)
-
-        def head(text, first=False):                 # the design system's micro-label (sections do not draw)
-            if not first:
-                m.addSeparator()
-            lab = label(text)
-            lab.setContentsMargins(14, 8 if first else 4, 14, 2)
-            act = QWidgetAction(m)
-            act.setDefaultWidget(lab)
-            act.setEnabled(False)
-            m.addAction(act)
-
-        head("Style", first=True)
-        group = QActionGroup(m)
-        self._style_actions = {}
-        for key, text, tip in STYLES:
-            a = m.addAction(text)
-            a.setCheckable(True)
-            a.setToolTip(tip)
-            a.setActionGroup(group)
-            a.triggered.connect(lambda _=False, k=key: self.set_display(style=k))
-            self._style_actions[key] = a
-        head("Show")
-        self._option_actions = {}
-        for key, text, tip in OPTIONS:
-            a = m.addAction(text)
-            a.setCheckable(True)
-            a.setToolTip(tip)
-            a.toggled.connect(lambda on, k=key: self.set_display(**{k: on}))
-            self._option_actions[key] = a
-        m.aboutToShow.connect(self._sync_display_menu)
+        """Styles (one at a time) and what is shown with them (mesh_view.display_menu, shared with the Library's
+        Model viewer)."""
+        from .mesh_view import display_menu
+        m = display_menu(self, self.display, self.set_display,
+                         lambda: self.mesh_view.open_edge_count() if self.mesh_view is not None else None)
+        self._menu = m
+        self._style_actions = m.style_actions
+        self._option_actions = m.option_actions
+        m.aboutToShow.connect(self._sync_tip)
         return m
 
     def _sync_display_menu(self) -> None:
-        from .mesh_view import OPTIONS
-        d = self.display()
-        self._style_actions.get(d["style"], self._style_actions["shaded"]).setChecked(True)
-        for key, a in self._option_actions.items():
-            a.blockSignals(True)
-            a.setChecked(bool(d[key]))
-            a.blockSignals(False)
-        n = self.mesh_view.open_edge_count() if self.mesh_view is not None else None
-        a = self._option_actions["open_edges"]
-        tip = dict((k, t) for k, _x, t in OPTIONS)["open_edges"]
-        count = "none" if n == 0 else (self._open_text(n).split(" open")[0] if n is not None else "")
-        a.setText("Open edges" + (f"   ·  {count}" if count else ""))
-        a.setEnabled(n is not None)
-        a.setToolTip(tip if n is not None else "Not worked out for this view (very large meshes, or a view a tool "
-                                               "drew itself).")
-        self.btn_wire.setToolTip("Display: " + self._style_actions[d["style"]].text())
+        self._menu.sync()
+        self._sync_tip()
+
+    def _sync_tip(self) -> None:
+        self.btn_wire.setToolTip("Display: " + self._style_actions[self.display()["style"]].text())
 
     def _widget_info(self, text: str) -> None:
         if self.stack.currentWidget() is self.sender():
