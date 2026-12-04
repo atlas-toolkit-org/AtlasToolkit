@@ -30,8 +30,8 @@ Library shows a model in a viewer of its own, and Setup orders the tool groups.
   made come back at once. The side panel shows the source, file, triangles, size, area and volume, and a **health
   check** made in the background (up to 2 million triangles by itself, a button above that): open edges, pieces,
   non-manifold edges and the rest, with **Show problems** in the view and **Open in Repair Mesh**.
-- **Put the tool groups in your order.** **Setup › General › Tool groups** orders the groups (SVG, Mesh → SVG, Mesh →
-  Mesh, Image → SVG, Image → Mesh) by dragging or with the arrows (Alt+Up, Alt+Down), separately for the **Tools tab**
+- **Put the tool groups in your order.** **Setup › General › Tool groups** orders the groups (Mesh → Mesh, Mesh → SVG,
+  Image → SVG, Image → Mesh, SVG · post-process) by dragging or with the arrows (Alt+Up, Alt+Down), separately for the **Tools tab**
   (side bar, top bar, Home, search, Alt+1…9, Send output to, Open with / Open in…) and the **Workflows tab** (the
   step list and Tab's quick add). Workflows follow the Tools order until you untick **Same order as the Tools tab**;
   **Default order** puts the usual one back. Changes show at once, and Reset, export and import include them.

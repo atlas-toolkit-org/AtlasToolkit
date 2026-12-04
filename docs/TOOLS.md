@@ -678,8 +678,9 @@ The **Guide** in the About window (ⓘ) walks through each part of the app; this
   bar, top bar, Home, the search, Alt+1…9, Send output to, Open with and the Library's Open in…) and one for the
   **Workflows tab** (its step list and Tab's quick add). Drag a group, or select it and use the arrows or Alt+Up /
   Alt+Down. Workflows follow the Tools order while **Same order as the Tools tab** is ticked; **Default order** puts
-  the usual one back. It applies at once; Reset, export and import include it. `atlas-toolkit list` and the README
-  keep the usual order.
+  the usual one back (Mesh → Mesh, Mesh → SVG, Image → SVG, Image → Mesh, SVG · post-process). It applies at once;
+  Reset, export and import include it. `atlas-toolkit list` keeps the usual order, and the README its own, from model
+  to plot.
 - **Notices:** an amber ⚠ by a tool's name says it can be slow (a small clock in the lists). The ⓘ beside **Preview**
   says how a preview can differ from the final result.
 - A tool whose required program (Blender for Melt, the stripes helper) is missing is **faded** in every list, with an amber ⚠ and the reason in its tooltip; its page shows a notice under its name (Locate, Get, Setup guide) and Run waits. In Workflows its step turns amber at once. An optional program only adds a quiet note on the tool's page. The app looks again whenever its window comes back into focus.
