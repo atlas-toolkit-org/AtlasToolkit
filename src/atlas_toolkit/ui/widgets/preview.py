@@ -135,7 +135,9 @@ class PreviewStage(QFrame):
         self.tabs.blockSignals(False)
         self._show_current(keep_view=pick == current)
 
-    def clear(self, message: str = "Nothing to preview yet.") -> None:
+    def clear(self, message: str = "Nothing to preview yet.", busy: str | None = None) -> None:
+        """No drawing: the message, or with `busy` (its detail line, may be "") a busy card that says work is going
+        on (a big file being read, a workflow preparing a step)."""
         self.views = []
         self.tabs.blockSignals(True)
         while self.tabs.count():
@@ -143,6 +145,8 @@ class PreviewStage(QFrame):
         self.tabs.blockSignals(False)
         self.stack.setCurrentWidget(self.plot)
         self.plot.show_drawing(None, message=message)
+        if busy is not None:
+            self.plot.set_busy(busy)
         self.info.setText("")
         self.btn_inspect.setVisible(False)
         self._note()

@@ -30,7 +30,7 @@ class GroupOrderTests(unittest.TestCase):
     def test_empty_or_none_is_the_standard_order(self):
         self.assertEqual(REG.group_order(None), standard())
         self.assertEqual(REG.group_order([]), standard())
-        self.assertEqual(standard()[:3], ["svg", "mesh2svg", "mesh"])
+        self.assertEqual(standard()[:5], ["mesh", "mesh2svg", "image", "image2mesh", "svg"])
 
     def test_unknown_and_repeated_ids_are_dropped_and_missing_ones_filled_in(self):
         cats = standard()
@@ -40,7 +40,7 @@ class GroupOrderTests(unittest.TestCase):
         self.assertEqual(sorted(got), sorted(cats))                   # every category once
         self.assertEqual(len(got), len(set(got)))
         # a missing category goes after the one it follows in the standard order
-        self.assertEqual(REG.group_order(["mesh", "svg"]).index("mesh2svg"), got.index("svg") + 1)
+        self.assertEqual(REG.group_order(["mesh", "svg"]).index("mesh2svg"), got.index("mesh") + 1)
         self.assertEqual(REG.group_order(list(reversed(cats))), list(reversed(cats)))
         self.assertEqual(REG.group_order(["Mesh → Mesh"]), cats)        # a heading is not an id
 

@@ -2284,7 +2284,7 @@ class WorkflowPage(QWidget):
             self.select(nid)
         if self.preview_job is not None:
             self.ctx.bridge.cancel(self.preview_job)
-        self.stage.clear("Preparing the preview…")
+        self.stage.clear("Preparing the preview…", busy=W.label_of(self.wf.nodes[nid], self.reg))
         self.preview_job = self._submit(file, "preview", nid)
         self._update_controls()
 
@@ -2322,6 +2322,8 @@ class WorkflowPage(QWidget):
         if self._wrong_kind(file):
             return
         self.ctx.status(f"Preparing the input of {W.label_of(node, self.reg)}…")
+        self.stage.clear("Preparing the step's input…",
+                         busy=f"{W.label_of(node, self.reg)}, for its tool" + (f" · {Path(file).name}" if file else ""))
         self._submit(file, "prepare", nid)          # the job keeps the file: Back to workflow returns to it
         self._update_controls()
 
@@ -2424,8 +2426,11 @@ class WorkflowPage(QWidget):
         self.jobs.pop(jid, None)
         action = job["action"]
         if action == "preview":
-            if jid == self.preview_job:
+            latest = jid == self.preview_job
+            if latest:
                 self.preview_job = None
+            if kind == "cancelled" and latest and showing:     # stopped: not left turning
+                self._show_preview()
             if kind == "done" and job["target"] in self.wf.nodes:
                 res = payload[0]
                 st = self._state(job["target"], file) or self._set_state(file, job["target"], "done")
@@ -2437,6 +2442,8 @@ class WorkflowPage(QWidget):
                     self.stage.clear("The preview failed: see the Log.")
                 self._log("error", payload[0], file)
         elif action == "prepare":
+            if showing:
+                self._show_preview()                        # the busy card was only for the wait
             if kind == "done" and showing:
                 self._aim_ready(job["target"], payload[0], file)
             elif kind == "error":

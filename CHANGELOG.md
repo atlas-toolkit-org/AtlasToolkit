@@ -35,6 +35,14 @@ Library shows a model in a viewer of its own, and Setup orders the tool groups.
   (side bar, top bar, Home, search, Alt+1…9, Send output to, Open with / Open in…) and the **Workflows tab** (the
   step list and Tab's quick add). Workflows follow the Tools order until you untick **Same order as the Tools tab**;
   **Default order** puts the usual one back. Changes show at once, and Reset, export and import include them.
+- **Mesh tools come first.** The tool groups now stand Mesh → Mesh, Mesh → SVG, Image → SVG, Image → Mesh, then SVG ·
+  post-process, everywhere tools are listed (Setup › General › Tool groups can still change it).
+- **Loading shows.** While a model loads in an Aim view (on the tool's page, or from a workflow's Aim in tool…), a card
+  over the view says so: a turning arc, "Loading the model…", the file and its size, and the seconds so far. The same
+  card shows while a tool page first reads a file, while a workflow prepares a preview, and while it prepares a step's
+  input for Aim in tool….
+- **A quieter tick box on workflow steps.** The on/off box on each step's card is smaller, a soft tint with the tick in
+  the highlight colour rather than a bright filled square; it takes clicks as far round as before.
 - **The tool list stays on the tools' pages.** The side bar or top bar of tools no longer shows on Project, Home,
   Library or Activity, which get the whole width; `[` and its button work on the tool pages (and on Workflows, for
   the step list).

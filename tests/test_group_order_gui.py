@@ -32,7 +32,7 @@ class GroupOrderGuiTests(unittest.TestCase):
         cls.win = MainWindow(cls.ctx)
         cls.reg = cls.ctx.registry
         cls.standard = cls.reg.group_order(None)
-        cls.mesh_first = ["mesh"] + [c for c in cls.standard if c != "mesh"]
+        cls.moved = ["image2mesh"] + [c for c in cls.standard if c != "image2mesh"]   # not first by default
 
     @classmethod
     def tearDownClass(cls):
@@ -78,29 +78,32 @@ class GroupOrderGuiTests(unittest.TestCase):
         heads = self.headings(None)
         self.assertEqual([c for c, *_ in win.sidebar.groups], heads)          # standard by default
         self.assertEqual(list(win.toolbar.cats), heads)
-        first_mesh = self.reg.ordered(self.mesh_first)[0]
+        first_moved = self.reg.ordered(self.moved)[0]
         win.open_tool("mesh-twist")
-        win.sidebar.toggle_group(self.heading("svg"))                          # folded before the move
+        win.sidebar.toggle_group(self.heading(self.standard[0]))              # folded before the move
         self.app.processEvents()
 
-        self.ctx.set_pref("tool_group_order", self.mesh_first)
+        self.ctx.set_pref("tool_group_order", self.moved)
         self.app.processEvents()
-        want = self.headings(self.mesh_first)
-        self.assertEqual(want[0], "Mesh → Mesh")
+        want = self.headings(self.moved)
+        self.assertEqual(want[0], "Image → Mesh")
         sb = win.sidebar
         self.assertEqual([c for c, *_ in sb.groups], want)
         self.assertEqual(self.laid_out(sb.body, [h for _c, h, _b, _l in sb.groups]), [h for _c, h, _b, _l in sb.groups])
         tool_buttons = [b for _c, _h, bs, _l in sb.groups for b in bs]
         self.assertEqual(self.laid_out(sb.body, tool_buttons), tool_buttons)
-        self.assertEqual([b._tool.id for b in tool_buttons], [t.id for t in self.reg.ordered(self.mesh_first)])
+        self.assertEqual([b._tool.id for b in tool_buttons], [t.id for t in self.reg.ordered(self.moved)])
         self.assertTrue(sb.nav["mesh-twist"].isChecked())                     # the open tool stays
-        self.assertIn(self.heading("svg"), sb.collapsed)                       # and the folds
+        self.assertIn(self.heading(self.standard[0]), sb.collapsed)           # and the folds
         self.assertTrue(sb.nav[self.reg.ordered()[0].id].isHidden())
-        self.assertEqual(sb.nav[first_mesh.id]._shortcut, "Alt+1")             # Alt+n renumbered with it
-        self.assertIn("Alt+1", sb.nav[first_mesh.id].toolTip())
-        self.assertEqual(sb.nav[self.reg.ordered()[0].id]._shortcut, "")
+        self.assertEqual(sb.nav[first_moved.id]._shortcut, "Alt+1")             # Alt+n renumbered with it
+        self.assertIn("Alt+1", sb.nav[first_moved.id].toolTip())
+        from atlas_toolkit.ui.sidebar import quick_keys
+        was_first = self.reg.ordered()[0].id                                    # pushed down past the moved group
+        self.assertEqual(sb.nav[was_first]._shortcut, quick_keys(self.reg.ordered(self.moved)).get(was_first, ""))
+        self.assertNotEqual(sb.nav[was_first]._shortcut, "Alt+1")
         win._quick_tool("Alt+1")
-        self.assertEqual(win.current_tool, first_mesh.id)
+        self.assertEqual(win.current_tool, first_moved.id)
 
         bar = win.toolbar
         win.show()
@@ -124,9 +127,9 @@ class GroupOrderGuiTests(unittest.TestCase):
         self.assertEqual(self.laid_out(home.lay, heads_home), heads_home)
         for k, sec in home.sections.items():                                   # each body right under its head
             self.assertEqual(home.lay.indexOf(sec["body"]), home.lay.indexOf(sec["head"]) + 1, k)
-        self.assertEqual(home.cards[len(home.sections["Workflows"]["widgets"])].tool.id, first_mesh.id)
+        self.assertEqual(home.cards[len(home.sections["Workflows"]["widgets"])].tool.id, first_moved.id)
 
-        self.assertEqual(win._tools_in_order()[0].id, first_mesh.id)          # Tools tab, search, Send output to
+        self.assertEqual(win._tools_in_order()[0].id, first_moved.id)          # Tools tab, search, Send output to
         from atlas_toolkit.ui.home import tools_for
         stl = self.tmp / "m.stl"
         stl.write_text("solid x\nendsolid x\n")
@@ -138,17 +141,17 @@ class GroupOrderGuiTests(unittest.TestCase):
         first = self.step_groups()[0]
         self.assertEqual(first, "WORKFLOW")
         self.assertEqual(self.step_groups()[1], self.heading(self.standard[0]).upper())
-        self.ctx.set_pref("tool_group_order", self.mesh_first)                  # following the Tools tab
+        self.ctx.set_pref("tool_group_order", self.moved)                  # following the Tools tab
         self.app.processEvents()
-        self.assertEqual(self.step_groups()[:2], ["WORKFLOW", "MESH → MESH"])
+        self.assertEqual(self.step_groups()[:2], ["WORKFLOW", "IMAGE → MESH"])
         own = ["image"] + [c for c in self.standard if c != "image"]
         self.ctx.set_pref("workflow_group_order", own)                           # unused while following
         self.app.processEvents()
-        self.assertEqual(self.step_groups()[1], "MESH → MESH")
+        self.assertEqual(self.step_groups()[1], "IMAGE → MESH")
         self.ctx.set_pref("workflow_group_follow", False)
         self.app.processEvents()
         self.assertEqual(self.step_groups()[1], "IMAGE → SVG")
-        self.assertEqual(self.win.sidebar.groups[0][0], "Mesh → Mesh")         # the Tools tab keeps its own
+        self.assertEqual(self.win.sidebar.groups[0][0], "Image → Mesh")         # the Tools tab keeps its own
         from atlas_toolkit.ui.workflow.library import entries
         tools = [e for e in entries(self.reg, self.ctx.group_order("workflows")) if e[0].startswith("tool:")]
         self.assertEqual(tools[0][4], "Image → SVG")                            # the Tab quick-add's list too

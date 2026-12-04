@@ -63,11 +63,12 @@ class Card:
 
 
 DIMMED = ("off", "upstream")
-BOX = 16.0                                        # the on/off tick box, top right of the header
+BOX = 13.0                                        # the on/off tick box, top right of the header (a quiet one)
+HIT = 5.5                                         # the box takes clicks this far round it (a 16 px box's reach)
 
 
 def box_rect() -> QRectF:
-    return QRectF(NODE_W - BOX - 12, 13, BOX, BOX)
+    return QRectF(NODE_W - BOX - 13.5, 14.5, BOX, BOX)      # centred where the 16 px box was
 
 
 def kind_color(theme, kind) -> QColor:
@@ -266,28 +267,36 @@ class NodeItem(QGraphicsObject):
         b = box_rect()
         hot = self.box_hover
         if state == "on":
-            p.setPen(Qt.NoPen)
-            p.setBrush(qcolor(th["highlight"]))
-            p.drawRoundedRect(b, 4, 4)
-            tick = QPainterPath(QPointF(b.left() + 4, b.center().y() + 0.5))
-            tick.lineTo(QPointF(b.left() + 7, b.bottom() - 4.5))
-            tick.lineTo(QPointF(b.right() - 3.5, b.top() + 4.5))
-            p.setPen(QPen(qcolor(th["bg-1"]), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            # a soft tint and a thin edge, the tick in the highlight: it reads, without outshining the card's title
+            hl = qcolor(th["highlight"])
+            fill = QColor(hl)
+            fill.setAlphaF(0.30 if hot else 0.16)
+            edge = QColor(hl)
+            edge.setAlphaF(0.95 if hot else 0.6)
+            p.setPen(QPen(edge, 1.0))
+            p.setBrush(fill)
+            p.drawRoundedRect(b.adjusted(0.5, 0.5, -0.5, -0.5), 3.5, 3.5)
+            w = b.width()
+            tick = QPainterPath(QPointF(b.left() + 0.27 * w, b.top() + 0.53 * w))
+            tick.lineTo(QPointF(b.left() + 0.44 * w, b.top() + 0.70 * w))
+            tick.lineTo(QPointF(b.left() + 0.75 * w, b.top() + 0.32 * w))
+            hl.setAlphaF(1.0 if hot else 0.85)
+            p.setPen(QPen(hl, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.setBrush(Qt.NoBrush)
             p.drawPath(tick)
             return
         tone = qcolor(th["warning"] if state == "bypass" else th["text-2" if hot else "text-3"])
-        p.setPen(QPen(tone, 1.3))
+        p.setPen(QPen(tone, 1.1))
         p.setBrush(qcolor(th["bg-1"]))
-        p.drawRoundedRect(b.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+        p.drawRoundedRect(b.adjusted(0.5, 0.5, -0.5, -0.5), 3.5, 3.5)
         if state == "bypass":                  # a hooked arrow: over the step and on
-            x0, x1, y = b.left() + 4, b.right() - 4, b.bottom() - 4.5
+            x0, x1, y = b.left() + 3.2, b.right() - 3.2, b.bottom() - 3.6
             hook = QPainterPath(QPointF(x0, y))
-            hook.cubicTo(QPointF(x0, b.top() + 3.5), QPointF(x1, b.top() + 3.5), QPointF(x1, y - 1))
-            p.setPen(QPen(tone, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            hook.cubicTo(QPointF(x0, b.top() + 2.8), QPointF(x1, b.top() + 2.8), QPointF(x1, y - 0.8))
+            p.setPen(QPen(tone, 1.25, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.setBrush(Qt.NoBrush)
             p.drawPath(hook)
-            p.drawPolyline(QPolygonF([QPointF(x1 - 2.6, y - 3), QPointF(x1, y - 0.5), QPointF(x1 + 2.4, y - 3.2)]))
+            p.drawPolyline(QPolygonF([QPointF(x1 - 2.1, y - 2.4), QPointF(x1, y - 0.4), QPointF(x1 + 1.9, y - 2.6)]))
 
     # ------------------------------------------------------------------ events
     def itemChange(self, change, value):
@@ -306,7 +315,7 @@ class NodeItem(QGraphicsObject):
         self.update()
 
     def hoverMoveEvent(self, e):
-        over = box_rect().adjusted(-4, -4, 4, 4).contains(e.pos())
+        over = box_rect().adjusted(-HIT, -HIT, HIT, HIT).contains(e.pos())
         if over != self.box_hover:
             self.box_hover = over
             if over:
@@ -316,14 +325,14 @@ class NodeItem(QGraphicsObject):
             self.update()
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton and box_rect().adjusted(-4, -4, 4, 4).contains(e.pos()):
+        if e.button() == Qt.LeftButton and box_rect().adjusted(-HIT, -HIT, HIT, HIT).contains(e.pos()):
             self.canvas.toggled.emit(self.card.id)   # neither selects nor drags the card
             e.accept()
             return
         super().mousePressEvent(e)
 
     def mouseDoubleClickEvent(self, e):
-        if box_rect().adjusted(-4, -4, 4, 4).contains(e.pos()):
+        if box_rect().adjusted(-HIT, -HIT, HIT, HIT).contains(e.pos()):
             self.canvas.toggled.emit(self.card.id)   # a quick second click toggles again, not a preview
             return
         self.canvas.activated.emit(self.card.id)
