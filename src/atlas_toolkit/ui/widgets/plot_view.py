@@ -80,8 +80,21 @@ class PlotView(QGraphicsView):
         self.sheet = QRectF(0, 0, 210, 297)
         self._fitted = True
         self.message = "Nothing to preview yet."
+        self.busy: str | None = None    # the detail of a busy card shown instead of the message (set_busy)
+        from .busy import Spinner
+        self.spinner = Spinner(self.viewport())
 
     # ------------------------------------------------------------------ content
+    def set_busy(self, detail: str | None) -> None:
+        """While there is no drawing: the message as a busy card (a turning arc, `detail` under it, the seconds so
+        far once it takes a while), or None for the plain message again. A new drawing or message ends it."""
+        self.busy = detail
+        if detail is None:
+            self.spinner.stop()
+        elif not self.spinner.running():
+            self.spinner.start()
+        self.viewport().update()
+
     def set_theme(self, theme) -> None:
         self.theme = theme
         self.rebuild()
@@ -103,6 +116,7 @@ class PlotView(QGraphicsView):
         self.overlays = overlays or []
         self.raster = raster
         self.message = message or "Nothing to preview yet."
+        self.set_busy(None)
         self.rebuild()
         if not (keep_view and same_sheet and not self._fitted):
             self.fit()
@@ -186,8 +200,14 @@ class PlotView(QGraphicsView):
         if self.drawing is None:
             p.save()
             p.resetTransform()
-            p.setPen(qcolor(self.theme["text-3"]))
-            p.drawText(self.viewport().rect(), Qt.AlignCenter, self.message)
+            if self.busy is not None:
+                from .busy import paint_busy
+                t = self.spinner.elapsed()
+                detail = " · ".join(x for x in (self.busy, f"{t:.0f} s" if t >= 2 else "") if x)
+                paint_busy(p, QRectF(self.viewport().rect()), self.theme, self.message, detail, self.spinner.phase())
+            else:
+                p.setPen(qcolor(self.theme["text-3"]))
+                p.drawText(self.viewport().rect(), Qt.AlignCenter, self.message)
             p.restore()
             return
         p.save()

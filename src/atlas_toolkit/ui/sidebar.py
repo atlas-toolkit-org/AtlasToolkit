@@ -90,6 +90,12 @@ def saved_subfolds(settings, key: str, registry) -> set[str]:
     return set(saved) if isinstance(saved, list) else registry.folded_at_first()
 
 
+def quick_keys(tools) -> dict[str, str]:
+    """Alt+1..9: the first nine tools of a list, in the order it shows them ({tool id: "Alt+n"}). The side bar's
+    tooltips and the window's shortcuts both come from here, so they always agree."""
+    return {t.id: f"Alt+{n}" for n, t in enumerate(tools[:9], start=1)}
+
+
 def tool_tip(tool, needs: str = "", tail: str = "", name: bool = False) -> str:
     """A tool's tooltip in any list: what it lacks, its summary, whether it can be slow."""
     parts = [f"⚠ {needs}" if needs else "", (f"{tool.name}\n" if name else "") + tool.summary, tool.slow_text, tail]
@@ -139,36 +145,35 @@ class Sidebar(QWidget):
         self.body = QVBoxLayout(body)
         self.body.setSpacing(2)
         grp = QButtonGroup(self)
-        n = 0
-        for cat, subgroups in ctx.registry.by_group():
-            if self.groups:
-                self.body.addSpacing(6)
+        order = ctx.group_order("tools")
+        keys = quick_keys(ctx.registry.ordered(order))
+        self._parts: dict[str, list[tuple[QWidget, object]]] = {}   # category -> its widgets, as laid out
+        for cat, subgroups in ctx.registry.by_group(order):
             line = hairline()
-            self.body.addWidget(line)
             head = GroupHead(cat, sum(len(ts) for _k, _t, ts in subgroups))
             head.clicked.connect(lambda _=False, c=cat: self.toggle_group(c))
-            self.body.addWidget(head)
+            parts = self._parts[cat] = [(line, None), (head, None)]
             buttons = []
             for key, title, tools in subgroups:
                 sub_line = QWidget(objectName="subRule")
                 sub_line.setFixedSize(22, 1)
-                self.body.addWidget(sub_line, 0, Qt.AlignHCenter)
+                parts.append((sub_line, Qt.AlignHCenter))
                 sub_line.hide()
                 first = len(buttons)
                 if title:
                     sub = SubHead(title, len(tools))
                     sub.clicked.connect(lambda _=False, k=key: self.toggle_sub(k))
-                    self.body.addWidget(sub)
+                    parts.append((sub, None))
                 for t in tools:
-                    n += 1
-                    b = self._tool_button(t, f"Alt+{n}" if n < 10 else "", bool(title))
+                    b = self._tool_button(t, keys.get(t.id, ""), bool(title))
                     grp.addButton(b)
-                    self.body.addWidget(b)
+                    parts.append((b, None))
                     self.nav[t.id] = b
                     buttons.append(b)
                 if title:
                     self.subs.append((key, cat, sub, buttons[first:], sub_line))
             self.groups.append((cat, head, buttons, line))
+        self._tail: list[QWidget] = []                    # after the groups: the tools that failed to load
         for br in ctx.registry.broken:
             b = QPushButton()
             b.setProperty("nav", "true")
@@ -177,17 +182,48 @@ class Sidebar(QWidget):
             b._name = br.name
             b._tip = br.error
             b.clicked.connect(lambda _=False, e=br.error, nm=br.name: QMessageBox.warning(self, nm, e))
-            self.body.addWidget(b)
+            self._tail.append(b)
             self.nav[f"!{br.name}"] = b
-        self.body.addStretch(1)
         self.ver = QLabel(f"{len(ctx.registry.tools)} tools · v{__version__}")
         self.ver.setFont(mono(10.5))
         self.ver.setProperty("class", "mono")
         self.ver.setContentsMargins(14, 0, 0, 0)
-        self.body.addWidget(self.ver)
+        self._lay_out()
         scroll.setWidget(body)
         outer.addWidget(scroll, 1)
         self.refresh_availability(apply=False)
+        self.apply()
+
+    def _lay_out(self) -> None:
+        """(Re)fill the list's layout from self.groups, in their order. The widgets are only moved: their
+        connections, checked state and folding stay as they are."""
+        while self.body.count():
+            self.body.takeAt(0)
+        for i, (cat, *_rest) in enumerate(self.groups):
+            if i:
+                self.body.addSpacing(6)
+            for w, align in self._parts[cat]:
+                if align is None:
+                    self.body.addWidget(w)
+                else:
+                    self.body.addWidget(w, 0, align)
+        for b in self._tail:
+            self.body.addWidget(b)
+        self.body.addStretch(1)
+        self.body.addWidget(self.ver)
+
+    def reorder(self, order) -> None:
+        """The tool groups in another order (Setup › General › Tool groups; category ids), Alt+1..9 renumbered to
+        match. Nothing is rebuilt: the open tool, the folds and the mode stay."""
+        reg = self.ctx.registry
+        rank = {c: i for i, (c, _subs) in enumerate(reg.by_group(order))}
+        self.groups.sort(key=lambda g: rank.get(g[0], len(rank)))
+        self.subs.sort(key=lambda s: rank.get(s[1], len(rank)))            # stable: subgroups keep their order
+        keys = quick_keys(reg.ordered(order))
+        for b in self.nav.values():
+            if hasattr(b, "_tool"):
+                b._shortcut = keys.get(b._tool.id, "")
+        self._lay_out()
         self.apply()
 
     def _tool_button(self, t, shortcut: str, nested: bool) -> QPushButton:

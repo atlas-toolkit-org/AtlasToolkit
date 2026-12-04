@@ -120,21 +120,44 @@ class Registry:
     def get(self, tool_id: str) -> Tool:
         return self.tools[tool_id]
 
-    def ordered(self) -> list[Tool]:
-        return sorted(self.tools.values(), key=lambda t: (CATEGORIES.get(t.category, CATEGORIES["other"])[1],
-                                                         t.group_index, t.name))
+    def group_order(self, saved=None) -> list[str]:
+        """Every category id these tools use, in the order `saved` asks (Setup › General › Tool groups). Unknown and
+        repeated ids are dropped; a category missing from it (a plug-in's, one added later) keeps its standard place
+        among the others: after the one it follows in the standard order. None or [] is the standard order."""
+        standard = sorted({t.category if t.category in CATEGORIES else "other" for t in self.tools.values()},
+                          key=lambda c: CATEGORIES[c][1])
+        out: list[str] = []
+        for c in saved or ():
+            if isinstance(c, str) and c in standard and c not in out:
+                out.append(c)
+        for i, c in enumerate(standard):
+            if c not in out:
+                before = next((p for p in reversed(standard[:i]) if p in out), None)
+                out.insert(out.index(before) + 1 if before is not None else 0, c)
+        return out
 
-    def by_category(self) -> list[tuple[str, list[Tool]]]:
+    def ordered(self, order=None) -> list[Tool]:
+        """Every tool as the lists show them: by category, subgroup and name. `order` (category ids, as saved) puts
+        the categories in another order; None keeps the standard one (the command line, the README)."""
+        rank = {c: i for i, c in enumerate(self.group_order(order))} if order is not None else None
+
+        def cat_rank(t: Tool) -> int:
+            c = t.category if t.category in CATEGORIES else "other"
+            return rank[c] if rank is not None else CATEGORIES[c][1]
+        return sorted(self.tools.values(), key=lambda t: (cat_rank(t), t.group_index, t.name))
+
+    def by_category(self, order=None) -> list[tuple[str, list[Tool]]]:
         out: dict[str, list[Tool]] = {}
-        for t in self.ordered():
+        for t in self.ordered(order):
             out.setdefault(t.category, []).append(t)
         return [(CATEGORIES.get(c, CATEGORIES["other"])[0], ts) for c, ts in out.items()]
 
-    def by_group(self) -> list[tuple[str, list[tuple[str, str, list[Tool]]]]]:
+    def by_group(self, order=None) -> list[tuple[str, list[tuple[str, str, list[Tool]]]]]:
         """[(category heading, [(key, subgroup heading, tools)])] as the tool lists show them. The key names the
-        subgroup in settings ("mesh/deform"); a category without subgroups has one entry with an empty heading."""
+        subgroup in settings ("mesh/deform"); a category without subgroups has one entry with an empty heading.
+        `order` as for ordered()."""
         out = []
-        for cat, tools in self.by_category():
+        for cat, tools in self.by_category(order):
             subs: dict[str, tuple[str, list[Tool]]] = {}
             for t in tools:
                 key = f"{t.category}/{t.group}" if t.group_title else ""

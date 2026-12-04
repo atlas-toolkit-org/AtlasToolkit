@@ -16,6 +16,10 @@ Two sections, kept apart:
     footer   status · Show folder · the host's buttons (Cancel and Use in a picker; Open in… on the page)
 
 `used(paths)` is emitted once the chosen files are on this computer (catalogue models are fetched first).
+
+A 3D model opens in the Model viewer (ui/library/viewer.py) on a double-click (on the page; a picker's double-click
+chooses), Space (Space again closes it), right-click › View in 3D… or the details' View in 3D… button; Enter and
+the footer's button keep Use / Open in….
 """
 from __future__ import annotations
 
@@ -98,7 +102,7 @@ class LibraryBrowser(QWidget):
         self._worker: threading.Thread | None = None
         self._fetched_paths: dict = {}
         self._errors: list = []
-        self._then_use = False
+        self._then = None                  # after fetching: "use", "view" or nothing
         self._loading_details = False
         self.setAcceptDrops(True)
         lay = QVBoxLayout(self)
@@ -128,6 +132,14 @@ class LibraryBrowser(QWidget):
         sc = QShortcut(QKeySequence.Delete, self.rail)        # in the rail: the folder chosen there, never a view
         sc.setContext(Qt.WidgetShortcut)
         sc.activated.connect(self.remove_current_folder)
+        for g in (self.grid, self.a_grid):
+            sc = QShortcut(QKeySequence(Qt.Key_Space), g)     # quick look: the Model viewer, and Space again closes it
+            sc.setContext(Qt.WidgetShortcut)
+            sc.activated.connect(self.toggle_viewer)
+            for key in (Qt.Key_Return, Qt.Key_Enter):         # Enter keeps Use / Open in…
+                sc = QShortcut(QKeySequence(key), g)
+                sc.setContext(Qt.WidgetShortcut)
+                sc.activated.connect(self.use)
         self._restore()
 
     # ================================================================== frame
@@ -292,7 +304,9 @@ class LibraryBrowser(QWidget):
         self.grid.setItemDelegate(self.delegate)
         self.grid.setModel(self.proxy)
         self.grid.selectionModel().selectionChanged.connect(self._selection_changed)
-        self.grid.doubleClicked.connect(lambda _i: self.use())
+        self.grid.doubleClicked.connect(self._double_clicked)
+        self.grid.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.grid.customContextMenuRequested.connect(self._model_menu)
         cv.addWidget(self.grid, 1)
         self.empty = hint("No model matches. Clear the search, or show all models instead of those on this computer.")
         self.empty.setAlignment(Qt.AlignCenter)
@@ -315,7 +329,7 @@ class LibraryBrowser(QWidget):
         self.a_grid.setItemDelegate(self.a_delegate)
         self.a_grid.setModel(self.a_proxy)
         self.a_grid.selectionModel().selectionChanged.connect(self._selection_changed)
-        self.a_grid.doubleClicked.connect(lambda _i: self.use())
+        self.a_grid.doubleClicked.connect(self._double_clicked)
         self.a_grid.setContextMenuPolicy(Qt.CustomContextMenu)
         self.a_grid.customContextMenuRequested.connect(self._asset_menu)
         mv.addWidget(self.a_grid, 1)
@@ -369,6 +383,12 @@ class LibraryBrowser(QWidget):
         self.d_facts.setFont(sans(12))
         v.addWidget(self.d_facts)
         row = QHBoxLayout()
+        self.b_view = QPushButton("View in 3D…")
+        self.b_view.setIcon(icon("cube", self.theme["text-2"], 16))
+        self.b_view.setToolTip("Look the model over in the Model viewer: views, quality, its size and health "
+                               "(double-click or Space)")
+        self.b_view.clicked.connect(self.view_in_3d)
+        row.addWidget(self.b_view)
         self.b_get = QPushButton("Download")
         self.b_get.setIcon(icon("download", self.theme["text-2"], 16))
         self.b_get.clicked.connect(self._get_selected)
@@ -446,8 +466,18 @@ class LibraryBrowser(QWidget):
         self.a_facts.linkActivated.connect(lambda href: self.use_original() if href == "original" else None)
         v.addWidget(self.a_facts)
         self.a_tools3d = QWidget()                     # one 3D model: its picture, standing it upright
-        row = QHBoxLayout(self.a_tools3d)
+        lay3d = QVBoxLayout(self.a_tools3d)
+        lay3d.setContentsMargins(0, 0, 0, 0)
+        lay3d.setSpacing(8)
+        self.b_view3d = QPushButton("View in 3D…")
+        self.b_view3d.setIcon(icon("cube", self.theme["text-2"], 16))
+        self.b_view3d.setToolTip("Look the model over in the Model viewer: views, quality, its size and health "
+                                 "(double-click or Space)")
+        self.b_view3d.clicked.connect(self.view_in_3d)
+        lay3d.addWidget(self.b_view3d, 0, Qt.AlignLeft)
+        row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
+        lay3d.addLayout(row)
         self.b_preview = QPushButton("Adjust preview…")
         self.b_preview.setIcon(icon("eye", self.theme["text-2"], 16))
         self.b_preview.setToolTip("Orbit the model and choose the view its picture is taken from, when the usual "
@@ -902,6 +932,7 @@ class LibraryBrowser(QWidget):
         self.d_facts.setText("")
         self.b_get.setVisible(any(self.list_model.state.get(m.id) == "remote" for m in sel))
         self.b_remove.setVisible(False)
+        self.b_view.setVisible(False)
 
     def _show(self, m) -> None:
         state = self.list_model.state.get(m.id)
@@ -931,6 +962,10 @@ class LibraryBrowser(QWidget):
         self.d_facts.setText("<br>".join(facts))
         self.b_get.setVisible(state == "remote")
         self.b_get.setEnabled(self._worker is None)
+        self.b_view.setVisible(True)
+        self.b_view.setEnabled(self._worker is None)
+        self.b_view.setToolTip("Look the model over in the Model viewer: views, quality, its size and health "
+                               "(double-click or Space)" + ("; it downloads first" if state == "remote" else ""))
         self.b_remove.setVisible(state == "local" and m.kind == "remote")
         self.big.set_pixmap(QPixmap(str(self.cat.thumbnail(m))))
         self.stage_note.setText({"remote": "Downloads when you use it, then stays on this computer.",
@@ -951,6 +986,7 @@ class LibraryBrowser(QWidget):
             self.a_tools3d.setVisible(model)
             if model:
                 there = not self.hub.unavailable(one)
+                self.b_view3d.setEnabled(there)
                 self.b_preview.setEnabled(there)
                 self.b_upright.setEnabled(there)
             self.b_locate.setVisible(bool(sel) and any(self.hub.unavailable(a) for a in sel))
@@ -1418,6 +1454,96 @@ class LibraryBrowser(QWidget):
         dlg.open()
         return dlg
 
+    # ------------------------------------------------------------------ the Model viewer
+    def _double_clicked(self, idx) -> None:
+        """A 3D model opens in the Model viewer; anything else (and anything in a picker, which must choose) is
+        used, as Enter and the footer's button do."""
+        if self.mode == "picker" or not idx.isValid():
+            self.use()
+            return
+        if self.section == CATALOGUE or getattr(idx.data(A.ROLE_ASSET), "kind", "") == "mesh":
+            self.view_in_3d()
+        else:
+            self.use()
+
+    def _viewable(self):
+        """The one 3D model chosen: a catalogue Model or a mesh asset that is there, else None."""
+        sel = self.selected()
+        if len(sel) != 1:
+            return None
+        if self.section == CATALOGUE:
+            return sel[0]
+        a = sel[0]
+        return a if a.kind == "mesh" and not self.hub.unavailable(a) else None
+
+    def _viewer_source(self, item, path: str | None = None):
+        from .viewer import Source
+        if isinstance(item, core.Model):
+            try:
+                category = self.cat.category(item.category).name
+            except Exception:                               # an unknown category: only its id
+                category = item.category
+            return Source(str(path), item.name, "catalogue", model=item, category=category,
+                          triangles=int(item.triangles or 0))
+        faces = (item.stats or {}).get("faces", 0) if isinstance(item.stats, dict) else 0
+        return Source(item.path, item.title, "asset", asset=item, triangles=int(faces or 0))
+
+    def view_in_3d(self):
+        """The Model viewer (ui/library/viewer.py) for the chosen 3D model, raised if it is open already; a catalogue
+        model is downloaded or unpacked first. Returns the window, or None (nothing to show, or still fetching)."""
+        item = self._viewable()
+        if item is None:
+            if self.section != CATALOGUE and len(self.selected()) == 1 and self.selected()[0].kind == "mesh":
+                self._say(f"{self.selected()[0].file_name} cannot be found: Locate… it first.", "warning")
+            return None
+        if self.section == CATALOGUE:
+            if self.cat.is_local(item):
+                return self._open_viewer(self._viewer_source(item, self.cat.path_for(item)))
+            if self._worker is None:
+                self._fetch([item], then="view")
+            return None
+        return self._open_viewer(self._viewer_source(item))
+
+    def _open_viewer(self, source):
+        from .viewer import open_viewer
+        w = open_viewer(self.ctx, source, self.window())
+        self.viewer = w
+        return w
+
+    def toggle_viewer(self) -> None:
+        """Space: the chosen model's viewer opens, or closes when it is open."""
+        from .viewer import viewer_for
+        item = self._viewable()
+        if item is None:
+            return
+        path = self.cat.path_for(item) if isinstance(item, core.Model) else item.path
+        w = viewer_for(path)
+        if w is not None:
+            w.close()
+        else:
+            self.view_in_3d()
+
+    def _model_menu(self, pos) -> None:
+        """Right-click on a catalogue card: View in 3D…, and Use / Open in… or Download."""
+        idx = self.grid.indexAt(pos)
+        if not idx.isValid():
+            return
+        if not self.grid.selectionModel().isSelected(idx):
+            self.grid.setCurrentIndex(idx)
+        sel = self.selected_models()
+        th = self.theme["text-2"]
+        idle = self._worker is None
+        m = QMenu(self)
+        if len(sel) == 1:
+            m.addAction(icon("cube", th, 16), "View in 3D…", self.view_in_3d).setEnabled(idle)
+        if self.mode == "picker":
+            m.addAction(icon("check", th, 16), self.b_use.text(), self.use).setEnabled(idle)
+        else:
+            m.addAction(icon("send", th, 16), "Open in…", self.use).setEnabled(idle)
+        if any(self.list_model.state.get(x.id) == "remote" for x in sel):
+            m.addAction(icon("download", th, 16), "Download", self._get_selected).setEnabled(idle)
+        m.exec(self.grid.viewport().mapToGlobal(pos))
+
     def use_original(self) -> None:
         a = self._one()
         if a is None or not a.original:
@@ -1460,6 +1586,7 @@ class LibraryBrowser(QWidget):
             m.addAction(icon("star", th, 16), "Remove the star" if a.favourite else "Favourite",
                         lambda: self.a_star.setChecked(not a.favourite))
             if a.kind == "mesh":
+                m.addAction(icon("cube", th, 16), "View in 3D…", self.view_in_3d).setEnabled(bool(ok))
                 m.addAction(icon("eye", th, 16), "Adjust preview…", self.adjust_preview).setEnabled(bool(ok))
                 m.addAction(icon("up", th, 16), "Stand upright…", self.stand_upright).setEnabled(bool(ok))
                 if a.original:
@@ -1619,7 +1746,7 @@ class LibraryBrowser(QWidget):
         """Tools that take these files, those made for their type first; then the workflow."""
         from ..home import tools_for
         kinds = {a.kind for a in assets}
-        tools = tools_for(self.ctx.registry, paths, kinds)
+        tools = tools_for(self.ctx.registry, paths, kinds, order=self.ctx.group_order("tools"))
         th = self.theme["text-2"]
         if not paths:
             menu.setEnabled(False)
@@ -1651,7 +1778,7 @@ class LibraryBrowser(QWidget):
         if not self.multiple:
             sel = sel[:1]
         if self.section == CATALOGUE:
-            self._fetch(sel, then_use=True)
+            self._fetch(sel, then="use")
             return
         self.hub.check(sel)
         gone = [a for a in sel if self.hub.unavailable(a)]
@@ -1679,13 +1806,15 @@ class LibraryBrowser(QWidget):
     def _get_selected(self) -> None:
         sel = [m for m in self.selected_models() if self.list_model.state.get(m.id) == "remote"]
         if sel:
-            self._fetch(sel, then_use=False)
+            self._fetch(sel)
 
-    def _fetch(self, models: list, then_use: bool) -> None:
+    def _fetch(self, models: list, then: str | None = None) -> None:
+        """Download or unpack catalogue models in a thread; then use them ("use"), open the first in the Model
+        viewer ("view") or nothing more."""
         self._cancel.clear()
         self._errors = []
         self._fetched_paths = {}
-        self._then_use = then_use
+        self._then = then
         self._order = [m.id for m in models]
         for m in models:
             if self.list_model.state.get(m.id) != "local":
@@ -1747,7 +1876,11 @@ class LibraryBrowser(QWidget):
         elif not ok:
             self._say("Stopped. What was already fetched stays on this computer.")
         self._selection_changed()
-        if ok and not self._errors and self._then_use:
+        if ok and not self._errors and self._then == "view":
+            m = self.cat.get(self._order[0]) if self._order else None
+            if m is not None and m.id in self._fetched_paths:
+                self._open_viewer(self._viewer_source(m, self._fetched_paths[m.id]))
+        elif ok and not self._errors and self._then == "use":
             self.paths = [self._fetched_paths[i] for i in self._order if i in self._fetched_paths]
             recent = list(self._order) + [i for i in self.proxy.recent if i not in self._order]
             self.proxy.set(recent=recent[:RECENT_MAX])

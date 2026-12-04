@@ -95,7 +95,7 @@ class ToolPanel(QFrame):
         self.note.setProperty("class", "hint")
         fl.addWidget(self.note, 1)
         lay.addWidget(foot)
-        for cat, subs in ctx.registry.by_group():
+        for cat, subs in ctx.registry.by_group(ctx.group_order("tools")):
             self._page(cat, subs)
         self.hide()
 
@@ -209,11 +209,11 @@ class ToolBar(QFrame):
         self.ctx, self.host, self.theme = ctx, host, ctx.theme
         self.current: str | None = None
         self.setFixedHeight(HEIGHT)
-        hl = QHBoxLayout(self)
+        self.row = hl = QHBoxLayout(self)
         hl.setContentsMargins(14, 0, 16, 0)
         hl.setSpacing(2)
         self.cats: dict[str, QPushButton] = {}
-        for cat, _subs in ctx.registry.by_group():
+        for cat, _subs in ctx.registry.by_group(ctx.group_order("tools")):
             b = QPushButton(cat)
             b.setProperty("toolcat", "true")
             b.setLayoutDirection(Qt.RightToLeft)                 # the chevron after the title
@@ -245,6 +245,19 @@ class ToolBar(QFrame):
         for w in (*self.cats.values(), self.place):
             w.installEventFilter(self)
         self.refresh_availability()
+
+    def reorder(self, order) -> None:
+        """The category buttons in another order (Setup › General › Tool groups; category ids). The buttons are
+        moved, not rebuilt; the arrow keys' "next category" (_beside) follows the new order."""
+        heads = [c for c, _subs in self.ctx.registry.by_group(order)]
+        cats = {c: self.cats[c] for c in heads if c in self.cats}
+        cats.update({c: b for c, b in self.cats.items() if c not in cats})
+        for i, b in enumerate(cats.values()):
+            self.row.removeWidget(b)
+            self.row.insertWidget(i, b)
+        self.cats = cats
+        if self.opened is not None:                              # the open panel stays under its moved button
+            self.show_panel(self.opened)
 
     # ------------------------------------------------------------------ the panel
     @property

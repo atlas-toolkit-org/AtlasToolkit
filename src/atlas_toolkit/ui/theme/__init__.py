@@ -18,6 +18,7 @@ _RGBA = re.compile(r"rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*(
 
 # Toolkit glyphs not in the studio set, same grid and stroke rules (24x24, 1.5, round caps).
 EXTRA_ICONS = {
+    "dock": '<path d="M11 13 19.5 4.5M11 7.5V13h5.5M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
     "topbar": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M7 7h2M11 7h2"/>',
     "project": '<path d="M8.5 3.5h7l4 4V16a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 7 16V5a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M15.5 3.5v4h4M4 7.5v12A1.5 1.5 0 0 0 5.5 21H15M10 11h6M10 14h4"/>',
     "skeleton-shell": '<path d="M12 3a4 4 0 0 1 4 4c0 1.8-1 3-2 4l3 2 1 8H6l1-8 3-2c-1-1-2-2.2-2-4a4 4 0 0 1 4-4z"/><path d="m12 3-2 4 2 4 2-4zM7 13l3 4 2-6 2 6 3-4M6 21l4-4 2 4 2-4 4 4"/>',

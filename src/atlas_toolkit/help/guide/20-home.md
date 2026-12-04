@@ -32,5 +32,6 @@ workflows come first.
 ## Good to know
 
 - **Alt+1** to **Alt+9** open the first nine tools of the list.
-- `[` shows or hides the tool list; `]` switches it between names and icons only. **Setup › General › Tool list** puts it at the side or along the top.
+- **Setup › General › Tool groups** puts the groups in the order you work in: drag a group, or select it and use the arrows (**Alt+Up**, **Alt+Down**). The side bar, the top bar, Home, the search and Alt+1…9 follow it.
+- The tool list is on the tools' pages (the **Tools** tab), not on Project, Home, Library or Activity. There, `[` shows or hides it; `]` switches it between names and icons only. **Setup › General › Tool list** puts it at the side or along the top.
 - The search box also runs actions by name: switch the theme, show the log, open a folder, and more.

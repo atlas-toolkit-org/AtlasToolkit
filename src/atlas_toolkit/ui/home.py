@@ -201,7 +201,7 @@ class HomePage(QScrollArea):
         body = QWidget()
         body.setObjectName("transparent")
         self.setWidget(body)
-        lay = QVBoxLayout(body)
+        self.lay = lay = QVBoxLayout(body)
         lay.setContentsMargins(40, 34, 40, 34)
         lay.setSpacing(14)
         lay.addWidget(label(f"pen-plotter toolkit · v{__version__}"))
@@ -253,7 +253,7 @@ class HomePage(QScrollArea):
         self.sections: dict[str, dict] = {}
         self.cards: list = []                                    # the cards or rows shown now
         self._section(lay, FLOWS, [("", "", self._flow_items())])
-        for cat, subs in ctx.registry.by_group():
+        for cat, subs in ctx.registry.by_group(ctx.group_order("tools")):
             self._section(lay, cat, self._tool_groups(subs))
         if ctx.registry.broken:
             lay.addSpacing(10)
@@ -316,6 +316,24 @@ class HomePage(QScrollArea):
         body = QWidget(objectName="transparent")
         lay.addWidget(body)
         self.sections[key] = {"head": head, "body": body, "items": items, "groups": groups}
+
+    def reorder(self, order) -> None:
+        """The tool sections in another order (Setup › General › Tool groups; category ids); Workflows stays first.
+        The sections are moved, not rebuilt: their cards, folds and the view stay."""
+        heads = [c for c, _subs in self.ctx.registry.by_group(order) if c in self.sections]
+        tools = [k for k in self.sections if k != FLOWS]
+        if heads == tools:
+            return
+        for k in tools:                                          # what stays: one spacing per section, in a row
+            self.lay.removeWidget(self.sections[k]["head"])
+            self.lay.removeWidget(self.sections[k]["body"])
+        at = self.lay.indexOf(self.sections[FLOWS]["body"]) + 1
+        heads += [k for k in tools if k not in heads]
+        for i, k in enumerate(heads):
+            self.lay.insertWidget(at + 3 * i + 1, self.sections[k]["head"])
+            self.lay.insertWidget(at + 3 * i + 2, self.sections[k]["body"])
+        self.sections = {FLOWS: self.sections[FLOWS], **{k: self.sections[k] for k in heads}}
+        self.apply()
 
     @staticmethod
     def _count(key: str, items: list) -> int:
@@ -424,7 +442,7 @@ class HomePage(QScrollArea):
 
     def refresh_availability(self) -> None:
         """A required program was found or lost: rebuild the tool sections' items."""
-        for cat, subs in self.ctx.registry.by_group():
+        for cat, subs in self.ctx.registry.by_group(self.ctx.group_order("tools")):
             sec = self.sections.get(cat)
             if sec is not None:
                 sec["groups"] = self._tool_groups(subs)
@@ -457,7 +475,7 @@ class HomePage(QScrollArea):
 
     def route(self, paths: list) -> None:
         """Open the one tool that takes these files, or ask which."""
-        tools = tools_for(self.ctx.registry, paths)
+        tools = tools_for(self.ctx.registry, paths, order=self.ctx.group_order("tools"))
         if not tools:
             self.ctx.toast("No tool takes these files.", "warning")
             return
@@ -482,10 +500,11 @@ class HomePage(QScrollArea):
         apply_icon(self.btn_fold, theme)
 
 
-def tools_for(registry, paths: list, kinds=()) -> list:
-    """The tools that take any of these files (or folders), those made for these Library asset types first."""
+def tools_for(registry, paths: list, kinds=(), order=None) -> list:
+    """The tools that take any of these files (or folders), those made for these Library asset types first; the
+    groups in `order` (AppContext.group_order("tools"); None: the standard order)."""
     files = [Path(p) for p in paths]
-    tools = [t for t in registry.ordered() if any(t.inputs.accepts(f) or f.is_dir() for f in files)]
+    tools = [t for t in registry.ordered(order) if any(t.inputs.accepts(f) or f.is_dir() for f in files)]
     if kinds:
         # made for these types first, the narrowest first (a DEM: Raster DEM to Mesh before the photo tools); stable
         tools.sort(key=lambda t: (0 if set(kinds) & set(t.inputs.assets) else 1, len(t.inputs.assets)))

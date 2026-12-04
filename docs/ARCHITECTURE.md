@@ -10,7 +10,9 @@ src/atlas_toolkit/
     runtimes.py    external programs a tool requires or can use (Tool.requires / Tool.optional): finding them,
                    the notice, skipping in tests, and the install guide Setup › Components shows
     procs.py       every child process starts here: a clean environment, and it dies with its job on every OS
-    registry.py    finds built-in tools (atlas_toolkit.tools.*) and plug-in folders; broken tools are listed
+    registry.py    finds built-in tools (atlas_toolkit.tools.*) and plug-in folders; broken tools are listed.
+                   ordered / by_category / by_group take an order of categories (group_order() tidies a saved
+                   one): the UI passes the user's (ctx.group_order("tools" | "workflows")), the CLI none
     job.py         Job, JobContext (progress, log, cancel, draft), execute(): the one place an engine is called
     runner.py      thread lane (light work, stale jobs dropped) + worker-process lane (heavy work, kill on cancel;
                    one worker or more side by side, Setup's "heavy jobs at once")
@@ -50,6 +52,7 @@ src/atlas_toolkit/
     paper.py       paper sizes, fitting
     image.py       photos: EXIF-aware loading, the default image inspect, raster preview views
     asset_preview.py  a Library asset's stats and picture: clay render, picture, DEM hillshade, SVG lines
+    model_stats.py    the Model viewer's numbers (counts, size, area, volume) and its levels of detail
     thumbnail.py   the clay render (embree, no OpenGL) of the catalogue's cards and the Library's 3D assets
     orient.py      standing a model upright in the canonical frame: turns, the base finder, the main piece (no
                    crumbs), the upright copy the Library writes beside the original (Stand upright)
@@ -86,13 +89,15 @@ src/atlas_toolkit/
     library/       the Library tab and the picker every file chooser opens: one browser with the Atlas catalogue
                    (catalogue.py: its cards) and My assets (the hub keeps one library per app and makes pictures in a
                    background thread); rail.py: the folding sections and the tree of Library folders, drops on them;
-                   adjust.py: a 3D asset's Adjust preview and Stand upright windows
+                   adjust.py: a 3D asset's Adjust preview and Stand upright windows; viewer.py: the Model viewer
+                   (levels of detail from geom/model_stats.py, health in the background); jobs.py: their threads
     home.py  activity.py  palette.py  bridge.py (runner events → Qt signals)  context.py
     workflow/      the Workflows page: canvas (steps, ports, arrows; left to right or top to bottom), step library,
                    inspector, page (check, run; stacked or side-by-side layout, foldable tabs; one tab per open
-                   workflow), doc.py (one open workflow's own state: steps, files, undo, results)
+                   workflow), doc.py (one open workflow's own state: steps, files, undo, results), controls.py
+                   (the workflow controls: folded, or in a small window of their own)
     theme/         tokens.json and icons.json (synced from the studio design system), Geist fonts, qss.py stylesheet
-    widgets/       spin (the one number field: triangles, steps that fit the parameter), param_form, file_queue, preview (stage), plot_view (2D), mesh_view (3D), common
+    widgets/       spin (the one number field: triangles, steps that fit the parameter), param_form, file_queue, preview (stage), plot_view (2D), mesh_view (3D), order_list (a list to reorder), common
                    face_paint: the shared paint-a-face-area dialog (Surface Eject, Crumble, Stairs); it picks
                    in screen space through a face-id buffer (geom/screen_pick.py), so big meshes paint as fast as small
                    (a tool's own interactive view, spec `viewer`, is hosted by the stage as a "widget" view)

@@ -47,6 +47,7 @@ from PySide6.QtWidgets import QPushButton, QWidget
 from atlas_toolkit.geom.paper import describe as paper_name
 from atlas_toolkit.core.params import Params
 from atlas_toolkit.ui.theme import mono, qcolor
+from atlas_toolkit.ui.widgets.busy import Spinner, paint_busy
 from atlas_toolkit.ui.widgets.plot_view import BLUEPRINT_BG, BLUEPRINT_GRID, blueprint_color
 
 from . import model as pm
@@ -285,6 +286,7 @@ class VisionView(QWidget):
                                "zoom over the trace as long as you like, then resume to draw them once, for the view you "
                                "landed on. The view still goes into the settings.", self.set_paused)
         self.dial = _RollDial(self)
+        self.spinner = Spinner(self)    # turns on the loading card while a model loads (a big one takes a while)
         self.setMouseTracking(True)     # the ring lights up under the pointer
 
     def _corner_button(self, text: str, tip: str, slot) -> QPushButton:
@@ -361,6 +363,7 @@ class VisionView(QWidget):
         self.gen += 1
         if path is None:
             self.state = "empty"
+            self.spinner.stop()
             self.update()
             return
         self._load_model()
@@ -514,11 +517,13 @@ class VisionView(QWidget):
                 self.sig.model_ready.emit(mg, e)
 
         threading.Thread(target=work, daemon=True).start()
+        self.spinner.start()
         self.update()
 
     def _model_ready(self, mg: int, obj) -> None:
         if mg != self.mgen:
             return
+        self.spinner.stop()
         if isinstance(obj, Exception):
             self.state, self.message = "error", f"{type(obj).__name__}: {obj}"
             self.update()
@@ -1072,7 +1077,9 @@ class VisionView(QWidget):
             return
         lines = [self._camera_text()]
         if self.state == "loading":
-            lines.append("loading the model…")
+            paint_busy(qp, QRectF(self.rect()), th, "Loading the model…", self._loading_detail(),
+                       self.spinner.phase())
+            qp.setFont(mono(11))
         elif self.state == "error":
             lines.append(self.message)
         elif self.state == "moving":
@@ -1098,6 +1105,19 @@ class VisionView(QWidget):
         room = self.width() - 24 - self._corner_width()
         qp.drawText(QPointF(12, self.height() - 10),
                     qp.fontMetrics().elidedText(keys, Qt.ElideRight, max(room, 40)))
+
+    def _loading_detail(self) -> str:
+        """The file, its size, and the seconds so far once it takes a while: it is working, and on what."""
+        import os
+        name, size = os.path.basename(self.path or ""), ""
+        try:
+            n = os.path.getsize(self.path) if self.path else 0
+            size = f"{n / 1024 ** 2:.0f} MB" if n >= 1024 ** 2 else f"{max(n, 1) / 1024:.0f} KB"
+        except OSError:
+            pass
+        t = self.spinner.elapsed()
+        took = f"{t:.0f} s" if t >= 2 else ""
+        return " · ".join(x for x in (name, size, took) if x)
 
     def _corner_width(self) -> int:
         """Width the corner buttons take, so the keys line stops short of them."""

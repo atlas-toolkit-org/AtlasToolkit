@@ -87,6 +87,28 @@ class PrefsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prefs.import_settings(b, junk)
 
+    def test_tool_group_orders_are_checked_reset_and_exported(self):
+        s = AppSettings(self.folder("cfg-groups"))
+        self.assertEqual((prefs.get(s, "tool_group_order"), prefs.get(s, "workflow_group_order")), ([], []))
+        self.assertIs(prefs.get(s, "workflow_group_follow"), True)
+        s.data.update(tool_group_order=["mesh", 3, "svg"], workflow_group_order="mesh", workflow_group_follow="no")
+        self.assertEqual(prefs.get(s, "tool_group_order"), ["mesh", "svg"])     # names only
+        self.assertEqual(prefs.get(s, "workflow_group_order"), [])              # not a list: the standard order
+        self.assertIs(prefs.get(s, "workflow_group_follow"), True)
+        prefs.get(s, "tool_group_order").append("image")                       # a copy: the settings stay
+        self.assertEqual(s.data["tool_group_order"], ["mesh", 3, "svg"])
+        s.data.update(workflow_group_order=["image", "mesh"], workflow_group_follow=False)
+        bundle = self.tmp / "groups.json"
+        prefs.export_settings(s, bundle)
+        b = AppSettings(self.folder("cfg-groups-b"))
+        prefs.import_settings(b, bundle)
+        b = AppSettings(b.folder)
+        self.assertEqual(prefs.get(b, "workflow_group_order"), ["image", "mesh"])
+        self.assertIs(prefs.get(b, "workflow_group_follow"), False)
+        prefs.reset(b)
+        self.assertEqual([prefs.get(b, k) for k in ("tool_group_order", "workflow_group_order",
+                                                     "workflow_group_follow")], [[], [], True])
+
     def test_command_line_suffix_keeps_the_existing_output(self):
         from atlas_toolkit.core.cli import main
         d = self.folder("cli")

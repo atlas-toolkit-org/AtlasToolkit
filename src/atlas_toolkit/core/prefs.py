@@ -20,6 +20,10 @@ outputs that already exist. No Qt: the CLI and the tests use it too.
     ui_scale           interface scale, applied at the next start
     update_check       ask | daily | never                     look for a new version (core/updates.py)
     catalogue_dir      where model catalogue models go; empty: Documents/Atlas Toolkit/Catalogue (core/catalogue.py)
+    tool_group_order   the tool groups (category ids, core/tool.CATEGORIES) in the order the Tools tab lists them;
+                       empty: the standard order (Registry.group_order fills in and drops ids)
+    workflow_group_order   the same for the Workflows tab's step list
+    workflow_group_follow  the Workflows tab lists the groups in the Tools tab's order (workflow_group_order unused)
 
 export_settings / import_settings move the options and every tool's settings and presets as one JSON file (the
 computer's own entries, such as located programs and the window layout, stay behind).
@@ -62,6 +66,9 @@ DEFAULTS = {
     "ui_scale": 1.0,
     "update_check": "ask",
     "catalogue_dir": "",
+    "tool_group_order": [],
+    "workflow_group_order": [],
+    "workflow_group_follow": True,
 }
 CHOICES = {"on_existing": ON_EXISTING, "theme_start": THEMES, "art_start": ARTS, "start_page": START_PAGES, "tool_nav": TOOL_NAVS,
            "units": UNIT_SYSTEMS,
@@ -93,6 +100,8 @@ def get(settings, key: str):
             return default
         lo, hi = RANGES.get(key, (v, v))
         return type(default)(min(max(v, lo), hi))
+    if isinstance(default, list):                       # a list of names: never a stored list the caller could change
+        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else list(default)
     return v if isinstance(v, type(default)) else default
 
 

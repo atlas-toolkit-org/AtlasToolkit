@@ -27,12 +27,12 @@ def rule_matches(rule: dict, values) -> bool:
     return all(values.get(k) in expected if isinstance(expected, (tuple, list)) else values.get(k) == expected
                for k, expected in rule.items())
 
-CATEGORIES = {   # id: (sidebar heading, order)
-    "svg": ("SVG · post-process", 10),
+CATEGORIES = {   # id: (sidebar heading, order): the standard order, which Setup › General › Tool groups can change
+    "mesh": ("Mesh → Mesh", 10),
     "mesh2svg": ("Mesh → SVG", 20),
-    "mesh": ("Mesh → Mesh", 30),
-    "image": ("Image → SVG", 40),
-    "image2mesh": ("Image → Mesh", 45),
+    "image": ("Image → SVG", 30),
+    "image2mesh": ("Image → Mesh", 35),
+    "svg": ("SVG · post-process", 40),
     "other": ("Other", 90),
 }
 

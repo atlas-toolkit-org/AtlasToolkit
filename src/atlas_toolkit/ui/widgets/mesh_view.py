@@ -2,18 +2,19 @@
 3D preview (pyqtgraph.opengl): the model on a gradient backdrop with a soft vignette, over a floor grid scaled to the
 model (major and minor lines that fade out at the edge), with an optional wireframe. `look()` has the colours: on
 paper the view follows the theme (a light studio with a clay model, or a dark one with a paper-tone model), on
-blueprint it is the blueprint sheet's navy and blue grid in both themes. Drag orbits, right-drag or
-middle-drag pans, wheel zooms, double-click fits. Z is up, as in STL files.
+blueprint it is the blueprint sheet's navy and blue grid in both themes. Drag orbits, middle-drag or Ctrl-drag
+pans, wheel zooms, double-click fits; the Model viewer also pans with right-drag and Shift-drag (set_pan_button)
+and can draw without perspective (set_orthographic). Z is up, as in STL files.
 
 `camera()` returns (azimuth, elevation) in degrees and `set_camera` turns the view; beside an Aim tab the stage turns
-it to the side being aimed at (ui/widgets/preview.py).
+it to the side being aimed at (ui/widgets/preview.py). `display_menu(...)` is the Display menu both share.
 """
 from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QVector3D
-from PySide6.QtWidgets import QLabel, QStackedLayout, QVBoxLayout, QWidget
+from PySide6.QtGui import QActionGroup, QVector3D
+from PySide6.QtWidgets import QLabel, QMenu, QStackedLayout, QWidget, QWidgetAction
 
 from ..theme import qcolor
 from .gl_guard import GuardedGL
@@ -272,6 +273,73 @@ def set_backdrop(view, lk, item=None, shader=None):
     return item
 
 
+def open_text(n: int) -> str:
+    """'no open edges', '12 open edges', '60 000+ open edges' (the drawn ones are a sample beyond that)."""
+    from ...geom.mesh import OPEN_EDGES_KEEP
+    if n == 0:
+        return "no open edges"
+    return f"{n:,}+ open edges" if n >= OPEN_EDGES_KEEP else f"{n:,} open edge{'s' if n != 1 else ''}"
+
+
+def display_menu(parent, get, set_, open_count=None) -> QMenu:
+    """The Display menu of a 3D view: the styles (one at a time) and what is shown with them, as in MeshLab and
+    Meshmixer. get() -> the display dict (keys of DISPLAY), set_(**changes) applies one, open_count() -> the shown
+    mesh's open edges or None. Tool pages (ui/widgets/preview.py) and the Model viewer share it. The menu syncs its
+    ticks when it opens; `menu.sync()` does it on demand, and `menu.style_actions` / `menu.option_actions` hold
+    the actions by key."""
+    from .common import label
+    m = QMenu(parent)
+    m.setToolTipsVisible(True)
+
+    def head(text, first=False):                 # the design system's micro-label (sections do not draw)
+        if not first:
+            m.addSeparator()
+        lab = label(text)
+        lab.setContentsMargins(14, 8 if first else 4, 14, 2)
+        act = QWidgetAction(m)
+        act.setDefaultWidget(lab)
+        act.setEnabled(False)
+        m.addAction(act)
+
+    head("Style", first=True)
+    group = QActionGroup(m)
+    m.style_actions = {}
+    for key, text, tip in STYLES:
+        a = m.addAction(text)
+        a.setCheckable(True)
+        a.setToolTip(tip)
+        a.setActionGroup(group)
+        a.triggered.connect(lambda _=False, k=key: set_(style=k))
+        m.style_actions[key] = a
+    head("Show")
+    m.option_actions = {}
+    for key, text, tip in OPTIONS:
+        a = m.addAction(text)
+        a.setCheckable(True)
+        a.setToolTip(tip)
+        a.toggled.connect(lambda on, k=key: set_(**{k: on}))
+        m.option_actions[key] = a
+
+    def sync():
+        d = get()
+        m.style_actions.get(d["style"], m.style_actions["shaded"]).setChecked(True)
+        for key, a in m.option_actions.items():
+            a.blockSignals(True)
+            a.setChecked(bool(d[key]))
+            a.blockSignals(False)
+        n = open_count() if open_count is not None else None
+        a = m.option_actions["open_edges"]
+        tip = dict((k, t) for k, _x, t in OPTIONS)["open_edges"]
+        count = "none" if n == 0 else (open_text(n).split(" open")[0] if n is not None else "")
+        a.setText("Open edges" + (f"   ·  {count}" if count else ""))
+        a.setEnabled(n is not None)
+        a.setToolTip(tip if n is not None else "Not worked out for this view (very large meshes, or a view a tool "
+                                               "drew itself).")
+    m.sync = sync
+    m.aboutToShow.connect(sync)
+    return m
+
+
 class MeshView(QWidget):
     camera_changed = Signal(float, float)
 
@@ -432,6 +500,7 @@ class MeshView(QWidget):
         (x0, y0, z0), (x1, y1, z1) = self.mesh.bounds
         c = QVector3D((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
         r = float(np.linalg.norm([x1 - x0, y1 - y0, z1 - z0])) / 2 or 1.0
+        self.view.span = r
         self.view.opts["center"] = c
         self.view.setCameraPosition(distance=r * 2.1, elevation=self.view.opts.get("elevation", 18),
                                     azimuth=self.view.opts.get("azimuth", -60))
@@ -444,6 +513,27 @@ class MeshView(QWidget):
     def set_camera(self, azimuth: float, elevation: float) -> None:
         if self.view is not None:
             self.view.setCameraPosition(azimuth=azimuth, elevation=elevation)
+
+    # ------------------------------------------------------------------ the viewer's options
+    def set_orthographic(self, on: bool) -> None:
+        """Draw without perspective (the framing stays)."""
+        if self.view is not None:
+            self.view.orthographic = bool(on)
+            self.view.update()
+
+    def orthographic(self) -> bool:
+        return bool(self.view is not None and self.view.orthographic)
+
+    def set_pan_button(self, button) -> None:
+        """Pan with this mouse button (and Shift-drag) too, e.g. Qt.RightButton; None, the default, leaves it."""
+        if self.view is not None:
+            self.view.pan_button = button
+
+    def grab_image(self):
+        """What the view shows, as a QImage (None without OpenGL)."""
+        if self.view is None:
+            return None
+        return self.view.grabFramebuffer()
 
     # ------------------------------------------------------------------ appearance
     def _apply_bg(self) -> None:
@@ -468,11 +558,48 @@ class MeshView(QWidget):
 
 if gl is not None:
     class _View(GestureNavigation, GuardedGL, gl.GLViewWidget):
+        """pyqtgraph's view with Atlas's navigation. Two options, off on tool pages: `pan_button` (a mouse button,
+        e.g. Qt.RightButton) pans with that button and with Shift-drag, as the Model viewer does (tool pages keep the
+        right button for their menus); `orthographic` draws without perspective, at the same framing."""
         moved = Signal()
 
         def __init__(self):
             super().__init__()
+            self.pan_button = None
+            self.orthographic = False
+            self.span = 50.0                       # the model's radius (MeshView.fit), for the ortho depth range
             self.setCameraPosition(distance=100, elevation=18, azimuth=-60)
+
+        def projectionMatrix(self, region, viewport):
+            if not self.orthographic:
+                return super().projectionMatrix(region, viewport)
+            # the frustum's width at the camera's centre: switching keeps the model the same size on screen
+            from PySide6.QtGui import QMatrix4x4
+            x0, y0, w, h = viewport
+            rx, ry, rw, rh = region
+            dist = self.opts["distance"]
+            half = dist * float(np.tan(np.radians(self.opts["fov"]) / 2))
+            t = half * h / max(w, 1)
+            left = half * ((rx - x0) * (2.0 / max(w, 1)) - 1)
+            right = half * ((rx + rw - x0) * (2.0 / max(w, 1)) - 1)
+            bottom = t * ((ry - y0) * (2.0 / max(h, 1)) - 1)
+            top = t * ((ry + rh - y0) * (2.0 / max(h, 1)) - 1)
+            reach = dist + 4 * self.span           # all of the model, even zoomed in past its middle
+            m = QMatrix4x4()
+            m.ortho(left, right, bottom, top, -reach, reach)
+            return m
+
+        def mouseMoveEvent(self, ev):
+            if self.pan_button is not None:
+                b = ev.buttons()
+                shift = (b == Qt.LeftButton and ev.modifiers() & Qt.ShiftModifier)
+                if b == self.pan_button or shift:
+                    lpos = ev.position()
+                    diff = lpos - getattr(self, "mousePos", lpos)
+                    self.mousePos = lpos
+                    self.pan(diff.x(), diff.y(), 0, relative="view")      # in the screen's plane
+                    return
+            super().mouseMoveEvent(ev)
 
         def mouseReleaseEvent(self, ev):
             super().mouseReleaseEvent(ev)

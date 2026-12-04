@@ -83,6 +83,16 @@ class Row:
     missing: bool = False         # named by a project but not found: never inspected or run until located
 
 
+def _size_line(path) -> str:
+    """A file's name and size, for a busy card: a big model takes a while, and this says which and how big."""
+    try:
+        n = Path(path).stat().st_size
+    except OSError:
+        return Path(str(path)).name
+    size = f"{n / 1024 ** 2:.0f} MB" if n >= 1024 ** 2 else f"{max(n, 1) / 1024:.0f} KB"
+    return f"{Path(path).name} · {size}"
+
+
 class ToolPage(QWidget):
     send_to = Signal(str, list)     # tool id, paths
 
@@ -1465,7 +1475,7 @@ class ToolPage(QWidget):
             return
         if row.info is None:
             self.info_line.setText(f"{name}  ·  reading…")
-            self.stage.clear("Reading…")
+            self.stage.clear("Reading the file…", busy=_size_line(row.key))
             self.report.setPlainText(f"{row.key}\n\nReading…")
             return
         self.info_line.setText(f"{name}  ·  {row.info.summary}")
@@ -1583,7 +1593,8 @@ class ToolPage(QWidget):
                     lambda: self._to_library([key])).setEnabled(not row.missing)
         m.addAction(icon("catalogue", th, 16), "Add output to Library",
                     lambda: self._to_library(list(row.saved), f"output:{self.tool.id}")).setEnabled(bool(row.saved))
-        targets = [t for t in self.ctx.registry.ordered() if t.inputs.kind == self.tool.output.kind]
+        targets = [t for t in self.ctx.registry.ordered(self.ctx.group_order("tools"))
+                   if t.inputs.kind == self.tool.output.kind]
         if targets:
             sm = m.addMenu(icon("send", th, 16), "Send output to")
             sm.setEnabled(bool(row.saved))

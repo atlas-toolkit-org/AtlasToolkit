@@ -2,7 +2,8 @@
 The Setup window (the gear button, Ctrl+, or "Setup" in the palette): the app's general options, its optional
 components and its folders. A resizable, modeless window with tabs, built like the About window:
 
-    General     theme and artwork at start, side bar or top bar, interface scale, what opens at start, quitting during a run, preview delay
+    General     theme and artwork at start, side bar or top bar, interface scale, the order of the tool groups (for
+                the Tools tab and for the Workflows tab), what opens at start, quitting during a run, preview delay
     Outputs     when an output file exists (overwrite / ask / keep both), where a tool's outputs go until it has its
                 own choice, heavy jobs at once, what happens when a run ends
     Components  the optional components (core/runtimes): status, which tools use them, why, how to install
@@ -29,14 +30,16 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFil
                                QTabWidget, QVBoxLayout, QWidget)
 
 from ..core import prefs, runtimes, updates
+from ..core.tool import CATEGORIES
 from ..core.paths import PORTABLE_DIR, cache_dir, config_dir, program_inside, reveal
 from ..core.settings import ToolSettings
 from ..version import APP_NAME, __version__
 from .about import (_card, _logo, _page, _scroll, _text, _tile, display_path, folder_size, generic_locations,
                     human_size, portable, runtime_users, setup_commands)
 from .theme import icon, mono, sans
-from .widgets.common import badge, hairline, hint, label, set_badge
+from .widgets.common import Segmented, badge, hairline, hint, label, set_badge
 from .widgets.flow import FlowLayout
+from .widgets.order_list import OrderList
 from .widgets.spin import IntSpin
 
 
@@ -220,6 +223,7 @@ class SetupDialog(QDialog):
                      self._combo("units", prefs.CHOICES["units"]))
         cl.addLayout(g)
         lay.addWidget(card)
+        lay.addWidget(self._groups_card())
 
         card, cl = _card("Start and quit")
         g = self._grid()
@@ -259,6 +263,85 @@ class SetupDialog(QDialog):
         lay.addWidget(card)
         lay.addStretch(1)
         return _scroll(w)
+
+    # ------------------------------------------------------------------ General › Tool groups
+    def _groups_card(self) -> QWidget:
+        """The order of the tool groups: one list, for the Tools tab or for the Workflows tab (the switch above it).
+        Changes apply at once (ctx.set_pref; the main window moves its lists, MainWindow._reorder_tools)."""
+        card, cl = _card("Tool groups")
+        cl.addWidget(hint("The order of the groups in the tool list, on Home, in the search and in Open with; and, "
+                          "for workflows, in the step list. Drag a group, or select it and use the arrows "
+                          "(Alt+Up, Alt+Down)."))
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.group_seg = Segmented([("tools", "Tools tab"), ("workflows", "Workflows tab")],
+                                   tips={"tools": "The side bar or top bar, Home, the search, Send output to, "
+                                                  "Open with",
+                                         "workflows": "The Workflows tab's step list and its Tab quick-add"})
+        self.group_seg.setFixedWidth(280)
+        self.group_seg.set_value("tools")
+        self.group_seg.picked.connect(lambda _v: self._show_groups())
+        top.addWidget(self.group_seg)
+        top.addStretch(1)
+        self.group_default = QPushButton("Default order")
+        self.group_default.setProperty("variant", "ghost")
+        self.group_default.setToolTip("Put the groups back in the standard order")
+        self.group_default.clicked.connect(self.default_group_order)
+        top.addWidget(self.group_default)
+        cl.addLayout(top)
+        self.group_follow = QCheckBox("Same order as the Tools tab")
+        self.group_follow.setToolTip("The step list follows the Tools tab's order; untick it to give workflows "
+                                     "their own")
+        self.group_follow.toggled.connect(self._follow_tools)
+        cl.addWidget(self.group_follow)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.group_list = OrderList(self.theme)
+        self.group_list.reordered.connect(self._groups_reordered)
+        row.addWidget(self.group_list, 1)
+        row.addWidget(self.group_list.controls())
+        cl.addLayout(row)
+        self._show_groups()
+        return card
+
+    def _group_view(self) -> str:
+        return self.group_seg.value() or "tools"
+
+    def _show_groups(self) -> None:
+        """The list for the chosen tab, as the settings hold it."""
+        view = self._group_view()
+        follow = bool(self.ctx.pref("workflow_group_follow"))
+        reg = self.ctx.registry
+        counts: dict[str, int] = {}
+        for t in reg.tools.values():
+            cat = t.category if t.category in CATEGORIES else "other"
+            counts[cat] = counts.get(cat, 0) + 1
+        self.group_list.set_items([(c, CATEGORIES[c][0], f"{counts.get(c, 0)} tool{'s' if counts.get(c, 0) != 1 else ''}")
+                                   for c in self.ctx.group_order(view)])
+        locked = view == "workflows" and follow
+        self.group_follow.setVisible(view == "workflows")
+        self.group_follow.blockSignals(True)
+        self.group_follow.setChecked(follow)
+        self.group_follow.blockSignals(False)
+        self.group_list.setEnabled(not locked)
+        self.group_default.setEnabled(not locked)
+
+    def _group_key(self) -> str:
+        return "workflow_group_order" if self._group_view() == "workflows" else "tool_group_order"
+
+    def _groups_reordered(self, ids: list) -> None:
+        self.ctx.set_pref(self._group_key(), list(ids))
+
+    def _follow_tools(self, on: bool) -> None:
+        if not on:                                   # workflows get their own order, starting from the Tools tab's
+            self.ctx.set_pref("workflow_group_order", self.ctx.group_order("tools"))
+        self.ctx.set_pref("workflow_group_follow", bool(on))
+        self._show_groups()
+
+    def default_group_order(self) -> None:
+        """The shown list back to the standard order."""
+        self.ctx.set_pref(self._group_key(), [])
+        self._show_groups()
 
     def _version_row(self) -> QHBoxLayout:
         """This version, what the last check found, and Check now (whatever the schedule above says)."""

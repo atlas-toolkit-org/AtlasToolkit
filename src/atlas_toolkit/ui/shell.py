@@ -30,7 +30,7 @@ from .home import HomePage
 from .palette import Palette
 from .project import ProjectPage, ProjectSession
 from .setup import SetupDialog
-from .sidebar import Sidebar
+from .sidebar import Sidebar, quick_keys
 from .keys import shown
 from .theme import icon, label_font, logo_icon, make_logo, mono, sans
 from .theme.qss import stylesheet
@@ -254,7 +254,7 @@ class MainWindow(QMainWindow):
         self.tabs["project"].clicked.connect(self.show_project)
         self.tabs["project"].setToolTip("Save and open projects: the tools, their files and settings, the workflow")
         self.tabs["home"].clicked.connect(self.show_home)
-        self.tabs["tools"].clicked.connect(lambda: self.open_tool(self.current_tool or self.ctx.registry.ordered()[0].id))
+        self.tabs["tools"].clicked.connect(lambda: self.open_tool(self.current_tool or self._tools_in_order()[0].id))
         self.tabs["activity"].clicked.connect(self.show_activity)
         self.tabs["workflows"].clicked.connect(lambda: self.open_workflow())
         self.tabs["library"].clicked.connect(self.show_library)
@@ -315,7 +315,7 @@ class MainWindow(QMainWindow):
 
     def _palette_entries(self) -> None:
         e = []
-        for t in self.ctx.registry.ordered():
+        for t in self._tools_in_order():
             needs = self.ctx.needs_short(t)
             e.append((t.name, f"{t.place} · {t.io_badge}" + (f" · ⚠ {needs} (not found)" if needs else ""),
                       t.icon, lambda tid=t.id: self.open_tool(tid)))
@@ -407,8 +407,17 @@ class MainWindow(QMainWindow):
         sc("Ctrl+Return", lambda: self._page_call("run_all"))
         sc("Ctrl+Enter", lambda: self._page_call("run_all"))
         sc("Escape", lambda: self.palette.close_palette() if self.palette.isVisible() else self._page_call("cancel"))
-        for i, t in enumerate(self.ctx.registry.ordered()[:9], start=1):
-            sc(f"Alt+{i}", lambda tid=t.id: self.open_tool(tid))
+        for i in range(1, 10):                    # the side bar's Alt+n, in the order Setup gives the groups
+            sc(f"Alt+{i}", lambda key=f"Alt+{i}": self._quick_tool(key))
+
+    def _tools_in_order(self) -> list:
+        """Every tool as the Tools tab lists them (Setup › General › Tool groups)."""
+        return self.ctx.registry.ordered(self.ctx.group_order("tools"))
+
+    def _quick_tool(self, key: str) -> None:
+        tool_id = next((tid for tid, k in quick_keys(self._tools_in_order()).items() if k == key), None)
+        if tool_id is not None:
+            self.open_tool(tool_id)
 
     def _typing(self) -> bool:
         w = QApplication.focusWidget()
@@ -424,8 +433,11 @@ class MainWindow(QMainWindow):
 
     def toggle_sidebar(self) -> None:
         """Show or hide the tool list; on Workflows, the step list that takes its place."""
-        if self.stack.currentWidget() is self.workflows:
+        page = self.stack.currentWidget()
+        if page is self.workflows:
             self.workflows.toggle_library()
+            return
+        if not self._on_tool_page():               # Project, Home, Library, Activity: no tool list to show
             return
         self._sidebar_on = not self._sidebar_on
         self.ctx.settings.set("sidebar_on", self._sidebar_on)
@@ -434,15 +446,21 @@ class MainWindow(QMainWindow):
     def switch_nav(self) -> None:
         self.ctx.set_pref("tool_nav", "top" if self.ctx.pref("tool_nav") == "side" else "side")
 
-    def _show_nav(self) -> None:
-        """The tool list as the settings have it: a side bar or a top bar, shown or hidden (never on Workflows, whose
-        step list takes its place)."""
-        top = self.ctx.pref("tool_nav") == "top"
+    def _on_tool_page(self) -> bool:
         page = self.stack.currentWidget()
-        on = self._sidebar_on and page is not self.workflows and (page is not self.library_page or page is None)
+        return page is not None and any(page is p for p in self.pages.values())
+
+    def _show_nav(self) -> None:
+        """The tool list as the settings have it: a side bar or a top bar, shown or hidden. Only on the tools' own
+        pages: Project, Home, Library and Activity are not where tools are picked, and on Workflows its step list
+        takes its place (the button then shows or hides that)."""
+        top = self.ctx.pref("tool_nav") == "top"
+        tools = self._on_tool_page()
+        on = self._sidebar_on and tools
         self.sidebar.setVisible(on and not top)
         self.toolbar.setVisible(on and top)
         apply_icon(self.btn_side, self.ctx.theme, "topbar" if top else "sidebar")
+        self.btn_side.setEnabled(tools or self.stack.currentWidget() is self.workflows)
 
     def _mark_current(self, tool_id: str | None) -> None:
         self.sidebar.set_current(tool_id)
@@ -751,6 +769,21 @@ class MainWindow(QMainWindow):
         elif key == "preview_delay_ms":
             for p in self.pages.values():
                 p.debounce.setInterval(self.ctx.pref("preview_delay_ms"))
+        elif key == "tool_group_order":
+            self._reorder_tools()
+        elif key in ("workflow_group_order", "workflow_group_follow"):
+            self.workflows.library.refresh()
+
+    def _reorder_tools(self) -> None:
+        """Setup › General › Tool groups changed the Tools tab's order: every list of tools follows at once, its
+        widgets moved rather than rebuilt (the open tool, folds and views stay); Alt+n follows the side bar."""
+        order = self.ctx.group_order("tools")
+        self.sidebar.reorder(order)
+        self.toolbar.reorder(order)
+        self.home.reorder(order)
+        self._palette_entries()
+        if self.ctx.pref("workflow_group_follow"):
+            self.workflows.library.refresh()
 
     # ================================================================== appearance
     def _runtimes_changed(self) -> None:

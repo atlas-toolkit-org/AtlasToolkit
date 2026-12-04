@@ -76,6 +76,12 @@ class AppContext(QObject):
             pass
         self.prefs_changed.emit(key)
 
+    def group_order(self, where: str = "tools") -> list[str]:
+        """The tool groups (category ids) in the order Setup › General › Tool groups set for the Tools tab or the
+        Workflows tab ("tools" | "workflows"), checked and completed (Registry.group_order)."""
+        key = "workflow_group_order" if where == "workflows" and not self.pref("workflow_group_follow")             else "tool_group_order"
+        return self.registry.group_order(self.pref(key))
+
     def _units_pref(self, key: str) -> None:
         if key == "units":                         # set in Setup, or by Reset options
             from .widgets.units import unit_state
