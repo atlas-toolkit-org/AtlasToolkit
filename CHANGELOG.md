@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.1 (unreleased)
+## 2.6.1 (2026-12-04)
 
 **More room for the work.** The workflow controls fold away or float, many workflows are easy to move between, the
 Library shows a model in a viewer of its own, and Setup orders the tool groups.
