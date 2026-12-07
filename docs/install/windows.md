@@ -90,6 +90,8 @@ Most tools need nothing else. A few use programs Atlas Toolkit doesn't include: 
 
 **The 3D views are blank.** Update your graphics driver. Over Remote Desktop or in a virtual machine there may be no OpenGL at all, and the 3D previews need it.
 
+**The whole desktop drags after a long session, even with Atlas closed.** Press **Win+Ctrl+Shift+B**: Windows restarts the graphics driver (the screen flickers once) and the desktop is quick again, with no need to restart the computer. Update the graphics driver (on a laptop with two graphics cards, both of them). Since 2.6.2 Atlas asks much less of the driver, and quitting with a Model viewer open no longer leaves Atlas running out of sight. If it comes back, please [open an issue](https://github.com/atlas-toolkit-org/AtlasToolkit/issues) saying how long the session was and what you were doing.
+
 **`atlas-toolkit` is not recognized.** Restart the terminal, or reinstall with the PATH option on.
 
 **The installer says the app is running.** Close Atlas Toolkit, including any job still running, and try again.

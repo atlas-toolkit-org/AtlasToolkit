@@ -115,6 +115,15 @@ src/atlas_toolkit/
   - Light tools (the SVG ones) run in a worker thread. A newer analysis of the same file drops a queued older one.
   - Heavy tools run in a warm worker process. A pure-Python loop cannot freeze the window. A crash loses one job,
     not the app. Cancel first asks the engine to stop, then kills the worker after 1.5 s.
+  - Workers run below the window's priority, and each gets its share of the cores for its maths libraries'
+    threads (`procs.share_cores`): with several jobs at once they no longer start a thread per core each and make
+    the whole desktop drag. What a worker starts (helpers, Blender) inherits both.
+- **The 3D views go easy on the graphics driver.** The mesh already on show is not uploaded again when a page shows
+  its selection after a settings change; items taken out of a view free their GPU buffers at once
+  (`mesh_view.release_items`); the editors keep their shader programs, and the paint window frees its own when it
+  closes. Long sessions of previews could leave the whole Windows desktop dragging until the graphics driver was
+  reset; `scripts/dev/gl_stress.py` replays such a session and `scripts/dev/desktop_probe.py`, beside it, measures
+  the desktop.
 - **Outputs are reproducible and traceable:**
   - seeded randomness;
   - settings stored in SVG `<metadata>` and in the history;

@@ -714,8 +714,9 @@ open something: a file, a tool, a page or a workflow.
 - **Outputs:** when an output file exists, for tools and workflows alike: **overwrite** without asking (the default),
   **ask** first, or **keep both**: the new file gets the run's date and time, `head_contours_20261103-142530.svg`,
   for random variations and new seeds. Where a tool's outputs go until it has its own choice, how many heavy jobs
-  run at once (each in its own worker process: faster batches, more memory), and what happens when a run ends
-  (show the output, flash the taskbar, a sound).
+  run at once (each in its own worker process: faster batches, more memory; they share the processor's cores and run
+  below the window, so the desktop stays responsive), and what happens when a run ends (show the output, flash the
+  taskbar, a sound).
 - **Components:** the optional components (Blender, the GPU depth runtime), one card each with whether it is found,
   its buttons and **Locate**. **Details** unfolds the tools that use it, why, and how to install it; the cards you
   leave open stay open.
@@ -798,7 +799,7 @@ shows your DEMs; the catalogue appears for 3D tools).
   They mix with the other words: `bust tris<200k`, `type:mesh added>7d`.
 - **View in 3D.** Double-click a 3D model (a catalogue card or one of My assets), press Space, right-click › **View in
   3D…** or use the **View in 3D…** button in its details to open the **Model viewer**, a window of its own beside the
-  Library (one per file; several at once). A catalogue model is fetched or unpacked first. In a file chooser,
+  Library (one per file; several at once); Space again closes it. A catalogue model is fetched or unpacked first. In a file chooser,
   double-click still chooses the file, and Enter and the footer's button keep their action everywhere.
   - **Toolbar:** Front, Back, Left, Right, Top, Bottom and Iso; Fit; perspective or orthographic; the Display menu of
     the tool pages (styles and what is shown); **Quality**; Upright (as the tools see it) or As stored; **Save
