@@ -273,6 +273,29 @@ def set_backdrop(view, lk, item=None, shader=None):
     return item
 
 
+def gpu_buffers(item) -> list:
+    """The GPU buffers a pyqtgraph item keeps (QOpenGLBuffer attributes, whatever pyqtgraph names them)."""
+    return [v for v in vars(item).values() if hasattr(v, "isCreated") and hasattr(v, "destroy")]
+
+
+def release_items(view, items) -> None:
+    """Take `items` out of `view` and free their GPU buffers at once. pyqtgraph's removeItem only forgets an item:
+    its buffers lived on until Python collected it and a later frame got round to them, so every redraw of a big
+    model (each display change, each new preview) left the last one's copy in the graphics driver for a while."""
+    for it in items:
+        view.removeItem(it)
+    if not items or not view.isValid():           # never drawn: nothing was uploaded
+        return
+    view.makeCurrent()
+    try:
+        for it in items:
+            for buf in gpu_buffers(it):
+                if buf.isCreated():
+                    buf.destroy()
+    finally:
+        view.doneCurrent()
+
+
 def open_text(n: int) -> str:
     """'no open edges', '12 open edges', '60 000+ open edges' (the drawn ones are a sample beyond that)."""
     from ...geom.mesh import OPEN_EDGES_KEEP
@@ -352,6 +375,7 @@ class MeshView(QWidget):
         self.items: list = []
         self.backdrop = None
         self.display = dict(DISPLAY)
+        self._drawn = None                 # the display the items were made for
         lay = QStackedLayout(self)
         self.msg = QLabel("No model to show yet.")
         self.msg.setAlignment(Qt.AlignCenter)
@@ -380,18 +404,23 @@ class MeshView(QWidget):
         self.layout().setCurrentWidget(self.msg)
 
     # ------------------------------------------------------------------ content
-    def show_mesh(self, data, keep_view: bool = False, wire: bool | None = None) -> None:
+    def show_mesh(self, data, keep_view: bool = False, wire: bool | None = None, *, force: bool = False) -> None:
         """Show a MeshData in the current display (set_display). `wire` is the older switch: True shows the edges
-        on the shaded surface, False the plain surface."""
+        on the shaded surface, False the plain surface. The mesh already on show, in the same display, is left as
+        it is (a page shows its selection again after every settings change); `force` draws it again anyway."""
         if self.view is None:
             return
         if wire is not None:
             self.display["style"] = "edges" if wire else ("shaded" if self.display["style"] == "edges"
                                                           else self.display["style"])
+        if not force and data is not None and data is self.mesh and self.items and self._drawn == self.display:
+            if not keep_view:
+                self.fit()
+            return
+        self._drawn = dict(self.display)
         same = (self.mesh is not None and data is not None and self.mesh.bounds == data.bounds)
         self.mesh = data
-        for it in self.items:
-            self.view.removeItem(it)
+        release_items(self.view, self.items)
         self.items = []
         self.item = None
         if data is None or len(data.faces) == 0:
@@ -484,7 +513,7 @@ class MeshView(QWidget):
         """Change the display (keys of DISPLAY: style, smooth, backfaces, open_edges, bbox, grid) and redraw."""
         self.display.update({k: v for k, v in changes.items() if k in DISPLAY})
         if self.mesh is not None:
-            self.show_mesh(self.mesh, keep_view=True)
+            self.show_mesh(self.mesh, keep_view=True, force=True)
 
     def open_edge_count(self) -> int | None:
         """Open edges of the mesh shown (from its full mesh), or None when the preview did not work them out."""
@@ -547,13 +576,13 @@ class MeshView(QWidget):
         self.theme = theme
         self._apply_bg()
         if self.mesh is not None:
-            self.show_mesh(self.mesh, keep_view=True)
+            self.show_mesh(self.mesh, keep_view=True, force=True)
 
     def set_art(self, art: str) -> None:
         self.art = art
         self._apply_bg()
         if self.mesh is not None:
-            self.show_mesh(self.mesh, keep_view=True)
+            self.show_mesh(self.mesh, keep_view=True, force=True)
 
 
 if gl is not None:
