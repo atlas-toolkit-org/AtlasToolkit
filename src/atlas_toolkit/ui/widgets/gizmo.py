@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
 
 from atlas_toolkit.ui.widgets.gl_guard import GuardedGL
 from atlas_toolkit.ui.widgets.gl_nav import GestureNavigation
-from atlas_toolkit.ui.widgets.mesh_view import gl, GL_ERROR
+from atlas_toolkit.ui.widgets.mesh_view import gl, GL_ERROR, release_items
 from atlas_toolkit.ui.widgets.param_form import ParamForm
 
 HANDLE_PX = 76          # length of an arrow or ring radius on screen
@@ -90,6 +90,7 @@ if gl is not None:
             # editor's private buffers/shaders in that context; never reset pyqtgraph's shared shader cache.
             from PySide6.QtOpenGL import QOpenGLVertexArrayObject
             self.default_vao = QOpenGLVertexArrayObject(self)
+            self.editor.shaders = {}          # programs are compiled again for the new context
             self.editor.rebuild_meshes()
             super().initializeGL()
 
@@ -509,8 +510,7 @@ class GizmoEditor(QWidget):
         if info is not None and info.preview:
             self.data = next((v.get("mesh") for v in info.preview.get("views", []) if v.get("kind") == "mesh"), None)
         if self.canvas:
-            for item in self.items + self.mesh_items:
-                self.canvas.removeItem(item)
+            release_items(self.canvas, self.items + self.mesh_items)
         self.items, self.mesh_items = [], []
         if self.data is None:
             self.status.setText("No model selected.")
@@ -536,14 +536,21 @@ class GizmoEditor(QWidget):
     def make_items(self) -> list:
         """The GL items drawn for the input: by default `mesh_count` copies of the model with the editor's shader."""
         return [gl.GLMeshItem(vertexes=np.asarray(self.data.vertices), faces=np.asarray(self.data.faces),
-                              smooth=False, shader=self.make_shader(f"atlas-{self.title.lower()}-editor-{id(self)}-{i}"),
+                              smooth=False, shader=self.shader(f"atlas-{self.title.lower()}-editor-{id(self)}-{i}"),
                               glOptions="opaque") for i in range(self.mesh_count)]
+
+    def shader(self, name):
+        """The editor's program called `name`, made once per GL context. pyqtgraph never deletes a program, so making
+        a new one for every input (as before) left one compiled program per copy behind each time."""
+        shaders = self.__dict__.setdefault("shaders", {})
+        if name not in shaders:
+            shaders[name] = self.make_shader(name)
+        return shaders[name]
 
     def rebuild_meshes(self):
         if not self.canvas or self.canvas.gl_failure:
             return
-        for item in self.mesh_items:
-            self.canvas.removeItem(item)
+        release_items(self.canvas, self.mesh_items)
         self.mesh_items = []
         if self.data is not None:
             for item in self.make_items():

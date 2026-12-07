@@ -25,7 +25,7 @@ from ...geom.screen_pick import ScreenPicker, decode_ids, encode_ids
 from ..theme import qcolor
 from .gl_guard import GuardedGL
 from .gl_nav import GestureNavigation
-from .mesh_view import BACKDROP, SHADER, gl, grid_lines, look, set_backdrop
+from .mesh_view import BACKDROP, SHADER, gpu_buffers, gl, grid_lines, look, set_backdrop
 from .spin import IntSpin
 
 FRAME_MS = 16          # a stroke is painted at most this often
@@ -225,6 +225,13 @@ class SelectionDialog(QDialog):
     def accept(self):
         self.flush()
         super().accept()
+
+    def done(self, result):
+        """Accepted, cancelled or closed: the window's GPU memory goes at once (PaintCanvas.release_gl)."""
+        canvas = getattr(self, "canvas", None)
+        if canvas is not None and hasattr(canvas, "release_gl"):
+            canvas.release_gl()
+        super().done(result)
 
 
 if gl is not None:
@@ -458,6 +465,31 @@ if gl is not None:
             self.fbo, self.view_key = None, None
             self.item.reset_gl()
             self.grid.reset_gl()
+
+        def release_gl(self):
+            """When the window closes: free what it put on the GPU now (an unindexed copy of the model, the grid, the
+            picking buffer and four programs of its own). pyqtgraph never deletes a program and the buffers waited
+            for Python's collector, so every opening used to leave them behind."""
+            if not self.isValid() or self.gl_failure:
+                return
+            self.makeCurrent()
+            try:
+                for item in (self.item, self.grid):
+                    if item is not None:
+                        for vbo in (item.buffers or {}).values():
+                            vbo.destroy()
+                        item.reset_gl()
+                if self.backdrop is not None:
+                    for vbo in gpu_buffers(self.backdrop):
+                        if vbo.isCreated():
+                            vbo.destroy()
+                for program in (self.private_shader, self.pick_shader, self.backdrop_shader, self.grid_shader):
+                    if program.prog not in (None, -1):
+                        GL.glDeleteProgram(program.prog)
+                    program.prog = None
+                self.fbo, self.view_key = None, None
+            finally:
+                self.doneCurrent()
 
         def resizeEvent(self, event):
             super().resizeEvent(event)

@@ -147,6 +147,8 @@ python scripts\setup_env.py [--lock]             :: the dev venv (.venv), with u
 python scripts\dev\depth_install_test.py --app <console exe> [--gpu]   :: the real depth download: releases (CI) and by hand only, never in the suite
 .venv\Scripts\python scripts\dev\run_tests.py    :: each test module in its own process, as CI runs them
 .venv\Scripts\ruff check .                       :: lint only; never `ruff format`
+.venv\Scripts\python scripts\dev\gl_stress.py --minutes 30 [--screen panel] [--viewer-every 20]   :: a long, heavy session in the real app
+.venv\Scripts\python scripts\dev\desktop_probe.py --every 30 --gpu --out build\qa\probe.csv   :: beside it (Windows): is the desktop slow?
 .venv\Scripts\python scripts\dev\param_sweep.py --tool <id> [--models v17,augustus,julia] [--quick]   :: 3D tools' settings
 ```
 

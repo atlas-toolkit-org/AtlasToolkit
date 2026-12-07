@@ -68,6 +68,22 @@ class OrphanTests(unittest.TestCase):
         job = runner.submit(Job("test-sleepy", "run", str(self.src), str(self.src) + ".out.svg", {}), "process")
         return runner, job, events, ended
 
+    def test_a_worker_and_what_it_starts_run_below_the_window(self):
+        """Heavy work must never make the desktop wait: the worker and its children run at a lower priority."""
+        runner, job, events, ended = self.start_job()
+        worker, child = self.wait_for_pids()
+        window = _priority(os.getpid())
+        for pid in (worker, child):
+            mine = _priority(pid)
+            if sys.platform == "win32":
+                # below normal or lower, whatever the window runs at (a CI runner may itself run below normal)
+                self.assertLessEqual(mine, BELOW_NORMAL, f"process {pid} runs at priority rank {mine}")
+            else:
+                # nicer than the window, unless both are already as nice as a process can be
+                self.assertTrue(mine < window or mine == -19, f"process {pid}: {mine}, the window: {window}")
+        runner.cancel(job)
+        self.assertTrue(ended.wait(30))
+
     def test_cancel_stops_a_stuck_worker_and_its_child(self):
         runner, job, events, ended = self.start_job()
         worker, child = self.wait_for_pids()
@@ -119,6 +135,61 @@ class OrphanTests(unittest.TestCase):
         self.assertFalse(_isolate.process_gone(worker, 1.0))
         host.kill()
         self.assertTrue(_isolate.process_gone(worker), "an idle worker waited for a job forever")
+
+
+def _priority(pid: int) -> int:
+    """Higher runs first: the Windows priority class's rank, or minus the POSIX nice value."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        h = k32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            raise OSError(f"cannot open process {pid}: error {ctypes.get_last_error()}")
+        try:
+            cls = k32.GetPriorityClass(h)
+        finally:
+            k32.CloseHandle(h)
+        if cls not in WINDOWS_CLASSES:
+            raise OSError(f"process {pid}: priority class {cls:#x} (error {ctypes.get_last_error()})")
+        return WINDOWS_CLASSES.index(cls)
+    return -os.getpriority(os.PRIO_PROCESS, pid)
+
+
+WINDOWS_CLASSES = [0x40, 0x4000, 0x20, 0x8000, 0x80, 0x100]      # idle, below normal, normal, above, high, realtime
+BELOW_NORMAL = 1
+
+
+class CoreShareTests(unittest.TestCase):
+    """Four workers each starting a thread per core for their maths libraries made the whole desktop drag."""
+
+    def test_each_worker_gets_its_share_of_the_cores(self):
+        self.assertEqual(procs.threads_per_worker(1, cores=16), 16)
+        self.assertEqual(procs.threads_per_worker(4, cores=16), 4)
+        self.assertEqual(procs.threads_per_worker(3, cores=16), 5)
+        self.assertEqual(procs.threads_per_worker(4, cores=2), 1)
+
+    def test_workers_and_their_helpers_inherit_it_and_a_chosen_value_stays(self):
+        with patch.dict(os.environ, {}, clear=False), \
+                patch.object(procs, "_CHOSEN_THREADS", frozenset({"MKL_NUM_THREADS"})):
+            os.environ["MKL_NUM_THREADS"] = "7"
+            procs.share_cores(4)
+            want = str(procs.threads_per_worker(4))
+            self.assertEqual(os.environ["OMP_NUM_THREADS"], want)
+            self.assertEqual(os.environ["OPENBLAS_NUM_THREADS"], want)
+            self.assertEqual(os.environ["MKL_NUM_THREADS"], "7")
+            self.assertEqual(procs.child_env()["OMP_NUM_THREADS"], want)
+
+    def test_the_runner_shares_the_cores_when_the_number_of_workers_changes(self):
+        with patch.dict(os.environ, {}, clear=False), patch.object(procs, "_CHOSEN_THREADS", frozenset()):
+            runner = Runner(lambda *a: None, plugin_dirs=[PLUGINS], workers=2)
+            self.addCleanup(runner.shutdown)
+            self.assertEqual(os.environ["OMP_NUM_THREADS"], str(procs.threads_per_worker(2)))
+            runner.process.set_workers(1)
+            self.assertEqual(os.environ["OMP_NUM_THREADS"], str(procs.threads_per_worker(1)))
 
 
 class ShutdownTests(unittest.TestCase):

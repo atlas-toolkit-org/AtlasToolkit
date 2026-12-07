@@ -358,6 +358,22 @@ class ViewerTests(unittest.TestCase):
             self.wait(lambda: w.health is not None)
             self.assertTrue(w.b_check.isHidden())
 
+    def test_space_closes_the_window_for_good(self):
+        """Space (and any close the program makes) was ignored: QDialog's close went through reject(), which closed
+        again, so the window stayed, emptied, with its model and GL context, and the next Space opened another."""
+        w = self.ready(self.b.view_in_3d())
+        self.b.toggle_viewer()
+        self.app.processEvents()
+        try:
+            self.assertFalse(w.isVisible(), "the viewer is still on screen")
+        except RuntimeError:                       # already deleted: gone, as it should be
+            pass
+        from atlas_toolkit.ui.library.viewer import open_viewers
+        self.assertNotIn(w, open_viewers())
+        self.b.toggle_viewer()
+        self.app.processEvents()
+        self.assertEqual(len(open_viewers()), 1, "Space opens it again, once")
+
     def test_the_panel_and_window_are_remembered(self):
         w = self.ready(self.b.view_in_3d())
         w.b_panel.setChecked(False)

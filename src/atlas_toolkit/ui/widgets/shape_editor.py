@@ -24,7 +24,7 @@ from atlas_toolkit.geom import region as R
 from atlas_toolkit.geom.plane import reference_origin
 from atlas_toolkit.ui.keys import shown
 from atlas_toolkit.ui.widgets.gizmo import GizmoEditor, rotate_euler
-from atlas_toolkit.ui.widgets.mesh_view import gl
+from atlas_toolkit.ui.widgets.mesh_view import gl, release_items
 
 if gl is not None:
     from pyqtgraph.opengl import shaders
@@ -314,7 +314,7 @@ class ShapeEditor(GizmoEditor):
     # ------------------------------------------------------------------ scene
     def rebuild_meshes(self):
         if self.canvas and self.shape_item is not None:
-            self.canvas.removeItem(self.shape_item)
+            release_items(self.canvas, [self.shape_item])
         self.shape_item, self._shape_kind = None, None
         super().rebuild_meshes()
 
@@ -330,10 +330,10 @@ class ShapeEditor(GizmoEditor):
         kind = self._shape_cache[0]
         if self.shape_item is None or self._shape_kind != kind:
             if self.shape_item is not None:
-                self.canvas.removeItem(self.shape_item)
+                release_items(self.canvas, [self.shape_item])
             v, f = R.unit_mesh(s)
             self.shape_item = gl.GLMeshItem(vertexes=v, faces=f, smooth=False, glOptions="opaque",
-                                            shader=self.make_shader(f"atlas-shape-editor-{id(self)}-shape"))
+                                            shader=self.shader(f"atlas-shape-editor-{id(self)}-shape"))
             self._shape_kind = kind
             self.canvas.addItem(self.shape_item)
         return self.shape_item

@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.6.2 (2026-12-07)
+
+**Lighter on the computer.** A long session of previews, setting changes and 3D work could leave the whole Windows
+desktop dragging, even after Atlas was closed, until the graphics driver was reset (**Win+Ctrl+Shift+B**) or the
+computer restarted. Atlas now asks much less of the graphics driver and the processor, and quits for good.
+
+- **Quitting with a Model viewer open quits.** Atlas stayed running out of sight, with its memory, its 3D views and
+  their graphics memory, until the computer was restarted or the process ended in Task Manager. Quitting now
+  closes the viewers and ends Atlas.
+- **Space closes the Model viewer.** It emptied the window but left it open (and its memory and 3D view with it), so
+  the next Space opened a second one.
+- **A settings change no longer sends the model to the graphics card again.** A page shows its selection again after
+  every change; the model on show, in the same display, now stays as it is. Items taken out of a 3D view free their
+  graphics memory at once instead of when Python gets round to it, the plane and shape editors keep their shader
+  programs instead of compiling new ones for every file, and the face-paint window frees what it used when it closes.
+- **Several jobs at once share the processor.** Each worker gets its share of the cores for its maths libraries
+  instead of a thread per core each (with four jobs at once, four times as many busy threads as cores), and workers
+  and the helpers they start run below the window and the rest of the desktop, which stay responsive during heavy
+  runs. Values you set yourself (`OMP_NUM_THREADS` and the like) are kept.
+- For developers: `scripts/dev/gl_stress.py` replays a long, heavy session in the real app (tool pages, workflows,
+  Model viewers, a 3D view turned all the time, dense models, the window moving between screens) and
+  `scripts/dev/desktop_probe.py` measures, beside it, how quickly the Windows desktop draws, opens and moves windows.
+
 ## 2.6.1 (2026-12-04)
 
 **More room for the work.** The workflow controls fold away or float, many workflows are easy to move between, the

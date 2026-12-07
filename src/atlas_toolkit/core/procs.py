@@ -120,6 +120,46 @@ def _tie_to_this_process(proc) -> object | None:
 
 
 # ----------------------------------------------------------------------------- workers
+# The threads the maths libraries start in each process (numpy's OpenBLAS or MKL, OpenMP in scipy, libigl and the
+# native helpers): one per core by default, so four workers ran four times as many busy threads as there are cores,
+# and the whole desktop dragged during a heavy run. Each worker gets its share instead; values set by the person
+# who starts the app are kept.
+THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS",
+               "VECLIB_MAXIMUM_THREADS", "BLIS_NUM_THREADS")
+_CHOSEN_THREADS = frozenset(v for v in THREAD_VARS if v in os.environ)
+
+
+def threads_per_worker(workers: int, cores: int | None = None) -> int:
+    """The cores each of `workers` worker processes may keep busy."""
+    return max(1, (cores or os.cpu_count() or 1) // max(1, int(workers)))
+
+
+def share_cores(workers: int) -> None:
+    """Before starting workers: give each its share of the cores. Workers read it when they start, and the helpers,
+    Blender and the depth server they start inherit it (child_env)."""
+    n = str(threads_per_worker(workers))
+    for name in THREAD_VARS:
+        if name not in _CHOSEN_THREADS:
+            os.environ[name] = n
+
+
+def lower_priority() -> None:
+    """In a worker, first thing: run below the window and the rest of the desktop, so heavy work waits for them
+    rather than the other way round. What the worker starts inherits it on every OS."""
+    if WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k32.SetPriorityClass(k32.GetCurrentProcess(), 0x4000)            # BELOW_NORMAL_PRIORITY_CLASS
+    else:
+        try:
+            os.nice(5)
+        except OSError:
+            pass
+
+
 def lead_process_group() -> None:
     """In a worker, first thing: become the leader of a new group, which everything it starts then belongs to."""
     if not WINDOWS:
