@@ -72,8 +72,15 @@ class OrphanTests(unittest.TestCase):
         """Heavy work must never make the desktop wait: the worker and its children run at a lower priority."""
         runner, job, events, ended = self.start_job()
         worker, child = self.wait_for_pids()
+        window = _priority(os.getpid())
         for pid in (worker, child):
-            self.assertLess(_priority(pid), _priority(os.getpid()), f"process {pid} runs at the window's priority")
+            mine = _priority(pid)
+            if sys.platform == "win32":
+                # below normal or lower, whatever the window runs at (a CI runner may itself run below normal)
+                self.assertLessEqual(mine, BELOW_NORMAL, f"process {pid} runs at priority rank {mine}")
+            else:
+                # nicer than the window, unless both are already as nice as a process can be
+                self.assertTrue(mine < window or mine == -19, f"process {pid}: {mine}, the window: {window}")
         runner.cancel(job)
         self.assertTrue(ended.wait(30))
 
@@ -140,12 +147,20 @@ def _priority(pid: int) -> int:
         k32.GetPriorityClass.argtypes = [wintypes.HANDLE]
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
         h = k32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            raise OSError(f"cannot open process {pid}: error {ctypes.get_last_error()}")
         try:
             cls = k32.GetPriorityClass(h)
         finally:
             k32.CloseHandle(h)
-        return [0x40, 0x4000, 0x20, 0x8000, 0x80, 0x100].index(cls)      # idle .. realtime
+        if cls not in WINDOWS_CLASSES:
+            raise OSError(f"process {pid}: priority class {cls:#x} (error {ctypes.get_last_error()})")
+        return WINDOWS_CLASSES.index(cls)
     return -os.getpriority(os.PRIO_PROCESS, pid)
+
+
+WINDOWS_CLASSES = [0x40, 0x4000, 0x20, 0x8000, 0x80, 0x100]      # idle, below normal, normal, above, high, realtime
+BELOW_NORMAL = 1
 
 
 class CoreShareTests(unittest.TestCase):
