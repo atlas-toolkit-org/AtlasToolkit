@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.2 (unreleased)
+## 2.6.2 (2026-12-07)
 
 **Lighter on the computer.** A long session of previews, setting changes and 3D work could leave the whole Windows
 desktop dragging, even after Atlas was closed, until the graphics driver was reset (**Win+Ctrl+Shift+B**) or the
