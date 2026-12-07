@@ -1124,7 +1124,10 @@ class ModelViewer(QDialog):
         self.V = self.F = None
         self.levels.clear()
         self.preview = None
-        super().closeEvent(e)
+        # Accepted here, not by QDialog.closeEvent: that calls reject(), which closes, and a close inside a close
+        # does nothing, so Qt ignored the close. The window stayed, emptied, with its model, its 3D view and its
+        # GL context (about 100 MB each); now it goes, and Qt deletes it.
+        e.accept()
 
     def reject(self):                               # Esc in a dialog: handled in keyPressEvent
         self.close()
