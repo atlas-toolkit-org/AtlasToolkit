@@ -470,7 +470,9 @@ class SetupDialog(QDialog):
         self.workers_spin = workers
         self._option(g, "Heavy jobs at once",
                      "Mesh and hatching runs, each in its own worker process. More finishes a batch sooner, "
-                     f"but each one takes its own memory. 1 is the safest; up to {prefs.max_workers()} here.",
+                     "but each one takes its own memory. They share the processor's cores and run below the "
+                     "window, so the rest of the computer stays responsive. "
+                     f"1 is the safest; up to {prefs.max_workers()} here.",
                      workers)
         cl.addLayout(g)
         lay.addWidget(card)

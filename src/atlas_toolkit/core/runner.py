@@ -156,6 +156,7 @@ class _ThreadLane(_Lane):
 def _worker_main(inbox, outbox, cancel_ev, plugin_dirs) -> None:
     """Entry point of the worker process: discover tools once, then run jobs until told to stop."""
     procs.lead_process_group()
+    procs.lower_priority()
     procs.watch_parent()
     from .registry import registry
     reg = registry(plugin_dirs)
@@ -180,6 +181,7 @@ class _ProcessLane(_Lane):
     def set_workers(self, n: int) -> None:
         """How many jobs run at once from now on. Extra workers finish their job first, then stop."""
         n = max(1, int(n))
+        procs.share_cores(n)            # workers started from now on (and their helpers) use their share
         with self.cv:
             live = [w for w in self.workers if not w.retire]
             for w in live[n:]:
