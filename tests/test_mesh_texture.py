@@ -81,6 +81,31 @@ class TextureTests(unittest.TestCase):
             np.testing.assert_array_equal(first.vertices,second.vertices)
             np.testing.assert_array_equal(first.faces,second.faces)
 
+    def test_normal_smoothing_is_scipys_solve_bit_for_bit_wherever_the_arrays_sit(self):
+        """On Intel Macs SciPy's cg (through Accelerate's dot product) gave a different last digit when an array was
+        not 32-byte aligned, so two identical runs differed. mesh_texture's own solve takes the same steps with sums
+        that do not depend on alignment."""
+        from scipy import sparse
+        from scipy.sparse.linalg import cg
+        mesh=trimesh.creation.icosphere(subdivisions=3)
+        n=np.array(mesh.vertex_normals)+np.random.default_rng(3).normal(0,.05,(len(mesh.vertices),3))
+        e,_,_=mt.edges(mesh.faces)
+        W=sparse.coo_matrix((np.ones(2*len(e)),(np.r_[e[:,0],e[:,1]],np.r_[e[:,1],e[:,0]])),
+                            shape=(len(n),len(n))).tocsr()
+        d=np.asarray(W.sum(axis=1)).ravel()
+        A=(sparse.diags(1+.3*d)-.3*W).tocsr()
+        inverse=1/(1+.3*d)
+        reference,_=cg(A,n[:,0],x0=n[:,0],rtol=1e-5,maxiter=300,M=sparse.diags(inverse))
+        np.testing.assert_allclose(mt._pcg(A,n[:,0],n[:,0],inverse,1e-5,300),reference,rtol=0,atol=1e-12)
+        results=set()
+        for offset in (0,8,16,24):             # bytes past a 64-byte boundary
+            raw=np.empty(len(n)*8+128,np.uint8)
+            start=(-raw.ctypes.data)%64+offset
+            b=raw[start:start+len(n)*8].view(np.float64)
+            b[:]=n[:,0]
+            results.add(mt._pcg(A,b,b.copy(),inverse,1e-5,300).tobytes())
+        self.assertEqual(len(results),1)
+
     def test_native_uv_cache_is_independent_of_relief_and_region(self):
         uv,chart,hit=backend.unwrap(self.mesh.vertices,self.mesh.faces,context())
         self.assertFalse(hit)

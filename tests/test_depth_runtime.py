@@ -205,8 +205,9 @@ class Planning(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
 
     def plan(self, **kw):
-        return dr.plan(kw.pop("build", "auto"), report=kw.pop("report", gpu.GpuReport("none")), online=False,
-                       target=self.dir / "ml-runtime", **kw)
+        with mock.patch.object(dr, "os_key", return_value=kw.pop("os_key", HOST)):
+            return dr.plan(kw.pop("build", "auto"), report=kw.pop("report", gpu.GpuReport("none")), online=False,
+                           target=self.dir / "ml-runtime", **kw)
 
     def test_summary_says_what_where_how_long(self):
         p = self.plan()
@@ -235,16 +236,15 @@ class Planning(unittest.TestCase):
         self.assertTrue(p.clear_setting)
 
     def test_a_build_by_hand(self):
-        with mock.patch.object(dr, "os_key", return_value="linux"):
-            p = self.plan(build="cpu", report=nvidia())
+        p = self.plan(build="cpu", report=nvidia(), os_key="linux")
         self.assertEqual(p.build, "cpu")
         self.assertIn("by hand", p.choice.reason)
         with self.assertRaises(ValueError):
             self.plan(build="nonsense")
 
     def test_hosts_follow_the_build(self):
-        with mock.patch.object(dr, "os_key", return_value="darwin"), mock.patch.object(dr, "machine", return_value="arm64"):
-            self.assertNotIn("download.pytorch.org", dr.hosts(self.plan(report=gpu.GpuReport("apple"))))
+        with mock.patch.object(dr, "machine", return_value="arm64"):
+            self.assertNotIn("download.pytorch.org", dr.hosts(self.plan(report=gpu.GpuReport("apple"), os_key="darwin")))
         self.assertIn("huggingface.co", dr.hosts(self.plan(with_model=True)))
 
 
@@ -410,8 +410,8 @@ class Installing(unittest.TestCase):
 
     def test_a_gpu_build_that_cannot_see_the_card_is_not_put_in_place(self):
         os.environ["FAKE_TORCH_CUDA"] = "broken"
-        result, _ = self.install(self.plan(report=nvidia(), build="cu130" if sys.platform != "darwin" else "mac"))
-        if sys.platform == "darwin":
+        result, _ = self.install(self.plan(report=nvidia(), build="cu130" if HOST != "darwin" else "mac"))
+        if HOST == "darwin":
             self.skipTest("macOS has no CUDA builds")
         self.assertFalse(result.ok)
         self.assertEqual(result.error.kind, "gpu")

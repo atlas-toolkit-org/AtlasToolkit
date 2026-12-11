@@ -9,6 +9,7 @@ would flip a triangle or push one piece of skin through another, fading into the
 from pathlib import Path
 import hashlib
 import json
+import math
 import os
 import tempfile
 import time
@@ -146,12 +147,48 @@ class Graph:
         return dijkstra(self.csr,directed=False,indices=indices,min_only=True,limit=limit)
 
 
+def _dot(a,b):
+    """A sum of products that never depends on where the arrays sit in memory. A BLAS dot product can: Accelerate on
+    Intel Macs takes a different path for an array that is not 32-byte aligned, so two identical runs differed in the
+    last digit (docs/dev/multi-os-port.md). NumPy's own pairwise sum does not."""
+    return float(np.add.reduce(a*b))
+
+
+def _pcg(A,b,x0,inverse_diagonal,rtol,maxiter):
+    """scipy.sparse.linalg.cg with a Jacobi preconditioner, step for step and with the same stopping rule, but with
+    _dot for its dot products and norms, so the same input always gives the same bits."""
+    b=np.ascontiguousarray(b,float)
+    x=np.array(x0,float)
+    bnorm=math.sqrt(_dot(b,b))
+    if bnorm==0:
+        return b.copy()
+    atol=rtol*bnorm
+    r=b-A@x if x.any() else b.copy()
+    p=None
+    rho_prev=1.
+    for iteration in range(maxiter):
+        if math.sqrt(_dot(r,r))<atol:
+            break
+        z=inverse_diagonal*r
+        rho=_dot(r,z)
+        if iteration:
+            p*=rho/rho_prev
+            p+=z
+        else:
+            p=z.copy()
+        q=A@p
+        alpha=rho/_dot(p,q)
+        x+=alpha*p
+        r-=alpha*q
+        rho_prev=rho
+    return x
+
+
 def smooth_normals(v,f,normals,radius):
     """Vertex normals averaged over about `radius` along the skin (one implicit diffusion step), so relief does not
     follow scan noise or fold in tight creases. Neighbours whose normals are more than 90 degrees apart (the two sides
     of a thin rim) do not mix."""
     from scipy import sparse
-    from scipy.sparse.linalg import cg
     normals=np.asarray(normals,float)
     e,_,_=edges(f)
     if radius<=0 or not len(e):
@@ -162,10 +199,9 @@ def smooth_normals(v,f,normals,radius):
     t=radius*radius/1.5
     d=np.asarray(W.sum(axis=1)).ravel()
     A=(sparse.diags(1+t*d)-t*W).tocsr()
-    M=sparse.diags(1/(1+t*d))
     out=np.empty_like(normals)
     for k in range(3):
-        out[:,k],_=cg(A,normals[:,k],x0=normals[:,k],rtol=1e-5,maxiter=300,M=M)
+        out[:,k]=_pcg(A,normals[:,k],normals[:,k],1/(1+t*d),rtol=1e-5,maxiter=300)
     length=np.linalg.norm(out,axis=1)
     ok=(length>.3)&(np.einsum('ij,ij->i',out,normals)>.3*length)
     out[ok]/=length[ok,None]

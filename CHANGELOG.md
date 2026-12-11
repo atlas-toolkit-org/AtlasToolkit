@@ -12,6 +12,9 @@ GitHub's Intel Mac machines beside the Apple Silicon one. Nobody has run it on a
   command line and Photo Hatching, which still draws with depth from a depth-map file or a rough depth from the
   photo's tones. The Intel version run through Rosetta on Apple Silicon points to the Apple Silicon one instead.
 - **Melt on Intel Macs** needs Blender 4.2 up to 4.5 LTS, the last Blender made for them.
+- **Surface Texture gives exactly the same result every time on Intel Macs.** Its normal smoothing used SciPy's
+  solver, whose dot products there (Accelerate) changed in the last digit with where an array sat in memory. It
+  now takes the same steps with sums that do not; results elsewhere are the same to within 1e-15.
 - For developers: PyNanoInstantMeshes publishes no Intel Mac wheel, and its PyPI source can't be built, so
   `wheels.yml` builds one from upstream's matching commit (proven equal to the sdist, file for file), checks it, attests
   it and keeps it on the pre-release `wheels-1`, pinned by hash in `uv.lock`. CI runs the suite, the freeze, the
