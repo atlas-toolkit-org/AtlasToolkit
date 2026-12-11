@@ -203,6 +203,9 @@ class Planning(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="atlas_depth_plan_"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        host = mock.patch.object(dr, "os_key", return_value=HOST)     # a plan reads the OS again for its sizes
+        host.start()
+        self.addCleanup(host.stop)
 
     def plan(self, **kw):
         with mock.patch.object(dr, "os_key", return_value=kw.pop("os_key", HOST)):
