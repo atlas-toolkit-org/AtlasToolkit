@@ -1,0 +1,72 @@
+# The Intel Mac wheel of pynanoinstantmeshes, which upstream does not publish (its wheel CI runs on Apple Silicon only).
+# Built here from the sdist uv.lock pins, with the build tools of its release, checked, run with Atlas's own calls and
+# attested. A person publishes it once as the pre-release wheels-N, which [tool.uv.sources] in pyproject.toml names;
+# that file is never replaced, because uv.lock pins its hash (docs/BUILDING.md). Runs when this workflow or
+# packaging/wheels/ changes in a pull request, and by hand: gh workflow run wheels.yml --ref <branch>
+name: wheels
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/wheels.yml", "packaging/wheels/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: wheels-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pynim-macos-x86_64:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write          # the build-provenance attestation, and nothing else
+      attestations: write
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+      # CMake 3.31 comes from the constraints; the policy floor only matters if a CMake 4 ever slips in (old bundled TBB)
+      CMAKE_ARGS: "-DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
+      OUT: build/qa/wheels
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: The runner is an Intel Mac
+        run: |
+          sw_vers
+          clang++ --version
+          test "$(uname -m)" = x86_64
+      - name: The sdist uv.lock pins, its checksum checked
+        run: uv run --no-project --python 3.12 packaging/wheels/pynim.py fetch "$OUT/sdist"
+      - name: The wheel, on Python 3.12 (numpy<2 at build time) with hash-checked build tools of its release
+        run: |
+          set -o pipefail
+          uv build --wheel --python 3.12 --require-hashes --build-constraints packaging/wheels/build-constraints.txt \
+            -C "cmake.version=>=3.31,<3.32" -C build.verbose=true --out-dir "$OUT/dist" "$OUT"/sdist/*.tar.gz 2>&1 | tee "$OUT/build.log"
+      - name: One x86_64 slice, macOS 15 at most, only system libraries
+        run: uv run --no-project --python 3.12 packaging/wheels/pynim.py inspect "$OUT"/dist/*.whl
+      - name: Atlas's own calls, twice each, on Python 3.12 and 3.14 with the numpy uv.lock pins
+        run: |
+          numpy=$(uv run --no-project --python 3.12 python -c "import tomllib; print(next(p['version'] for p in tomllib.load(open('uv.lock', 'rb'))['package'] if p['name'] == 'numpy'))")
+          wheel=$(ls "$OUT"/dist/*.whl)
+          for py in 3.12 3.14; do
+            uv run --no-project --isolated --python "$py" --with "numpy==$numpy" --with "$wheel" packaging/wheels/pynim.py smoke
+          done
+      - name: Build provenance, so anyone can check where the binary came from
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.OUT }}/dist/*.whl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pynim-macos-x86_64
+          path: |
+            ${{ env.OUT }}/dist/*.whl
+            ${{ env.OUT }}/build.log
+          if-no-files-found: warn
+          retention-days: 30

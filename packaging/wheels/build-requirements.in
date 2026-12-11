@@ -1,0 +1,9 @@
+# What building pynanoinstantmeshes 0.0.3 needs, held at the versions current when it was released (2025-01-03), so the
+# Intel Mac wheel is built the way upstream built its others. Compiled with hashes (and nothing newer than that release)
+# into build-constraints.txt:
+#   uv pip compile packaging/wheels/build-requirements.in --python-version 3.12 --python-platform x86_64-apple-darwin --generate-hashes --no-header --exclude-newer 2025-01-04 -o packaging/wheels/build-constraints.txt
+scikit-build-core==0.10.7
+nanobind==2.4.0
+numpy==1.26.4          # in its build-system requires (numpy<2.0); unused by the build, and numpy 1.26 has no wheel past 3.12
+cmake==3.31.2          # 3.x: its bundled TBB's cmake_minimum_required predates what CMake 4 accepts
+ninja==1.11.1.3
