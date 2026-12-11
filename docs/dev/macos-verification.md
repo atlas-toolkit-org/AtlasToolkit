@@ -2,11 +2,13 @@
 
 CI builds and tests the Mac app on GitHub's machines, which have no GPU, no display and no person in front of them. This checklist covers what that leaves unproven. It needs a Mac with Apple Silicon and macOS 15 or later: a rented cloud Mac for a few hours covers everything except the trackpad.
 
+**On an Intel Mac** (macOS 15 or later, from 2018 to 2020), run the same checklist with the `macos-x86_64` disk image (the `installers-macos-x86_64` artifact). Two things differ: the depth environment is not available, so check that **Setup › Components** says why and offers no Install, and that Photo Hatching with Depth from set to the model says why too; and the Mac's own Intel or AMD graphics are the GPU being proven. Note the model, its graphics and how long FlowRep Sketch and Developable Surfaces take on a sample.
+
 When you finish, record the result in `docs/PLATFORMS.md`: the date, the Mac model and macOS version, and what passed or failed. A failure is useful: it tells us what to fix before calling macOS fully supported.
 
 ## Before you start
 
-Get the DMG from a pull request's `build` run (the `installers-macos` artifact, kept for three days) or build it:
+Get the DMG from a pull request's `build` run (the `installers-macos-arm64` or `installers-macos-x86_64` artifact, kept for three days) or build it:
 
 ```bash
 python3 scripts/setup_env.py

@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.6.3 (unreleased)
+
+**Atlas on Intel Macs.** A disk image for Intel Macs with macOS 15 or later (2018 to 2020 models), built and tested on
+GitHub's Intel Mac machines beside the Apple Silicon one. Nobody has run it on a real Intel Mac yet.
+
+- **The Intel Mac disk image**, `AtlasToolkit-<version>-macos-x86_64.dmg`, beside `…-macos-arm64.dmg`. Every tool
+  works, with the same results; the install guide says which one your Mac needs.
+- **No depth environment on Intel Macs, and the app says so up front.** PyTorch, which the depth models run on, has
+  not been made for Intel Macs since 2024. **Setup › Components** explains it instead of offering Install, and so do the
+  command line and Photo Hatching, which still draws with depth from a depth-map file or a rough depth from the
+  photo's tones. The Intel version run through Rosetta on Apple Silicon points to the Apple Silicon one instead.
+- **Melt on Intel Macs** needs Blender 4.2 up to 4.5 LTS, the last Blender made for them.
+- For developers: PyNanoInstantMeshes publishes no Intel Mac wheel, and its PyPI source can't be built, so
+  `wheels.yml` builds one from upstream's matching commit (proven equal to the sdist, file for file), checks it, attests
+  it and keeps it on the pre-release `wheels-1`, pinned by hash in `uv.lock`. CI runs the suite, the freeze, the
+  gates and the install test on `macos-15-intel` too. The native helpers build each Mac architecture in its own tree
+  (`native/build.py --arch`), the native cache names the processor, the bundle audit checks the build's architecture,
+  and one list of installers in `scripts/release_notes.py` feeds the release check, `release.py` and the server.
+  `docs/PLATFORMS.md` says how long Intel support can last: GitHub's last Intel runner goes in fall 2027.
+
 ## 2.6.2 (2026-12-07)
 
 **Lighter on the computer.** A long session of previews, setting changes and 3D work could leave the whole Windows

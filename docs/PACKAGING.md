@@ -75,7 +75,8 @@ In CI, `.github/workflows/build.yml` runs it on every pull request:
 | Ubuntu 22.04, 24.04 and 26.04, Debian 12 | The deb and the AppImage |
 | Fedora 45, Rocky 9 | The rpm and the AppImage |
 | `windows-2025` | The installer. The runner has no GPU, so the 3D view check also proves Qt's software renderer |
-| `macos-15` | The DMG. The 3D view check is soft, because the runner has no GPU |
+| `macos-15` | The Apple Silicon DMG. The 3D view check is soft, because the runner has no GPU |
+| `macos-15-intel` | The Intel DMG, the same way. With `depth: true` it proves the app refuses the depth environment there |
 
 **macOS:** none of this has been run by hand on a real Mac yet. `docs/dev/macos-verification.md` is the checklist for doing so.
 

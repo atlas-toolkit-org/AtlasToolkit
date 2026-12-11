@@ -146,6 +146,29 @@ class Scripts(unittest.TestCase):
                 self.assertEqual(package.mac_arch(), arch)
                 self.assertEqual(script("audit_bundle").mac_arch(), arch)
 
+    def test_the_intel_mac_wheel_comes_from_atlas_own_release_pinned_by_hash(self):
+        """PyNanoInstantMeshes has no Intel Mac wheel upstream: wheels.yml builds it, a pre-release wheels-N keeps it,
+        and uv.lock pins its hash; every other platform still gets PyPI's, whose sdist the build's source is proven
+        against (packaging/wheels/pynim.py)."""
+        import tomllib
+        intel = "sys_platform == 'darwin' and platform_machine == 'x86_64'"
+        uv = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]
+        self.assertIn(intel, uv["required-environments"])
+        [source] = uv["sources"]["pynanoinstantmeshes"]
+        self.assertEqual(source["marker"], intel)
+        self.assertRegex(source["url"], r"^https://github\.com/atlas-toolkit-org/AtlasToolkit/releases/download/"
+                                        r"wheels-\d+/pynanoinstantmeshes-[^/]+-cp312-abi3-macosx_15_0_x86_64\.whl$")
+        lock = [p for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
+                if p["name"] == "pynanoinstantmeshes"]
+        ours = [p for p in lock if p["source"].get("url") == source["url"]]
+        self.assertEqual(len(ours), 1)
+        self.assertRegex(ours[0]["wheels"][0]["hash"], r"^sha256:[0-9a-f]{64}$")
+        self.assertEqual(len([p for p in lock if "sdist" in p]), 1, "PyPI's sdist stays pinned: the source is proven against it")
+        workflow = (ROOT / ".github" / "workflows" / "wheels.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: macos-15-intel", workflow)
+        self.assertIn("pynim.py source", workflow)
+        self.assertIn("--require-hashes", workflow)
+
     def test_the_bundle_audit_checks_the_builds_architecture(self):
         audit = (SCRIPTS / "audit_bundle.py").read_text(encoding="utf-8")
         self.assertIn("audit.macos(a.arch)", audit)

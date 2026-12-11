@@ -1,8 +1,8 @@
 # Multi-OS port: what was proved, and how
 
-Atlas was brought to Windows x64, Linux x86-64 (glibc 2.34 or later) and macOS 15 or later on Apple Silicon, in 2.0.0. This
-is the working record of that port: the evidence behind its decisions, so nobody has to rediscover them. The support
-matrix for users is in `docs/PLATFORMS.md`.
+Atlas was brought to Windows x64, Linux x86-64 (glibc 2.34 or later) and macOS 15 or later on Apple Silicon, in 2.0.0,
+and to Intel Macs in 2.6.3. This is the working record of that port: the evidence behind its decisions, so nobody has to
+rediscover them. The support matrix for users is in `docs/PLATFORMS.md`.
 
 ## Why these targets
 
@@ -12,7 +12,7 @@ The version floors come from the pinned wheels, not from a choice:
 |---|---|
 | macOS 15 | `rasterio` 1.5.2 ships `macosx_15_0` wheels only (1.5.1 still has `macosx_14_0`) |
 | glibc 2.34 | `PySide6-Essentials` 6.12 on x86-64 (2.39 on arm64) |
-| No Intel Mac, no Linux arm64 | `pynanoinstantmeshes` 0.0.3 has no wheel for them, and `embreex` has none for Linux arm64 |
+| No Linux arm64 | `pynanoinstantmeshes` 0.0.3 and `embreex` have no wheel for it |
 
 `[tool.uv] required-environments` in `pyproject.toml` makes a missing wheel on a supported target fail at lock time.
 
@@ -88,6 +88,46 @@ AppKit turns file names on the command line into "open file" events as well. Qt 
 `FileOpener` now skips each command-line file once, and always opens files on the next turn of the loop.
 
 **The test suite cannot see this,** because it pumps events and never enters `[NSApplication run]`. Only a real `app.exec()` does, which is why `check_frozen_gui.py` found it. M4 passed that step because it had no file-open handling yet.
+
+## Intel Macs (2.6.3)
+
+**Every dependency but one already had Intel wheels.** At the pinned versions numpy, SciPy, Rasterio (`macosx_15_0_x86_64`,
+the same floor), PySide6 (`universal2`), libigl, manifold3d, embreex and the rest all publish macOS x86_64 wheels.
+`pynanoinstantmeshes` was the one gap, and not for a code reason: upstream's wheel CI ran cibuildwheel on
+`macos-latest`, Apple Silicon, which builds only its own architecture.
+
+**PyPI's 0.0.3 sdist can't be built anywhere.** Upstream's `.gitignore` has `build/`, and scikit-build-core leaves
+ignored files out of the sdist, `native/ext/tbb/build/version_string.ver.in` among them, which the bundled TBB's CMake
+reads. Upstream built its wheels from git. The PyPI files were uploaded at 09:05 UTC on 2025-01-03; the commit before
+them, `9aaaf58` ("Update license classifier", 08:53), has every sdist file byte for byte. The `v0.0.3` tag is older,
+September 2024, and does not match. `packaging/wheels/pynim.py source` checks this on every build.
+
+**It builds on Python 3.12 only.** Its build requirements say `numpy<2.0`, which has no wheels past 3.12, though the
+build does not use numpy. With `wheel.py-api = "cp312"` the result is a stable-ABI wheel, and it runs on 3.14 with numpy
+2.5, as upstream's Windows wheel already does in the frozen app. Its scikit-build-core `minimum-version = "0.4"` refuses
+`cmake.version`, so CMake 3.31 from the build constraints goes first on PATH instead; CMake 4 would reject the bundled
+TBB's `cmake_minimum_required`.
+
+**The Intel wheel gives the same meshes.** Atlas's three calls (FlowRep Sketch 4/4, Developable Surfaces 6/3, Remesh &
+Decimate 4/4) on a subdivided icosahedron come out with exactly the vertex and face counts of the Windows wheel, and the
+same both times with `deterministic=True`, on 3.12 and 3.14.
+
+**The CI traps it would have hit.** The native cache key named only the OS, so an Apple Silicon tree restored on an Intel
+runner would have left arm64 objects that Ninja saw as up to date: arm64 helpers in an Intel app ("Bad CPU type"). Keys
+name the processor now, and the macOS presets name the architecture (`macos-arm64`, `macos-x86_64`), each with its own
+tree, which also keeps a Rosetta shell from mixing them. `audit_bundle.py` checked for arm64 in every file; it checks
+the build's architecture now (`--arch`).
+
+**No depth environment.** PyTorch's last Intel Mac wheels are 2.2.2 (2024); the environment pins 2.14. A second set of
+pins for Intel Macs (Python 3.12, numpy below 2, an older Transformers, a torch with known `torch.load` advisories) would
+cost more than it gives, so the installer reports `unavailable()`, which Setup, the command line, the tools' notices
+and Photo Hatching all show before anything starts.
+
+**When the Intel runner goes (fall 2027).** Apple Silicon runners have Rosetta. An x86_64 uv Python
+(`uv python install cpython-3.14-macos-x86_64`) can freeze the app there, `native/build.py --arch x86_64` builds the
+helpers, and the suite and self-test run translated. That proves less than a real Intel CPU (no AVX quirks, Rosetta's
+own floating point), so `docs/PLATFORMS.md` would have to say so. Or Intel support ends, which `required-environments`
+may force sooner: the lock fails the day a dependency drops Intel Macs.
 
 ## Running the tests
 
