@@ -650,7 +650,8 @@ class SetupDialog(QDialog):
         found = runtimes.find(key)
         rt = runtimes.get(key)
         busy = self.rt_progress.get(key, "")
-        why = "" if found or busy else runtimes.unavailable(key)    # no build for this computer (Intel Mac: depth)
+        blocked = runtimes.unavailable(key)                 # no build for this computer (the depth environment on Intel)
+        why = "" if found or busy else blocked
         set_badge(state, "installing" if busy else "found" if found else "not available" if why else "not installed",
                   "live" if busy else "success" if found else "")
         text = (f"Found: {html.escape(display_path(found))}" if found else html.escape(why) if why else
@@ -668,8 +669,8 @@ class SetupDialog(QDialog):
                 text += "<br><b>An update is available</b>: Update… installs the newer version."
             install.setText("Installing…" if busy else "Update…" if st["update"] else
                             "Change build…" if st["ours"] else "Install…")
-            install.setEnabled(not busy and not why)
-            install.setToolTip(why)
+            install.setEnabled(not busy and not blocked)       # even beside one the user located: nothing to install
+            install.setToolTip(blocked)
             check.setEnabled(found is not None and not busy)
             remove.setVisible(st["ours"] or venv_exists(st["folder"]))
             remove.setEnabled(not busy)

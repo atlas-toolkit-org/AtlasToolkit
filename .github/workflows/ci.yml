@@ -1,7 +1,8 @@
 # Every pull request runs all of this (the repository is public, so the runners are free): lint, then the suites on
-# Linux, Windows and macOS (Apple Silicon and Intel) and on the oldest supported Python. It always ends in one check, `ci-ok`, which the `main`
-# ruleset requires (with DCO). The native helpers' build comes from a cache that cache.yml keeps warm on `main`, one per
-# OS and processor: an Apple Silicon tree restored on an Intel Mac would install arm64 helpers there.
+# Linux, Windows and macOS (Apple Silicon and Intel) and on the oldest supported Python. It always ends in one check,
+# `ci-ok`, which the `main` ruleset requires (with DCO). The native helpers' build comes from a cache that cache.yml
+# keeps warm on `main`, one per OS and processor: an Apple Silicon tree restored on an Intel Mac would install arm64
+# helpers there.
 name: ci
 
 on:
