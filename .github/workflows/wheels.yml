@@ -28,7 +28,7 @@ jobs:
       attestations: write
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
-      # CMake 3.31 comes from the constraints; the policy floor only matters if a CMake 4 ever slips in (old bundled TBB)
+      # The policy floor only matters if a CMake 4 ever slips in: the bundled TBB's cmake_minimum_required is older
       CMAKE_ARGS: "-DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
       CMAKE_BUILD_PARALLEL_LEVEL: "4"
       OUT: build/qa/wheels
@@ -42,11 +42,19 @@ jobs:
           test "$(uname -m)" = x86_64
       - name: The sdist uv.lock pins, its checksum checked
         run: uv run --no-project --python 3.12 packaging/wheels/pynim.py fetch "$OUT/sdist"
+      # The package asks for scikit-build-core 0.4 behaviour, which cannot pin CMake: so its pinned CMake and Ninja go first
+      # on PATH, where it finds them (the runner's own CMake is 4.x)
+      - name: CMake 3.31 and Ninja of its release, hash-checked, first on PATH
+        run: |
+          uv venv "$OUT/tools" --python 3.12
+          uv pip install --python "$OUT/tools/bin/python" --require-hashes -r packaging/wheels/build-constraints.txt
+          echo "$PWD/$OUT/tools/bin" >> "$GITHUB_PATH"
       - name: The wheel, on Python 3.12 (numpy<2 at build time) with hash-checked build tools of its release
         run: |
           set -o pipefail
+          cmake --version | head -1 && ninja --version
           uv build --wheel --python 3.12 --require-hashes --build-constraints packaging/wheels/build-constraints.txt \
-            -C "cmake.version=>=3.31,<3.32" -C build.verbose=true --out-dir "$OUT/dist" "$OUT"/sdist/*.tar.gz 2>&1 | tee "$OUT/build.log"
+            --out-dir "$OUT/dist" "$OUT"/sdist/*.tar.gz 2>&1 | tee "$OUT/build.log"
       - name: One x86_64 slice, macOS 15 at most, only system libraries
         run: uv run --no-project --python 3.12 packaging/wheels/pynim.py inspect "$OUT"/dist/*.whl
       - name: Atlas's own calls, twice each, on Python 3.12 and 3.14 with the numpy uv.lock pins
