@@ -1,6 +1,7 @@
 # The Intel Mac wheel of pynanoinstantmeshes, which upstream does not publish (its wheel CI runs on Apple Silicon only).
-# Built here from the sdist uv.lock pins, with the build tools of its release, checked, run with Atlas's own calls and
-# attested. A person publishes it once as the pre-release wheels-N, which [tool.uv.sources] in pyproject.toml names;
+# Built here from upstream's source, proven to be the 0.0.3 uv.lock pins (PyPI's sdist itself cannot build: it lacks
+# files its bundled TBB needs; packaging/wheels/pynim.py says more), with the build tools of its release, checked, run
+# with Atlas's own calls and attested. A person publishes it once as the pre-release wheels-N, which [tool.uv.sources] in pyproject.toml names;
 # that file is never replaced, because uv.lock pins its hash (docs/BUILDING.md). Runs when this workflow or
 # packaging/wheels/ changes in a pull request, and by hand: gh workflow run wheels.yml --ref <branch>
 name: wheels
@@ -40,8 +41,8 @@ jobs:
           sw_vers
           clang++ --version
           test "$(uname -m)" = x86_64
-      - name: The sdist uv.lock pins, its checksum checked
-        run: uv run --no-project --python 3.12 packaging/wheels/pynim.py fetch "$OUT/sdist"
+      - name: Upstream's source, every file the same as the sdist uv.lock pins (its checksum checked)
+        run: uv run --no-project --python 3.12 packaging/wheels/pynim.py source "$OUT"
       # The package asks for scikit-build-core 0.4 behaviour, which cannot pin CMake: so its pinned CMake and Ninja go first
       # on PATH, where it finds them (the runner's own CMake is 4.x)
       - name: CMake 3.31 and Ninja of its release, hash-checked, first on PATH
@@ -54,7 +55,7 @@ jobs:
           set -o pipefail
           cmake --version | head -1 && ninja --version
           uv build --wheel --python 3.12 --require-hashes --build-constraints packaging/wheels/build-constraints.txt \
-            --out-dir "$OUT/dist" "$OUT"/sdist/*.tar.gz 2>&1 | tee "$OUT/build.log"
+            --out-dir "$OUT/dist" "$OUT/src" 2>&1 | tee "$OUT/build.log"
       - name: One x86_64 slice, macOS 15 at most, only system libraries
         run: uv run --no-project --python 3.12 packaging/wheels/pynim.py inspect "$OUT"/dist/*.whl
       - name: Atlas's own calls, twice each, on Python 3.12 and 3.14 with the numpy uv.lock pins

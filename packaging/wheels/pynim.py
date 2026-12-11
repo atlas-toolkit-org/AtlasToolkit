@@ -4,11 +4,17 @@ packaging/wheels/pynim.py - The Intel Mac wheel of pynanoinstantmeshes, which up
 Apple Silicon runners only. .github/workflows/wheels.yml runs these steps on macos-15-intel; docs/BUILDING.md says how
 the wheel is published (the pre-release wheels-N) and pinned (pyproject.toml's [tool.uv.sources]).
 
-    python pynim.py fetch DIR            the sdist uv.lock pins, into DIR, its sha256 checked against uv.lock
+    python pynim.py source DIR           the source to build, in DIR/src, proven to be the 0.0.3 that uv.lock pins
     python pynim.py inspect WHEEL        one x86_64 slice, macOS 15 at most, only system libraries; prints the sha256
     python pynim.py smoke                imports it and runs Atlas's own three calls, twice each (needs numpy)
 
-fetch and inspect use the standard library only (inspect needs lipo, vtool and otool, so macOS).
+Why not the sdist itself: PyPI's 0.0.3 sdist cannot be built anywhere. Upstream's .gitignore drops every build/ folder,
+and with it native/ext/tbb/build/, which its bundled TBB's CMake reads; upstream built its wheels from git. So `source`
+checks out the upstream commit those wheels came from (git checks every object's hash), and proves it is the published
+0.0.3: every file of the sdist uv.lock pins (its sha256 checked against uv.lock) is byte for byte the same in the
+checkout, and the only files the checkout adds are that TBB folder's.
+
+source and inspect use the standard library and git (inspect also needs lipo, vtool and otool, so macOS).
 """
 from __future__ import annotations
 
@@ -16,8 +22,10 @@ import argparse
 import hashlib
 import platform
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -27,6 +35,11 @@ ROOT = Path(__file__).resolve().parents[2]
 NAME = "pynanoinstantmeshes"
 MACOS_FLOOR = (15, 0)
 SYSTEM_LIBRARIES = ("/usr/lib/", "/System/Library/")
+UPSTREAM = "https://github.com/vork/PyNanoInstantMeshes.git"
+# "Update license classifier", 2025-01-03 08:53 UTC: the last commit before the 0.0.3 files reached PyPI (09:05), and the
+# one whose files match the sdist (the v0.0.3 tag is older, from September 2024)
+COMMIT = "9aaaf584973e6d6d960b04d69cac9bae32f54538"
+DROPPED_BY_THE_SDIST = "native/ext/tbb/build/"
 
 
 def sha256(path: Path) -> str:
@@ -37,7 +50,7 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def fetch(out: Path) -> int:
+def fetch(out: Path) -> Path:
     import tomllib
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     sdists = [p["sdist"] for p in lock["package"] if p["name"] == NAME and "sdist" in p]
@@ -54,7 +67,47 @@ def fetch(out: Path) -> int:
         target.unlink()
         sys.exit(f"checksum mismatch for {target.name}: uv.lock has {want}, the download is {got}")
     print(f"sha256 {got} matches uv.lock")
-    return 0
+    return target
+
+
+def rmtree(path: Path) -> None:
+    """Git's pack files are read-only, which Windows will not delete."""
+    def writable(func, target, _exc):
+        Path(target).chmod(0o700)
+        func(target)
+    shutil.rmtree(path, onexc=writable)
+
+
+def git(*args: str, cwd: Path) -> None:
+    subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", *args], cwd=cwd, check=True)
+
+
+def source(out: Path) -> int:
+    sdist = fetch(out / "sdist")
+    src = out / "src"
+    if src.exists():
+        rmtree(src)
+    src.mkdir(parents=True)
+    git("init", "-q", cwd=src)
+    git("fetch", "-q", "--depth", "1", UPSTREAM, COMMIT, cwd=src)
+    git("checkout", "-q", "--detach", COMMIT, cwd=src)
+    rmtree(src / ".git")                # what scikit-build-core sees is the files, nothing else
+    published = {}
+    with tarfile.open(sdist) as t:
+        for m in t.getmembers():
+            if m.isfile():
+                published[m.name.split("/", 1)[1]] = t.extractfile(m).read()
+    published.pop("PKG-INFO")           # written when the sdist is made: not a source file
+    checkout = {p.relative_to(src).as_posix(): p for p in src.rglob("*") if p.is_file()}
+    problems = [f"the commit lacks {n}" for n in published if n not in checkout]
+    problems += [f"differs from the sdist: {n}" for n in published if n in checkout and checkout[n].read_bytes() != published[n]]
+    extra = sorted(n for n in checkout if n not in published)
+    problems += [f"not in the sdist: {n}" for n in extra if not n.startswith(DROPPED_BY_THE_SDIST)]
+    print(f"{UPSTREAM} at {COMMIT}: {len(published)} files the same as the sdist's, {len(extra)} more, all in "
+          f"{DROPPED_BY_THE_SDIST}" if not problems else "")
+    for p in problems:
+        print(f"PROBLEM {p}")
+    return 1 if problems else 0
 
 
 def run(*args: str) -> str:
@@ -156,14 +209,14 @@ def smoke() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="step", required=True)
-    sub.add_parser("fetch").add_argument("dir", type=Path)
+    sub.add_parser("source").add_argument("dir", type=Path)
     p = sub.add_parser("inspect")
     p.add_argument("wheel", type=Path)
     p.add_argument("--arch", default="x86_64")
     sub.add_parser("smoke")
     a = ap.parse_args()
-    if a.step == "fetch":
-        return fetch(a.dir)
+    if a.step == "source":
+        return source(a.dir)
     if a.step == "inspect":
         return inspect(a.wheel, a.arch)
     return smoke()
