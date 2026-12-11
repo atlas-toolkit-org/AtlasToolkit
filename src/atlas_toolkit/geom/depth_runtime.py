@@ -71,10 +71,29 @@ def os_key() -> str:
     return "win32" if sys.platform == "win32" else "darwin" if sys.platform == "darwin" else "linux"
 
 
+def machine() -> str:
+    """arm64 or x86_64 (or what the system says, for anything else): the running Python's, so x86_64 under Rosetta."""
+    m = platform.machine().lower()
+    return "arm64" if m in ("arm64", "aarch64") else "x86_64" if m in ("amd64", "x86_64", "x64") else m
+
+
 def platform_key() -> str:
-    machine = platform.machine().lower()
-    arch = "arm64" if machine in ("arm64", "aarch64") else "x86_64" if machine in ("amd64", "x86_64", "x64") else machine
-    return f"{os_key()}-{arch}"
+    return f"{os_key()}-{machine()}"
+
+
+def translated() -> bool:
+    """True when this is an Intel (x86_64) Atlas running through Rosetta on an Apple silicon Mac. sysctlbyname, so no
+    process starts; the key does not exist on an Intel Mac."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        import ctypes
+        value, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
+        libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        return libc.sysctlbyname(b"sysctl.proc_translated", ctypes.byref(value), ctypes.byref(size), None,
+                                 ctypes.c_size_t(0)) == 0 and value.value == 1
+    except (OSError, AttributeError):
+        return False
 
 
 def detect() -> gpus.GpuReport:
@@ -86,9 +105,29 @@ def default_model() -> str:
     return lock()["model"]["key"]
 
 
+def _here(b: dict) -> bool:
+    """A build for this OS and, when it names them, this processor ("machines")."""
+    return os_key() in b["platforms"] and machine() in b.get("machines", [machine()])
+
+
 def builds() -> list[tuple[str, str, str]]:
-    """(key, label, what it is for) for the builds this OS can install, in the order they are tried."""
-    return [(k, b["label"], b["about"]) for k, b in lock()["builds"].items() if os_key() in b["platforms"]]
+    """(key, label, what it is for) for the builds this computer can install, in the order they are tried."""
+    return [(k, b["label"], b["about"]) for k, b in lock()["builds"].items() if _here(b)]
+
+
+def unavailable() -> str:
+    """Why this computer cannot install the depth environment, or "" when it can (the optional `unavailable` of
+    core/runtimes.INSTALLER_API: Setup, the command line and the tools' notices say it instead of offering Install)."""
+    if builds():
+        return ""
+    if os_key() == "darwin" and translated():
+        return ("This is the Intel version of Atlas Toolkit, running through Rosetta on an Apple silicon Mac. The depth "
+                "environment needs the Apple silicon version (the macos-arm64 disk image), which is also much faster.")
+    if os_key() == "darwin":
+        return ("PyTorch, which the depth models run on, is not made for Intel Macs any more, so the depth environment "
+                "cannot be installed on this Mac. Photo tools still draw with depth: from a depth-map file you give "
+                "them, or a rough depth guessed from the photo's tones.")
+    return f"The depth environment has no build for this computer ({platform_key()})."
 
 
 # ----------------------------------------------------------------------------- folders
@@ -334,6 +373,9 @@ def show(path: Path) -> str:
 
 def plan(build: str = "auto", with_model: bool = False, report: gpus.GpuReport | None = None, settings=None,
          online: bool = True, target: Path | None = None) -> Plan:
+    why = unavailable()
+    if why:
+        raise ValueError(why)
     report = report or gpus.detect()
     choice = choose(report)
     if build not in ("auto", "", None) and build != choice.build:

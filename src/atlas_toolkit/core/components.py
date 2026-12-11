@@ -66,6 +66,10 @@ def command(args) -> int:
     if inst is None:
         return EXIT_REFUSED
     if args.action == "install":
+        why = runtimes.unavailable(args.key)
+        if why:
+            print(f"Not available here: {why}", file=sys.stderr)
+            return EXIT_REFUSED
         return install(inst, args)
     if args.action == "check":
         ok, _, lines = inst.check(args.model, args.image, _Printer(verbose=True))
@@ -87,6 +91,10 @@ def list_components() -> int:
             s = st["stamp"]
             print(f"{'':12} installed by Atlas on {s.get('date', '?')[:10]}: {s.get('label')} · torch {s.get('torch')} · "
                   f"{s.get('device')}" + ("  (an update is available: install again)" if st["update"] else ""))
+        why = runtimes.unavailable(key)
+        if why:
+            print(f"{'':12} not available here: {why}")
+            continue
         report = inst.detect()
         print(f"{'':12} this computer: {report.summary()}")
         plan = inst.plan("auto", online=False, report=report)

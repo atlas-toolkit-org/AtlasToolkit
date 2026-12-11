@@ -112,10 +112,66 @@ class Scripts(unittest.TestCase):
         text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         for old in re.findall(rf"^## (\S+) \([^)\n]*first released in {re.escape(__version__)}\)", text, re.M):
             self.assertIn(f"## From {old}\n\n" + script("release_notes").changelog_entry(old), notes)
-        for name in (f"AtlasToolkit-{__version__}-windows-x64-setup.exe", f"atlas-toolkit_{__version__}_amd64.deb",
-                     f"atlas-toolkit-{__version__}-1.x86_64.rpm", f"AtlasToolkit-{__version__}-linux-x86_64.AppImage",
-                     f"AtlasToolkit-{__version__}-macos-arm64.dmg"):
+        for name in script("release_notes").installer_names(__version__):
             self.assertIn(name, notes)
+
+    def test_one_list_of_installers_and_every_os_in_it(self):
+        """release_notes.INSTALLERS is the only list: the release check, release.py and the server step read it, so a new
+        installer (the Intel Mac DMG, in 2.6.3) cannot be left out of one of them."""
+        names = script("release_notes").installer_names("9.9.9")
+        self.assertEqual(len(names), len(set(names)))
+        for wanted in ("AtlasToolkit-9.9.9-windows-x64-setup.exe", "atlas-toolkit_9.9.9_amd64.deb",
+                       "atlas-toolkit-9.9.9-1.x86_64.rpm", "AtlasToolkit-9.9.9-linux-x86_64.AppImage",
+                       "AtlasToolkit-9.9.9-macos-arm64.dmg", "AtlasToolkit-9.9.9-macos-x86_64.dmg"):
+            self.assertIn(wanted, names)
+        release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn('scripts/release_notes.py --installers "$GITHUB_REF_NAME"', release)
+        self.assertNotIn(".dmg", release, "release.yml names no installer itself")
+        rel = script("release")
+        self.assertEqual(rel.INSTALLERS, tuple(n for _, n, _ in script("release_notes").INSTALLERS))
+        for name in rel.INSTALLERS:
+            self.assertIn(name.replace("{v}", "${v}"), rel.SERVER_FILL)
+        done = subprocess.run([sys.executable, str(SCRIPTS / "release_notes.py"), "--installers", "v9.9.9"],
+                              capture_output=True, text=True)
+        self.assertEqual(done.stdout.split(), names)
+
+    def test_each_mac_architecture_has_its_own_disk_image(self):
+        package = script("package")
+        names = script("release_notes").installer_names(__version__)
+        for arch in ("arm64", "x86_64"):
+            self.assertIn(package.dmg_name(__version__, arch), names)
+        from unittest import mock
+        for machine, arch in (("arm64", "arm64"), ("x86_64", "x86_64")):
+            with mock.patch("platform.machine", return_value=machine):
+                self.assertEqual(package.mac_arch(), arch)
+                self.assertEqual(script("audit_bundle").mac_arch(), arch)
+
+    def test_the_bundle_audit_checks_the_builds_architecture(self):
+        audit = (SCRIPTS / "audit_bundle.py").read_text(encoding="utf-8")
+        self.assertIn("audit.macos(a.arch)", audit)
+        self.assertNotIn('"arm64" not in', audit, "no architecture is assumed")
+
+    def test_the_native_helpers_build_each_mac_architecture_in_its_own_tree(self):
+        import json
+        presets = json.loads((ROOT / "native" / "CMakePresets.json").read_text(encoding="utf-8"))
+        configure = {p["name"]: p for p in presets["configurePresets"]}
+        build = {p["name"] for p in presets["buildPresets"]}
+        for arch in ("arm64", "x86_64"):
+            self.assertEqual(configure[f"macos-{arch}"]["cacheVariables"]["CMAKE_OSX_ARCHITECTURES"], arch)
+            self.assertIn(f"macos-{arch}", build)
+        self.assertTrue(configure["macos"].get("hidden"), "no macOS preset without an architecture")
+        spec = importlib.util.spec_from_file_location("atlas_native_build", ROOT / "native" / "build.py")
+        native = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(native)
+        from unittest import mock
+        for machine, wanted in (("arm64", "macos-arm64"), ("x86_64", "macos-x86_64")):
+            with mock.patch.object(native.sys, "platform", "darwin"), mock.patch("platform.machine", return_value=machine):
+                self.assertEqual(native.preset(), wanted)
+                self.assertIn(native.preset(), build)
+        with mock.patch.object(native.sys, "platform", "darwin"):
+            self.assertEqual(native.preset("x86_64"), "macos-x86_64")
+            with self.assertRaises(RuntimeError):
+                native.preset("ppc")
 
     def test_a_tag_that_is_not_this_version_stops_the_release(self):
         with self.assertRaises(SystemExit) as stopped:

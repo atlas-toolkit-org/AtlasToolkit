@@ -321,7 +321,10 @@ def client() -> DepthClient:
     if _CLIENT is None or not _CLIENT.alive():
         py = runtime_python()
         if py is None:
-            raise DepthError("The GPU runtime for depth models is not installed. Set it up as Setup › Components "
+            from .depth_runtime import unavailable
+            why = unavailable()
+            raise DepthError(f"{why} Set Depth from to a depth-map file or Rough." if why else
+                             "The GPU runtime for depth models is not installed. Set it up as Setup › Components "
                              "explains, or set Depth from to a depth-map file or Rough.")
         _CLIENT = DepthClient(py)
     return _CLIENT

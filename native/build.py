@@ -7,6 +7,7 @@ native/build.py - Build Atlas Toolkit's native helpers and install them into the
     python native/build.py --no-fetch            offline: use native/_deps as it is (revisions still checked)
     python native/build.py --check               report the toolchain and dependency state, build nothing
     python native/build.py --clean               remove this platform's build tree first
+    python native/build.py --arch x86_64         macOS: the other architecture's helpers (one build tree for each)
 
 Helpers: texture (xatlas UV charts), stripes (Geometry Central stripe patterns), remesh (PMP decimate/remesh),
 developable (Stein, Grinspun and Crane). Each one is an atlas-<name>-core executable, installed with its
@@ -21,6 +22,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -35,7 +37,23 @@ LOCK = json.loads((NATIVE / "deps.lock.json").read_text(encoding="utf-8"))
 PACKAGE = ROOT / "src" / "atlas_toolkit"
 HELPERS = ("texture", "stripes", "remesh", "developable")
 EXE = ".exe" if sys.platform == "win32" else ""
-PRESET = {"win32": "windows-msvc", "darwin": "macos"}.get(sys.platform, "linux")
+MAC_ARCHS = ("arm64", "x86_64")
+
+
+def preset(arch: str = "") -> str:
+    """The CMake preset, and so the build tree, for this OS. On macOS it names the architecture: by default the running
+    Python's (x86_64 under Rosetta), or `arch` to build the other kind of Mac's helpers (native/CMakePresets.json)."""
+    if sys.platform == "win32":
+        return "windows-msvc"
+    if sys.platform != "darwin":
+        return "linux"
+    arch = arch or ("arm64" if platform.machine().lower() in ("arm64", "aarch64") else platform.machine().lower())
+    if arch not in MAC_ARCHS:
+        raise RuntimeError(f"no macOS preset for {arch!r}: one of {', '.join(MAC_ARCHS)}")
+    return f"macos-{arch}"
+
+
+PRESET = preset()
 DEVELOPABLE_SOLVER_REVISION = "67848c18c3b0c6389fef9b165a37fe7db5eed0f3"
 XATLAS_REVISION = "f700c7790aaa030e794b52ba7791a05c085faf0c"
 
@@ -335,7 +353,13 @@ def main() -> int:
     ap.add_argument("--clean", action="store_true", help="remove this platform's build tree first")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--package", type=Path, default=PACKAGE, help="Python package that receives bin/ and licenses/")
+    ap.add_argument("--arch", choices=MAC_ARCHS, help="macOS: build for this architecture (default: the running Python's)")
     a = ap.parse_args()
+    if a.arch:
+        if sys.platform != "darwin":
+            ap.error("--arch is for macOS only")
+        global PRESET
+        PRESET = preset(a.arch)
     helpers = [h.strip() for h in a.only.split(",")] if a.only else list(HELPERS)
     unknown = set(helpers) - set(HELPERS)
     if unknown:

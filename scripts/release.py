@@ -38,6 +38,9 @@ import sys
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release_notes  # noqa: E402 - the one list of installers
+
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = ROOT / "src" / "atlas_toolkit" / "version.py"
 CHANGELOG = ROOT / "CHANGELOG.md"
@@ -46,8 +49,7 @@ REPO = "atlas-toolkit-org/AtlasToolkit"
 # git over HTTPS through gh's credentials: this works where the checkout's SSH remote does not
 PUSH = ["git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push",
         f"https://github.com/{REPO}.git"]
-INSTALLERS = ("AtlasToolkit-{v}-windows-x64-setup.exe", "atlas-toolkit_{v}_amd64.deb", "atlas-toolkit-{v}-1.x86_64.rpm",
-              "AtlasToolkit-{v}-linux-x86_64.AppImage", "AtlasToolkit-{v}-macos-arm64.dmg")
+INSTALLERS = tuple(name for _, name, _ in release_notes.INSTALLERS)
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 # The server step: the GitHub release's files into public/X.Y.Z/, every checksum verified before the sums file goes
 # in place under its real name (which is what makes the version live on /download/). It runs on the server.
@@ -57,12 +59,11 @@ cache="$HOME/private/atlas-toolkit.org/cache/github-latest.json"   # /download/'
 [ -f "$dest/SHA256SUMS.txt" ] && { rm -f "$cache"; echo "public/$v is already live"; exit 0; }
 mkdir -p "$dest" && cd "$dest"
 gh_dl="https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v$v"
-for f in AtlasToolkit-$v-windows-x64-setup.exe atlas-toolkit_${v}_amd64.deb atlas-toolkit-$v-1.x86_64.rpm \
-         AtlasToolkit-$v-linux-x86_64.AppImage AtlasToolkit-$v-macos-arm64.dmg; do curl -fsSLO "$gh_dl/$f"; done
+for f in @INSTALLERS@; do curl -fsSLO "$gh_dl/$f"; done
 curl -fsSL -o sums.tmp "$gh_dl/SHA256SUMS.txt" && sha256sum -c sums.tmp && mv sums.tmp SHA256SUMS.txt
 rm -f "$cache"                     # asked again at the next visit, so the page names the new release at once
 echo "public/$v is live"
-"""
+""".replace("@INSTALLERS@", " ".join(n.replace("{v}", "${v}") for n in INSTALLERS))
 # what ssh runs on the server: the script arrives on stdin, any CR (a CRLF file) removed before bash reads it
 REMOTE_FILL = "tr -d '\\r' | bash -s -- {v}"
 # The prune step's listing, on the server: each version folder of public/ (never a link), whether it is live (its sums

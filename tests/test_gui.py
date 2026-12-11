@@ -961,7 +961,7 @@ class GuiFlowTests(unittest.TestCase):
         from atlas_toolkit.geom import depth_runtime as dr
         target = self.folder("installer") / "ml-runtime"
         fake_uv = Path(__file__).parent / "fixtures" / "fake_uv.py"
-        os_key = "darwin" if sys.platform == "darwin" else "linux"
+        os_key = "darwin" if sys.platform == "darwin" and dr.machine() == "arm64" else "linux"   # Intel Macs have none
         from atlas_toolkit.core.paths import venv_python
         from atlas_toolkit.geom import depth
         for p in (mock.patch.object(dr, "UV_COMMAND", [sys.executable, str(fake_uv)]),
@@ -1004,6 +1004,24 @@ class GuiFlowTests(unittest.TestCase):
         dlg.close()
         freed, gone = dr.remove()
         self.assertFalse(target.exists())
+
+    def test_an_intel_mac_is_told_why_there_is_no_depth_environment(self):
+        """PyTorch makes nothing for Intel Macs: the card says so and offers no Install, instead of failing mid-install."""
+        from unittest import mock
+        from atlas_toolkit.geom import depth_runtime as dr
+        with mock.patch.object(dr, "os_key", return_value="darwin"), mock.patch.object(dr, "machine", return_value="x86_64"), \
+                mock.patch.object(dr, "translated", return_value=False), \
+                mock.patch("atlas_toolkit.core.runtimes.find", return_value=None):
+            d = self.win.show_setup("components")
+            self.addCleanup(lambda: self.win.setup and self.win.setup.close())
+            d._refresh_runtime("depth")
+            install, check, remove = d.rt_installer["depth"]
+            self.assertFalse(install.isEnabled())
+            self.assertIn("Intel Macs", install.toolTip())
+            self.assertIn("Intel Macs", d.rt_status["depth"][1].text())
+            self.assertIn("NOT AVAILABLE", d.rt_status["depth"][0].text().upper())
+            d._refresh_runtime("blender")              # the others are untouched
+            self.assertNotIn("NOT AVAILABLE", d.rt_status["blender"][0].text().upper())
 
     def test_an_installer_window_outlives_the_setup_window(self):
         """The installer window is the main window's, so closing Setup must not stop it: its progress and its end then

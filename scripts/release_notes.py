@@ -4,6 +4,7 @@ release_notes.py - The notes for a draft release: CHANGELOG's entry for a tag, w
 if the tag and the app disagree or the entry is missing, so a mistyped tag stops before any CI minutes are spent.
 
     python scripts/release_notes.py v2.0.0
+    python scripts/release_notes.py --installers v2.0.0     the file names a release must have, one per line
 
 Standard library only, because .github/workflows/release.yml runs it before anything is installed.
 """
@@ -15,6 +16,20 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Every installer a release has: who it is for, its file name ({v} is the version) and its install guide. release.yml,
+# scripts/release.py and these notes all read this list, so a new installer is added here and nowhere else.
+INSTALLERS = (
+    ("Windows 10 or 11, x64", "AtlasToolkit-{v}-windows-x64-setup.exe", "docs/install/windows.md"),
+    ("Ubuntu or Debian", "atlas-toolkit_{v}_amd64.deb", "docs/install/linux.md"),
+    ("Fedora or RHEL", "atlas-toolkit-{v}-1.x86_64.rpm", "docs/install/linux.md"),
+    ("Any Linux x86-64, glibc 2.34+", "AtlasToolkit-{v}-linux-x86_64.AppImage", "docs/install/linux.md"),
+    ("macOS 15+, Apple Silicon", "AtlasToolkit-{v}-macos-arm64.dmg", "docs/install/macos.md"),
+    ("macOS 15+, Intel", "AtlasToolkit-{v}-macos-x86_64.dmg", "docs/install/macos.md"),
+)
+
+
+def installer_names(version: str) -> list[str]:
+    return [name.format(v=version) for _, name, _ in INSTALLERS]
 
 
 def app_version() -> str:
@@ -48,12 +63,7 @@ def notes(tag: str) -> str:
     entry = changelog_entry(version)
     if not entry:
         sys.exit(f"CHANGELOG.md has no entry for {version}")
-    rows = (("Windows 10 or 11, x64", f"AtlasToolkit-{version}-windows-x64-setup.exe", "docs/install/windows.md"),
-            ("Ubuntu or Debian", f"atlas-toolkit_{version}_amd64.deb", "docs/install/linux.md"),
-            ("Fedora or RHEL", f"atlas-toolkit-{version}-1.x86_64.rpm", "docs/install/linux.md"),
-            ("Any Linux x86-64, glibc 2.34+", f"AtlasToolkit-{version}-linux-x86_64.AppImage", "docs/install/linux.md"),
-            ("macOS 15+, Apple Silicon", f"AtlasToolkit-{version}-macos-arm64.dmg", "docs/install/macos.md"))
-    table = "\n".join(f"| {system} | `{name}` | {document(guide, tag)} |" for system, name, guide in rows)
+    table = "\n".join(f"| {system} | `{name.format(v=version)}` | {document(guide, tag)} |" for system, name, guide in INSTALLERS)
     return f"""{entry}{brought_along(version)}
 
 ## Installing
@@ -67,12 +77,15 @@ def notes(tag: str) -> str:
 ## Known limitations
 
 - **Unsigned installers:** they are not signed by a trusted certificate yet, so Windows may show a SmartScreen warning and macOS asks for **Open Anyway** the first time. The install guides show each step.
-- **macOS is a preview:** tested automatically and used by hand on a remote Mac, but not yet seen drawing on a Mac's own GPU. Intel Macs, and Linux and Windows on arm64, are not supported. {document("docs/PLATFORMS.md", tag)} says how far each system has been tested.
+- **macOS is a preview:** tested automatically and used by hand on a remote Apple Silicon Mac, but not yet seen drawing on a Mac's own GPU. The Intel Mac build is tested automatically only, and has no depth environment: PyTorch makes none for Intel Macs. Linux and Windows on arm64 are not supported. {document("docs/PLATFORMS.md", tag)} says how far each system has been tested.
 - **Optional extras:** Melt and a few Remesh methods need Blender 4.2 or later, and Photo Hatching needs its depth environment, a separate download that Setup › Components installs.
 """
 
 
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--installers":
+        print("\n".join(installer_names(sys.argv[2].removeprefix("v"))))
+        return 0
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     sys.stdout.reconfigure(encoding="utf-8")
