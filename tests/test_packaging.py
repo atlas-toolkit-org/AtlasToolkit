@@ -193,6 +193,48 @@ class Scripts(unittest.TestCase):
                       "patches go on only once the checkout is proven equal to the sdist")
         self.assertIn("*.patch text eol=lf", (ROOT / ".gitattributes").read_text(encoding="utf-8"))
 
+    def test_pynim_patches_go_in_even_inside_another_repository(self):
+        """CI builds in build/qa/, inside Atlas's checkout, from a source with no .git of its own. There git apply took
+        the patch's paths as Atlas's, skipped every file and still exited 0, and wheels-2 shipped without its fix. Here
+        each patched file is its patch's own before-image, in a folder inside another repository."""
+        import contextlib
+        import io
+        import tempfile
+        spec = importlib.util.spec_from_file_location("pynim", ROOT / "packaging" / "wheels" / "pynim.py")
+        pynim = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pynim)
+
+        def images(body):
+            before, after = [], []
+            for line in body.splitlines():
+                if line.startswith("@@"):
+                    continue
+                mark, text = (line[:1], line[1:]) if line else (" ", "")
+                if mark in " -":
+                    before.append(text)
+                if mark in " +":
+                    after.append(text)
+            return "\n".join(before) + "\n", "\n".join(after) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            src = Path(tmp) / "build" / "qa" / "src"
+            want = {}
+            for p in pynim.PATCHES:
+                diff = p.read_text(encoding="utf-8").partition("\ndiff --git ")[2]
+                for path, body in re.findall(r"^\+\+\+ b/(\S+)\n(.*?)(?=^diff --git |\Z)", diff, re.M | re.S):
+                    before, want[path] = images(body)
+                    (src / path).parent.mkdir(parents=True, exist_ok=True)
+                    (src / path).write_bytes(before.encode("utf-8"))
+            (src / "pyproject.toml").write_bytes(b'[project]\nversion = "0.0.3"\n')
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(pynim.patch(src), 0, said.getvalue())
+            for path, after in want.items():
+                self.assertEqual((src / path).read_bytes().decode("utf-8"), after, f"{path}: the patch is not in")
+            self.assertIn(f'version = "0.0.3+{pynim.LOCAL}"', (src / "pyproject.toml").read_text(encoding="utf-8"))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(pynim.patch(src), 1, "a patch already in, or one that does not fit, fails")
+
     def test_the_bundle_audit_checks_the_builds_architecture(self):
         audit = (SCRIPTS / "audit_bundle.py").read_text(encoding="utf-8")
         self.assertIn("audit.macos(a.arch)", audit)

@@ -18,7 +18,10 @@ checkout, and the only files the checkout adds are that TBB folder's.
 
 Only then does it apply Atlas's patches, each a reviewed fix with its reason at its top (git apply refuses one that does
 not fit exactly), and label the version 0.0.3+atlas.N, so the wheel never passes for upstream's own. A new patch bumps N
-and is published as a new wheels-N.
+and is published as a new wheels-N. git applies them outside any repository: the checkout has no .git of its own, and
+inside Atlas's checkout (CI builds in build/qa/) git would skip every file and still succeed, which shipped wheels-2,
+labelled atlas.1, without its fix. So each patch must also be proven in afterwards: it no longer applies, and its reverse
+does.
 
 stress is the patches' proof: pynim-optimizer-wakeup.patch fixes a hang that stopped a test run on a busy Intel runner,
 at random. A loop that makes no progress is sampled (macOS's `sample`, so the report shows where each thread
@@ -30,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import platform
 import re
 import shutil
@@ -53,7 +57,8 @@ UPSTREAM = "https://github.com/vork/PyNanoInstantMeshes.git"
 COMMIT = "9aaaf584973e6d6d960b04d69cac9bae32f54538"
 DROPPED_BY_THE_SDIST = "native/ext/tbb/build/"
 PATCHES = sorted(Path(__file__).resolve().parent.glob("*.patch"))
-LOCAL = "atlas.1"                       # 0.0.3+atlas.1: bump it with every change to PATCHES
+LOCAL = "atlas.2"                       # 0.0.3+atlas.2: bump it with every change to PATCHES (atlas.1, wheels-2,
+                                        # was built without its patch: see apply())
 
 
 def sha256(path: Path) -> str:
@@ -124,11 +129,27 @@ def source(out: Path) -> int:
     return 1 if problems else patch(src)
 
 
+def apply(*args: str, cwd: Path) -> subprocess.CompletedProcess:
+    """git apply as a plain patch tool: git looks for no repository above cwd. Inside one (Atlas's own checkout, when CI
+    builds in build/qa/) it would take the patch's paths as that repository's, skip them all and still exit 0."""
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(cwd.resolve().parent))
+    return subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "apply", *args], cwd=cwd, env=env,
+                          capture_output=True, text=True)
+
+
 def patch(src: Path) -> int:
+    # each step and whether it must succeed: it fits, it goes in, then it is in (no longer fits, its reverse does)
+    steps = ((("--check", "--verbose"), True), ((), True), (("--check",), False), (("--reverse", "--check"), True))
     for p in PATCHES:
-        git("apply", "--check", "--verbose", str(p), cwd=src)
-        git("apply", str(p), cwd=src)
-        print(f"applied {p.name}")
+        for args, must in steps:
+            done = apply(*args, str(p), cwd=src)
+            said = done.stdout + done.stderr
+            if "Skipped patch" in said or (done.returncode == 0) != must:
+                print(said.rstrip())
+                print(f"PROBLEM {p.name}: git apply {' '.join(args)} {'failed' if must else 'still fits'}: the patch "
+                      f"is not in")
+                return 1
+        print(f"applied {p.name}, and proven in")
     meta = src / "pyproject.toml"
     text = meta.read_text(encoding="utf-8")
     version = re.search(r'^version = "([^"+]+)"$', text, re.M)
