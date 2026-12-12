@@ -1,0 +1,108 @@
+# AI declaration for Atlas Toolkit: how AI was used to make it, and who answers for it.
+# Format: https://ai-declaration.org/ (schema 1.0.0). Check it with: aidecl validate --strict aidecl.yaml
+# The figures are the author's own estimates, not measurements. Review it at each X.Y version.
+schema_version: "1.0.0"
+
+project:
+  name: Atlas Toolkit
+  repository: https://github.com/atlas-toolkit-org/AtlasToolkit
+  version: "2.6.3"
+  license: GPL-3.0-or-later
+  content_type: software
+
+ai_usage:
+  used: true
+  level: extensive
+  summary: >-
+    Atlas Toolkit's code, tests, build and CI scripts and documentation were written with agentic coding
+    assistants, since the project's first code: Claude Code (Anthropic) did about 80% of the AI-written work and
+    Codex (OpenAI) about 20%. A human author, sci.co.plot, designs the app and directs every change: specifies it,
+    reviews it, tests it, revises it, and decides what ships. Every change runs the full automated test suite on
+    Windows, macOS and Linux before it is merged. No images, video, audio or voices were generated with AI.
+
+  tools:
+    - name: Claude Code
+      vendor: Anthropic
+      type: agent
+      hosting: cloud_vendor
+      model: Claude Opus 5.5 (named in the public history's commit trailers)
+      purpose:
+        - writing and changing code and tests
+        - debugging and fixing test and CI failures
+        - reviewing and improving the tools Codex implemented
+        - build, packaging and CI scripts
+        - documentation, the in-app Guide and release notes
+    - name: Codex
+      vendor: OpenAI
+      type: agent
+      hosting: cloud_vendor
+      purpose:
+        - implementing some of the tools
+        - contributions to the documentation
+
+  activities:
+    - code_generation
+    - testing
+    - debugging
+    - refactoring
+    - code_review
+    - documentation
+    - infrastructure
+
+  ai_proportion:
+    qualitative: mostly_ai
+    ai_generated_percent: 80
+    ai_assisted_percent: 15
+    human_only_percent: 5
+    method: self_reported
+
+  # The same estimate in the older block, which aidecl 0.3 checks for an 'extensive' level, and which takes notes.
+  code_proportion:
+    ai_generated_percent: 80
+    ai_assisted_percent: 15
+    human_only_percent: 5
+    method: self_reported
+    estimation_notes: >-
+      The author's estimate over the whole code base, tests included, not a measurement. AI-generated: written by
+      an assistant to the author's specification, then reviewed and revised. AI-assisted: written or substantially
+      rewritten by the author with an assistant's help. Human only: written by the author unaided.
+
+  components:
+    - name: App code and tests
+      ai_involvement: mostly AI-generated, to the author's specification, then reviewed, tested and revised by the author
+      tools_used: [Claude Code, Codex]
+      notes: >-
+        Some tools were first implemented by Codex, then reviewed and improved with Claude Code. Git history since
+        the first public release (2.2.0) marks commits made with Claude Code by a Co-Authored-By trailer.
+    - name: Build, packaging and CI
+      ai_involvement: mostly AI-generated, reviewed and run by the author
+      tools_used: [Claude Code]
+    - name: Documentation, in-app Guide and release notes
+      ai_involvement: drafted with AI assistants, then edited by the author
+      tools_used: [Claude Code, Codex]
+    - name: Images and drawings
+      ai_involvement: none
+      notes: >-
+        Every picture in the repository and the app is a drawing or render made by Atlas Toolkit's own tools from 3D
+        models, photographs and terrain data, or a screenshot of the app. None was made by a generative AI model.
+
+  generated_content:
+    synthetic_data_percent: 0
+
+data_handling:
+  data_classification: public
+  categories_sent:
+    - source code
+    - documentation
+    - test and build output
+
+declaration:
+  date: "2026-12-12"
+  declared_by: sci.co.plot (João Gonçalves)
+  organization: sci.co.plot
+  contact: https://github.com/atlas-toolkit-org/AtlasToolkit/issues
+  next_review: "2027-06-12"
+  notes: >-
+    Self-reported and unsigned. It covers how Atlas Toolkit was made, not the optional models the app can run. A
+    declaration does not by itself make software compliant with the EU AI Act (Regulation (EU) 2024/1689) or any
+    other regulation. sci.co.plot is responsible for Atlas Toolkit, the parts made with AI assistance included.

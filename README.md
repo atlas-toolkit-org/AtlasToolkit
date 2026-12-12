@@ -601,6 +601,20 @@ Atlas Toolkit is free and made independently by sci.co.plot. On [Ko-fi](https://
 donate, buy the official preset packs, or join for early-access builds. News and downloads are on
 [atlas-toolkit.org](https://atlas-toolkit.org).
 
+## AI declaration
+
+Atlas Toolkit is made with AI coding assistants, under the close direction of a human author, and says so in the
+spirit of the EU AI Act's transparency rules (Article 50). Claude Code (Anthropic) did about 80% of the AI-written work
+and Codex (OpenAI) about 20%: the code, tests, build and CI scripts, and drafts of the documentation. By the author's
+own estimate, about 80% of the code is AI-generated, 15% AI-assisted and 5% written by hand.
+
+sci.co.plot designs the app, specifies, reviews, tests and revises every change, and decides what ships. Every change
+runs the full test suite on Windows, macOS and Linux before it is merged, and the whole history is public. No images,
+video, audio or voices were made with generative AI: every picture is drawn by the app's own tools or is a screenshot
+of it. The full, self-reported declaration is [aidecl.yaml](aidecl.yaml), in the
+[AI declaration](https://ai-declaration.org/) format; sci.co.plot is responsible for the parts made with AI as for the
+rest.
+
 ## Licence
 
 Copyright © 2026 João Gonçalves (sci.co.plot) and contributors. Atlas Toolkit is free software under the
