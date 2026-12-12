@@ -8,7 +8,8 @@ the wheel is published (the pre-release wheels-N) and pinned (pyproject.toml's [
                                          then Atlas's patches (packaging/wheels/*.patch) and the version 0.0.3+atlas.N
     python pynim.py inspect WHEEL        one x86_64 slice, macOS 15 at most, only system libraries; prints the sha256
     python pynim.py smoke                imports it and runs Atlas's own three calls, twice each (needs numpy)
-    python pynim.py stress               those calls thousands of times, several processes at once: no call may hang
+    python pynim.py stress               those calls thousands of times, several processes at once: no call may hang,
+                                         and every process must end (--batches: many short processes)
 
 Why not the sdist itself: PyPI's 0.0.3 sdist cannot be built anywhere. Upstream's .gitignore drops every build/ folder,
 and with it native/ext/tbb/build/, which its bundled TBB's CMake reads; upstream built its wheels from git. So `source`
@@ -24,8 +25,9 @@ labelled atlas.1, without its fix. So each patch must also be proven in afterwar
 does.
 
 stress is the patches' proof: pynim-optimizer-wakeup.patch fixes a hang that stopped a test run on a busy Intel runner,
-at random. A loop that makes no progress is sampled (macOS's `sample`, so the report shows where each thread
-waits), and fails the run.
+at random. A process that makes no progress, or does not end, is sampled (macOS's `sample`, or cdb or gdb where there
+is one, so the report shows where each thread waits) and fails the run, which says whether a call or the process's
+end hung.
 
 source and inspect use the standard library and git (inspect also needs lipo, vtool and otool, so macOS).
 """
@@ -280,23 +282,37 @@ def loop(rounds: int) -> int:
     return 0
 
 
+WINDOWS_DEBUGGERS = [Path(os.environ.get(v, "")) / "Windows Kits/10/Debuggers/x64/cdb.exe"
+                     for v in ("ProgramFiles(x86)", "ProgramFiles")]
+
+
 def sample(pid: int) -> None:
-    """Where each thread of a stuck process waits (macOS); a best effort, never the reason a run fails."""
-    if sys.platform != "darwin":
-        return
+    """Where each thread of a stuck process waits: macOS's `sample`, else a Windows debugger (cdb) or gdb, whichever this
+    machine has. A best effort, never the reason a run fails."""
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "sample.txt"
+        if sys.platform == "darwin":
+            command = ["sample", str(pid), "2", "-mayDie", "-file", str(report)]
+        elif sys.platform == "win32":
+            cdb = next((str(d) for d in WINDOWS_DEBUGGERS if d.is_file()), None) or shutil.which("cdb")
+            command = cdb and [cdb, "-pv", "-p", str(pid), "-c", ".symfix; .reload; ~*k 40; q"]
+        else:
+            gdb = shutil.which("gdb")
+            sudo = ["sudo", "-n"] if shutil.which("sudo") and os.geteuid() != 0 else []
+            command = gdb and [*sudo, gdb, "-p", str(pid), "-batch", "-ex", "thread apply all bt 40"]
+        if not command:
+            print("(no debugger here to show where its threads wait)", flush=True)
+            return
         try:
-            subprocess.run(["sample", str(pid), "2", "-mayDie", "-file", str(report)], capture_output=True, timeout=90)
-            print(report.read_text(encoding="utf-8", errors="replace"), flush=True)
+            done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=180)
+            said = report.read_text(encoding="utf-8", errors="replace") if report.exists() else done.stdout
+            print(said[-40000:], done.stderr[-2000:], sep="\n", flush=True)
         except (OSError, subprocess.SubprocessError) as e:
             print(f"(could not sample {pid}: {e})", flush=True)
 
 
-def stress(rounds: int, loops: int, stall: float) -> int:
-    import pynanoinstantmeshes as nim
-    print(f"{nim.__file__}: {loops} processes at once, {rounds} rounds of Atlas's three calls each "
-          f"({loops * rounds * 3} calls); a process with no round done in {stall:.0f} s has hung", flush=True)
+def batch(rounds: int, loops: int, stall: float) -> tuple[int, str]:
+    """`loops` processes at once, each `rounds` rounds: the calls they made, and what went wrong ("" when nothing)."""
     started = time.monotonic()
     procs = [subprocess.Popen([sys.executable, __file__, "loop", str(rounds)], stdout=subprocess.DEVNULL,
                               stderr=subprocess.PIPE, text=True) for _ in range(loops)]
@@ -314,24 +330,40 @@ def stress(rounds: int, loops: int, stall: float) -> int:
     while hung is None and any(p.poll() is None for p in procs):
         time.sleep(1)
         hung = next((k for k, p in enumerate(procs) if p.poll() is None and time.monotonic() - done[k][0] > stall), None)
+    problem = ""
     if hung is not None:
-        print(f"HUNG: process {hung + 1} after {done[hung][1]} rounds, {time.monotonic() - started:.0f} s in; "
-              f"where its threads wait:", flush=True)
+        # every round reported means every call returned: it is the process's end that hangs, not a call
+        where = "on exit, after its last call" if done[hung][1] >= rounds else "in a call"
+        problem = f"a process hung {where}"
+        print(f"HUNG {where}: process {hung + 1} after {done[hung][1]} of {rounds} rounds; where its threads wait:",
+              flush=True)
         sample(procs[hung].pid)
     for p in procs:
         if p.poll() is None:
             p.kill()
         p.wait()
     time.sleep(0.5)                                 # the readers' last lines
-    calls = sum(d[1] for d in done) * 3
-    failed = [k for k, p in enumerate(procs) if hung is None and p.returncode != 0]
-    for k in failed:
-        print(f"PROBLEM process {k + 1} exited {procs[k].returncode}:\n{''.join(done[k][2][-30:])}")
-    if hung is None and not failed:
-        print(f"{calls} calls in {time.monotonic() - started:.0f} s, none hung")
-    else:
-        print(f"PROBLEM {'a call hung' if hung is not None else 'a process failed'} ({calls} calls done)")
-    return 1 if hung is not None or failed else 0
+    for k, p in enumerate(procs):
+        if not problem and p.returncode != 0:
+            print(f"PROBLEM process {k + 1} exited {p.returncode}:\n{''.join(done[k][2][-30:])}")
+            problem = "a process failed"
+    return sum(d[1] for d in done) * 3, problem
+
+
+def stress(rounds: int, loops: int, stall: float, batches: int = 1) -> int:
+    import pynanoinstantmeshes as nim
+    print(f"{nim.__file__}: {batches} x {loops} processes at once, {rounds} rounds of Atlas's three calls each "
+          f"({batches * loops * rounds * 3} calls, {batches * loops} processes that must end); a process that does no "
+          f"round, or does not end, for {stall:.0f} s has hung", flush=True)
+    started, calls = time.monotonic(), 0
+    for n in range(batches):
+        made, problem = batch(rounds, loops, stall)
+        calls += made
+        if problem:
+            print(f"PROBLEM {problem} ({calls} calls done, in batch {n + 1} of {batches})")
+            return 1
+    print(f"{calls} calls in {time.monotonic() - started:.0f} s, {batches * loops} processes ended, none hung")
+    return 0
 
 
 def main() -> int:
@@ -346,6 +378,7 @@ def main() -> int:
     p.add_argument("--rounds", type=int, default=500)
     p.add_argument("--processes", type=int, default=4)
     p.add_argument("--stall", type=float, default=60.0, help="seconds without a round done that count as a hang")
+    p.add_argument("--batches", type=int, default=1, help="run the processes this many times over (each must end)")
     sub.add_parser("loop").add_argument("rounds", type=int)
     a = ap.parse_args()
     if a.step == "source":
@@ -353,7 +386,7 @@ def main() -> int:
     if a.step == "inspect":
         return inspect(a.wheel, a.arch)
     if a.step == "stress":
-        return stress(a.rounds, a.processes, a.stall)
+        return stress(a.rounds, a.processes, a.stall, a.batches)
     if a.step == "loop":
         return loop(a.rounds)
     return smoke()

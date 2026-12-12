@@ -89,14 +89,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # What the app ships, under a long stress: on Intel Macs the pinned file itself (the one on wheels-N: a new build's
-  # bytes differ), elsewhere upstream's PyPI wheel. Those have the same optimizer code without the patch, so a hang there
-  # is reported, not failed, until Atlas builds them too (docs/dev/multi-os-port.md)
+  # What the app ships, under a long stress and many process ends: on Intel Macs the pinned file itself (the one on
+  # wheels-N: a new build's bytes differ), elsewhere upstream's PyPI wheel. Those have the same optimizer code without the
+  # patch, so a hang there is a warning with where it waits, not a failure (docs/dev/multi-os-port.md)
   shipped:
     name: shipped (${{ matrix.os }}, ${{ matrix.wheel }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    continue-on-error: ${{ matrix.wheel == 'pypi' }}
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      - name: No call hangs, in 30000 with four processes at once, on the Python the app ships (3.14)
+      - name: No call hangs and every process ends (30000 calls in four processes, then 200 short ones), on Python 3.14
         shell: bash
         env:
           WHEEL: ${{ matrix.wheel }}
@@ -121,6 +120,16 @@ jobs:
           pinned = tomllib.load(open('pyproject.toml', 'rb'))['tool']['uv']['sources']['pynanoinstantmeshes'][0]['url']
           print(numpy, pypi, pinned)" | tr -d '\r')
           if [ "$WHEEL" = pinned ]; then wheel=$3; else wheel="pynanoinstantmeshes==$2"; fi
-          echo "numpy $1, $wheel"
-          uv run --no-project --isolated --python 3.14 --with "numpy==$1" --with "$wheel" \
-            packaging/wheels/pynim.py stress --rounds 2500
+          numpy=$1
+          echo "numpy $numpy, $wheel"
+          stress() {
+            uv run --no-project --isolated --python 3.14 --with "numpy==$numpy" --with "$wheel" packaging/wheels/pynim.py stress "$@"
+          }
+          status=0
+          stress --rounds 2500 || status=1
+          stress --rounds 10 --batches 50 || status=1
+          if [ "$status" = 1 ] && [ "$WHEEL" = pypi ]; then
+            echo "::warning title=Upstream's pynanoinstantmeshes hung on $RUNNER_OS::The log says whether a call or a process's end hung, and where it waits. The app ships this wheel unpatched here."
+            status=0
+          fi
+          exit $status

@@ -123,9 +123,10 @@ dropped `native/ext/tbb/build/` from the sdist). `wheels.yml` builds one on `mac
    stress` makes 6000 of those calls, four processes at once, and fails if one hangs, after sampling where its threads
    wait.
 4. The run attests the wheel's provenance.
-5. Its `shipped` jobs stress what the app ships, 30,000 calls each on Python 3.14: on Intel the pinned file itself (a new
-   build's bytes differ), and upstream's PyPI wheel on Linux, Windows and Apple Silicon. Those have the same optimizer
-   code without the patch, so a hang there is reported, not failed.
+5. Its `shipped` jobs stress what the app ships on Python 3.14, 30,000 calls in four processes and then 200 short
+   processes (each must end): on Intel the pinned file itself (a new build's bytes differ), and upstream's PyPI wheel
+   on Linux, Windows and Apple Silicon. Those have the same optimizer code without the patch, so a hang there is a
+   warning, with whether a call or the process's end hung and, where a debugger is at hand, where it waits.
 
 A person then publishes it, once, on a pre-release named `wheels-N`, and names it in `[tool.uv.sources]` in
 `pyproject.toml` (then `python scripts/setup_env.py --lock`). A published file is never replaced, because `uv.lock`
