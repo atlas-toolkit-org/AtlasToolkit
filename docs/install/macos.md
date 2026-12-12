@@ -8,12 +8,12 @@ each: to see which Mac you have, open the Apple menu › **About This Mac**. **C
 
 Download the disk image from [atlas-toolkit.org/download](https://atlas-toolkit.org/download/) or from the
 [latest release](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/latest) on GitHub. The current version is
-**2.6.2**:
+**2.6.3**:
 
 | Mac | File |
 |---|---|
-| Apple Silicon | [`AtlasToolkit-2.6.2-macos-arm64.dmg`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.2/AtlasToolkit-2.6.2-macos-arm64.dmg) |
-| Intel (from 2.6.3) | [`AtlasToolkit-2.6.2-macos-x86_64.dmg`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.2/AtlasToolkit-2.6.2-macos-x86_64.dmg) |
+| Apple Silicon | [`AtlasToolkit-2.6.3-macos-arm64.dmg`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.3/AtlasToolkit-2.6.3-macos-arm64.dmg) |
+| Intel (from 2.6.3) | [`AtlasToolkit-2.6.3-macos-x86_64.dmg`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.3/AtlasToolkit-2.6.3-macos-x86_64.dmg) |
 
 Take the one for your Mac. An Intel Mac cannot run the Apple Silicon version. The Intel version does run on Apple
 Silicon, through Rosetta, but more slowly and without the depth environment.
@@ -33,7 +33,7 @@ It prints `OK` when the file matches.
 
 ## Install
 
-1. Open the disk image (`AtlasToolkit-2.6.2-macos-arm64.dmg`, or `…-macos-x86_64.dmg` on an Intel Mac).
+1. Open the disk image (`AtlasToolkit-2.6.3-macos-arm64.dmg`, or `…-macos-x86_64.dmg` on an Intel Mac).
 2. Drag **Atlas Toolkit** onto **Applications**.
 3. Eject the disk image.
 

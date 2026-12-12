@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.3 (unreleased)
+## 2.6.3 (2026-12-12)
 
 **Atlas on Intel Macs.** A disk image for Intel Macs with macOS 15 or later (2018 to 2020 models), built and tested on
 GitHub's Intel Mac machines beside the Apple Silicon one. Nobody has run it on a real Intel Mac yet.
@@ -23,8 +23,8 @@ GitHub's Intel Mac machines beside the Apple Silicon one. Nobody has run it on a
   runs the suite, the freeze, the gates and the install test on `macos-15-intel` too. The native helpers build each
   Mac architecture in its own tree (`native/build.py --arch`), the native cache names the processor, the bundle audit
   checks the build's architecture, and one list of installers in `scripts/release_notes.py` feeds the release check,
-  `release.py` and the server.
-  `docs/PLATFORMS.md` says how long Intel support can last: GitHub's last Intel runner goes in fall 2027.
+  `release.py` and the server. `docs/PLATFORMS.md` says how long Intel support can last: GitHub's last Intel runner
+  goes in fall 2027.
 
 ## 2.6.2 (2026-12-07)
 
