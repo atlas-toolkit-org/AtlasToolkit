@@ -25,7 +25,9 @@ Requirements: Git, CMake 3.24+, Ninja and a C++17 compiler (`--check` says what 
 
 - **Windows:** Visual Studio 2022+ or the C++ Build Tools with the x64 toolset. The driver finds them through
   vswhere and uses their bundled CMake and Ninja; nothing is installed and PATH is not changed.
-- **macOS:** Xcode command-line tools, plus `brew install cmake ninja`. Executables target macOS 15 or later.
+- **macOS:** Xcode command-line tools, plus `brew install cmake ninja`. Executables target macOS 15 or later, for the
+  running Python's architecture (`macos-arm64` or `macos-x86_64`, each with its own build tree, so a Rosetta shell never
+  mixes object files). `--arch x86_64` builds Intel helpers on an Apple Silicon Mac.
 - **Linux:** `g++` or `clang++`, plus `cmake ninja-build` from the distribution, and `libstdc++-static` on Fedora and
   RHEL. Releases are built in `packaging/linux/Dockerfile`, on the glibc 2.34 floor.
 
@@ -46,7 +48,7 @@ from the committed sources.
 From an IDE or CI, once `_deps/` is populated (`python native/build.py --check` reports it), the same build is:
 
 ```
-cmake --preset windows-msvc      # or linux, macos
+cmake --preset windows-msvc      # or linux, macos-arm64, macos-x86_64
 cmake --build --preset windows-msvc
 ```
 
@@ -65,7 +67,7 @@ when found without using it, so `remesh/CMakeLists.txt` turns that off.
 native/
   build.py             the driver (fetch, toolchain, build, install, notices, source archive)
   deps.lock.json       pinned upstream URLs and revisions
-  CMakeLists.txt       superbuild;  CMakePresets.json  windows-msvc / linux / macos
+  CMakeLists.txt       superbuild;  CMakePresets.json  windows-msvc / linux / macos-arm64 / macos-x86_64
   texture/ stripes/ remesh/ developable/
   _deps/               pinned upstream checkouts      (gitignored, fetched)
   build/<preset>/      CMake trees, stage/bin         (gitignored)

@@ -3,6 +3,7 @@ checks, and the whole install against a stand-in uv (tests/fixtures/fake_uv.py).
 releases, by scripts/dev/depth_install_test.py."""
 import _isolate  # noqa: F401
 
+import contextlib
 import hashlib
 import io
 import json
@@ -202,10 +203,14 @@ class Planning(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="atlas_depth_plan_"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        host = mock.patch.object(dr, "os_key", return_value=HOST)     # a plan reads the OS again for its sizes
+        host.start()
+        self.addCleanup(host.stop)
 
     def plan(self, **kw):
-        return dr.plan(kw.pop("build", "auto"), report=kw.pop("report", gpu.GpuReport("none")), online=False,
-                       target=self.dir / "ml-runtime", **kw)
+        with mock.patch.object(dr, "os_key", return_value=kw.pop("os_key", HOST)):
+            return dr.plan(kw.pop("build", "auto"), report=kw.pop("report", gpu.GpuReport("none")), online=False,
+                           target=self.dir / "ml-runtime", **kw)
 
     def test_summary_says_what_where_how_long(self):
         p = self.plan()
@@ -234,17 +239,93 @@ class Planning(unittest.TestCase):
         self.assertTrue(p.clear_setting)
 
     def test_a_build_by_hand(self):
-        with mock.patch.object(dr, "os_key", return_value="linux"):
-            p = self.plan(build="cpu", report=nvidia())
+        p = self.plan(build="cpu", report=nvidia(), os_key="linux")
         self.assertEqual(p.build, "cpu")
         self.assertIn("by hand", p.choice.reason)
         with self.assertRaises(ValueError):
             self.plan(build="nonsense")
 
     def test_hosts_follow_the_build(self):
-        with mock.patch.object(dr, "os_key", return_value="darwin"):
-            self.assertNotIn("download.pytorch.org", dr.hosts(self.plan(report=gpu.GpuReport("apple"))))
+        with mock.patch.object(dr, "machine", return_value="arm64"):
+            self.assertNotIn("download.pytorch.org", dr.hosts(self.plan(report=gpu.GpuReport("apple"), os_key="darwin")))
         self.assertIn("huggingface.co", dr.hosts(self.plan(with_model=True)))
+
+
+# The installer's own logic runs on every test machine: as a Mac on Apple Silicon, and as Linux elsewhere (an Intel Mac
+# has no depth environment, so it would only be refused; Machines covers that)
+HOST = "darwin" if sys.platform == "darwin" and dr.machine() == "arm64" else "linux"
+
+
+class Machines(unittest.TestCase):
+    """PyTorch has made nothing for Intel Macs since 2.2. There the depth environment says why, up front, everywhere:
+    Setup, the command line and the photo tools' messages, instead of failing in the middle of an install."""
+
+    def on(self, os_key, machine, translated=False):
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(dr, "os_key", return_value=os_key))
+        stack.enter_context(mock.patch.object(dr, "machine", return_value=machine))
+        stack.enter_context(mock.patch.object(dr, "translated", return_value=translated))
+        return stack
+
+    def test_apple_silicon_windows_and_linux_install(self):
+        for os_key, machine, want in (("darwin", "arm64", ["mac"]), ("win32", "x86_64", ["cu130", "cu126", "cpu"]),
+                                      ("linux", "x86_64", ["cu130", "cu126", "cpu"])):
+            with self.subTest(os_key=os_key), self.on(os_key, machine):
+                self.assertEqual([k for k, _, _ in dr.builds()], want)
+                self.assertEqual(dr.unavailable(), "")
+                self.assertEqual(runtimes.unavailable("depth"), "")
+
+    def test_an_intel_mac_is_told_why_and_never_starts(self):
+        with self.on("darwin", "x86_64"):
+            self.assertEqual(dr.builds(), [])
+            why = dr.unavailable()
+            self.assertIn("Intel Macs", why)
+            self.assertIn("depth-map file", why)
+            self.assertEqual(runtimes.unavailable("depth"), why)
+            self.assertEqual(runtimes.hint(runtimes.get("depth")), why)
+            with self.assertRaises(ValueError) as refused:
+                dr.plan(online=False, report=gpu.GpuReport("none"))
+            self.assertEqual(str(refused.exception), why)
+            from atlas_toolkit.geom import depth
+            with mock.patch.object(depth, "runtime_python", return_value=None), \
+                    mock.patch.object(depth, "_CLIENT", None), self.assertRaises(depth.DepthError) as e:
+                depth.client()
+            self.assertIn("Intel Macs", str(e.exception))
+
+    def test_the_intel_version_on_apple_silicon_points_to_the_right_one(self):
+        with self.on("darwin", "x86_64", translated=True):
+            why = dr.unavailable()
+        self.assertIn("Rosetta", why)
+        self.assertIn("macos-arm64", why)
+
+    def test_the_command_line_refuses_and_lists_the_reason(self):
+        import argparse
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from atlas_toolkit.core import components
+        with self.on("darwin", "x86_64"), mock.patch.object(runtimes, "find", return_value=None):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                code = components.command(argparse.Namespace(action="install", key="depth", build="auto",
+                                                             with_model=False, yes=True))
+            self.assertEqual(code, components.EXIT_REFUSED)
+            self.assertIn("Not available here", err.getvalue())
+            out = io.StringIO()
+            with redirect_stdout(out), mock.patch.object(dr, "detect", side_effect=AssertionError("not needed")):
+                components.list_components()
+            self.assertIn("not available here: PyTorch", out.getvalue())
+
+    def test_the_running_processor(self):
+        for raw, want in (("arm64", "arm64"), ("aarch64", "arm64"), ("x86_64", "x86_64"), ("AMD64", "x86_64")):
+            with mock.patch.object(dr.platform, "machine", return_value=raw):
+                self.assertEqual(dr.machine(), want)
+        if sys.platform != "darwin":
+            self.assertFalse(dr.translated())
+
+    def test_machines_in_the_lock_are_real_ones(self):
+        for key, b in dr.lock()["builds"].items():
+            for m in b.get("machines", []):
+                self.assertIn(m, ("arm64", "x86_64"), key)
 
 
 class Installing(unittest.TestCase):
@@ -262,13 +343,13 @@ class Installing(unittest.TestCase):
         self.target = self.dir / "ml-runtime"
 
     def plan(self, report=None, build="auto", settings=None):
-        with mock.patch.object(dr, "os_key", return_value="linux" if sys.platform != "darwin" else "darwin"):
+        with mock.patch.object(dr, "os_key", return_value=HOST):
             return dr.plan(build, report=report or gpu.GpuReport("none"), online=False, target=self.target,
                            settings=settings)
 
     def install(self, plan, **kw):
         rec = kw.pop("observer", None) or Recorder()
-        with mock.patch.object(dr, "os_key", return_value="linux" if sys.platform != "darwin" else "darwin"):
+        with mock.patch.object(dr, "os_key", return_value=HOST):
             return dr.install(plan, rec, **kw), rec
 
     def test_installs_checks_and_puts_in_place(self):
@@ -332,8 +413,8 @@ class Installing(unittest.TestCase):
 
     def test_a_gpu_build_that_cannot_see_the_card_is_not_put_in_place(self):
         os.environ["FAKE_TORCH_CUDA"] = "broken"
-        result, _ = self.install(self.plan(report=nvidia(), build="cu130" if sys.platform != "darwin" else "mac"))
-        if sys.platform == "darwin":
+        result, _ = self.install(self.plan(report=nvidia(), build="cu130" if HOST != "darwin" else "mac"))
+        if HOST == "darwin":
             self.skipTest("macOS has no CUDA builds")
         self.assertFalse(result.ok)
         self.assertEqual(result.error.kind, "gpu")

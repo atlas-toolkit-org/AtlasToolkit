@@ -347,11 +347,14 @@ pyinstaller-hooks-contrib==2026.9 \
     --hash=sha256:2748767901acb5cecd1304652b6c7add5bffcff1d71d01207fe24a5d42942a56 \
     --hash=sha256:fb3e67dd64122561724c48ad0366ac9e8c16e638b63bf7d85de03bf3fdbf06c3
     # via pyinstaller
-pynanoinstantmeshes==0.0.3 \
+pynanoinstantmeshes==0.0.3 ; platform_machine != 'x86_64' or sys_platform != 'darwin' \
     --hash=sha256:b6792ee77a8bf1c86689157bb7ed1c9ce3d8f6d5e2a4dd94d792d60e9ca7a528 \
     --hash=sha256:bbdc75f30563284771487ff080073a766f5f8300b653036e02eb9e864a4975b4 \
     --hash=sha256:d827eba612753a4bad6e8f644b8cc6c195e47f4afc6936823c0be5c47bb3c23f \
     --hash=sha256:e5618369dcfe79c2955e1c53d2443f272557fca5c9e9c76a6e23799a543c327b
+    # via atlas-toolkit
+pynanoinstantmeshes @ https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-3/pynanoinstantmeshes-0.0.3%2Batlas.2-cp312-abi3-macosx_15_0_x86_64.whl ; platform_machine == 'x86_64' and sys_platform == 'darwin' \
+    --hash=sha256:862e334c501b134e00235409aa798af1b0da09b25779914f8e86f42c85ff8230
     # via atlas-toolkit
 pyopengl==3.1.10 \
     --hash=sha256:794a943daced39300879e4e47bd94525280685f42dbb5a998d336cfff151d74f \

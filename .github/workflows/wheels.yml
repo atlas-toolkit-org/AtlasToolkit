@@ -1,0 +1,135 @@
+# The Intel Mac wheel of pynanoinstantmeshes, which upstream does not publish (its wheel CI runs on Apple Silicon only).
+# Built here from upstream's source, proven to be the 0.0.3 uv.lock pins (PyPI's sdist itself cannot build: it lacks
+# files its bundled TBB needs; packaging/wheels/pynim.py says more), plus Atlas's reviewed fixes (packaging/wheels/*.patch,
+# so the version reads 0.0.3+atlas.N), with the build tools of its release, checked, run with Atlas's own calls,
+# stressed so that no call can hang, and attested. A person publishes it once as the pre-release wheels-N, which
+# [tool.uv.sources] in pyproject.toml names; that file is never replaced, because uv.lock pins its hash
+# (docs/BUILDING.md). Runs when this workflow or packaging/wheels/ changes in a pull request, and by hand:
+# gh workflow run wheels.yml --ref <branch>
+name: wheels
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/wheels.yml", "packaging/wheels/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: wheels-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pynim-macos-x86_64:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write          # the build-provenance attestation, and nothing else
+      attestations: write
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+      # The policy floor only matters if a CMake 4 ever slips in: the bundled TBB's cmake_minimum_required is older
+      CMAKE_ARGS: "-DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
+      OUT: build/qa/wheels
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: The runner is an Intel Mac
+        run: |
+          sw_vers
+          clang++ --version
+          test "$(uname -m)" = x86_64
+      - name: Upstream's source, every file the same as the sdist uv.lock pins (its checksum checked), then Atlas's patches
+        run: uv run --no-project --python 3.12 packaging/wheels/pynim.py source "$OUT"
+      # The package asks for scikit-build-core 0.4 behaviour, which cannot pin CMake: so its pinned CMake and Ninja go first
+      # on PATH, where it finds them (the runner's own CMake is 4.x)
+      - name: CMake 3.31 and Ninja of its release, hash-checked, first on PATH
+        run: |
+          uv venv "$OUT/tools" --python 3.12
+          uv pip install --python "$OUT/tools/bin/python" --require-hashes -r packaging/wheels/build-constraints.txt
+          echo "$PWD/$OUT/tools/bin" >> "$GITHUB_PATH"
+      - name: The wheel, on Python 3.12 (numpy<2 at build time) with hash-checked build tools of its release
+        run: |
+          set -o pipefail
+          cmake --version | head -1 && ninja --version
+          uv build --wheel --python 3.12 --require-hashes --build-constraints packaging/wheels/build-constraints.txt \
+            --out-dir "$OUT/dist" "$OUT/src" 2>&1 | tee "$OUT/build.log"
+      - name: One x86_64 slice, macOS 15 at most, only system libraries
+        run: uv run --no-project --python 3.12 packaging/wheels/pynim.py inspect "$OUT"/dist/*.whl
+      - name: Atlas's own calls, twice each, on Python 3.12 and 3.14 with the numpy uv.lock pins
+        run: |
+          numpy=$(uv run --no-project --python 3.12 python -c "import tomllib; print(next(p['version'] for p in tomllib.load(open('uv.lock', 'rb'))['package'] if p['name'] == 'numpy'))")
+          echo "NUMPY=$numpy" >> "$GITHUB_ENV"
+          wheel=$(ls "$OUT"/dist/*.whl)
+          for py in 3.12 3.14; do
+            uv run --no-project --isolated --python "$py" --with "numpy==$numpy" --with "$wheel" packaging/wheels/pynim.py smoke
+          done
+      # The hang pynim-optimizer-wakeup.patch fixes stopped a whole test run on this runner, at random: 6000 calls, four
+      # processes at once, so a busy machine's timing is part of the test
+      - name: No call hangs, in 6000 with four processes at once
+        run: |
+          uv run --no-project --isolated --python 3.12 --with "numpy==$NUMPY" --with "$(ls "$OUT"/dist/*.whl)" \
+            packaging/wheels/pynim.py stress
+      - name: Build provenance, so anyone can check where the binary came from
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.OUT }}/dist/*.whl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pynim-macos-x86_64
+          path: |
+            ${{ env.OUT }}/dist/*.whl
+            ${{ env.OUT }}/build.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  # What the app ships, under a long stress and many process ends: on Intel Macs the pinned file itself (the one on
+  # wheels-N: a new build's bytes differ), elsewhere upstream's PyPI wheel. Those have the same optimizer code without the
+  # patch, so a hang there is a warning with where it waits, not a failure (docs/dev/multi-os-port.md)
+  shipped:
+    name: shipped (${{ matrix.os }}, ${{ matrix.wheel }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, wheel: pinned }
+          - { os: macos-15, wheel: pypi }
+          - { os: ubuntu-24.04, wheel: pypi }
+          - { os: windows-2025, wheel: pypi }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: No call hangs and every process ends (30000 calls in four processes, then 200 short ones), on Python 3.14
+        shell: bash
+        env:
+          WHEEL: ${{ matrix.wheel }}
+        run: |
+          set -- $(uv run --no-project --python 3.14 python -c "
+          import tomllib
+          lock = tomllib.load(open('uv.lock', 'rb'))['package']
+          numpy = next(p['version'] for p in lock if p['name'] == 'numpy')
+          pypi = next(p['version'] for p in lock if p['name'] == 'pynanoinstantmeshes' and 'registry' in p['source'])
+          pinned = tomllib.load(open('pyproject.toml', 'rb'))['tool']['uv']['sources']['pynanoinstantmeshes'][0]['url']
+          print(numpy, pypi, pinned)" | tr -d '\r')
+          if [ "$WHEEL" = pinned ]; then wheel=$3; else wheel="pynanoinstantmeshes==$2"; fi
+          numpy=$1
+          echo "numpy $numpy, $wheel"
+          stress() {
+            uv run --no-project --isolated --python 3.14 --with "numpy==$numpy" --with "$wheel" packaging/wheels/pynim.py stress "$@"
+          }
+          status=0
+          stress --rounds 2500 || status=1
+          stress --rounds 10 --batches 50 || status=1
+          if [ "$status" = 1 ] && [ "$WHEEL" = pypi ]; then
+            echo "::warning title=Upstream's pynanoinstantmeshes hung on $RUNNER_OS::The log says whether a call or a process's end hung, and where it waits. The app ships this wheel unpatched here."
+            status=0
+          fi
+          exit $status

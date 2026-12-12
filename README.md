@@ -49,10 +49,11 @@ the same packages from source, see [Building](docs/BUILDING.md) and [Packaging](
 |---|---|---|
 | **Windows** 10 or 11, 64-bit | Setup `.exe` | [Install on Windows](docs/install/windows.md) |
 | **Linux** x86-64, glibc 2.34 or later | `.deb`, `.rpm` or `.AppImage` | [Install on Linux](docs/install/linux.md) |
-| **macOS** 15 or later, Apple Silicon (preview) | `.dmg` | [Install on macOS](docs/install/macos.md) |
+| **macOS** 15 or later, Apple Silicon or Intel (preview) | `.dmg` | [Install on macOS](docs/install/macos.md) |
 
 The packages aren't code-signed yet, so Windows and macOS warn on first start; the guides show how to continue. The Mac
-build passes automated tests and has been used by hand on a remote Mac, but not yet drawn on a Mac's own GPU.
+builds pass automated tests, and the Apple Silicon one has been used by hand on a remote Mac, but neither has yet drawn on
+a Mac's own GPU. Intel Macs have no depth environment.
 [Platforms](docs/PLATFORMS.md) says how far each system has been tested.
 
 Almost everything works out of the box. Two optional extras unlock more: [Blender](https://www.blender.org/) 4.2 or

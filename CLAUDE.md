@@ -94,6 +94,7 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
   `atlas_toolkit.devpaths`, which reads `dev.local.toml` (gitignored; copy `dev.local.example.toml`) or the
   `ATLAS_STUDIO_WORKSPACE` / `ATLAS_DESIGN_DIR` variables. Tests that need them skip without them. Platform
   specifics go behind `sys.platform` checks: the app targets Windows x64, Linux x86-64 and macOS 15+ on Apple Silicon
+  and Intel (one DMG each; Intel has no depth environment and its own `pynanoinstantmeshes` wheel, `wheels.yml`)
   (`docs/dev/multi-os-port.md`), and `test_portability` catches on Windows what would break elsewhere.
 - **A tool that needs a solid input declares `needs="solid"`** (or `"manifold"`), runs `geom.repair.tidy_input` on its
   input and raises `geom.repair.needs_repair(...)` when it still fails, so the user is told what is wrong and offered the

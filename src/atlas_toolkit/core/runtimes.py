@@ -73,6 +73,8 @@ class Runtime:
 #   check(model, image, observer) -> (ok, info, lines)    remove(release, models) -> (MB freed, removed)
 #   status() -> {python, ours, stamp, folder, update, busy}    tidy()    detect() -> what hardware it found
 #   default_model() -> the model Check runs (or None)
+#   Optional: unavailable() -> why this computer cannot install it at all, or "" (no build for its OS or processor, as
+#   the depth environment on an Intel Mac); then plan() refuses with that reason, and every place below says it
 INSTALLER_API = ("builds", "plan", "install", "check", "remove", "status", "tidy", "detect", "default_model")
 
 RUNTIMES: dict[str, Runtime] = {
@@ -256,6 +258,23 @@ def check_helper(exe, stem: str, protocol: int | None = None) -> str:
     return line
 
 
+def unavailable(key: str) -> str:
+    """Why runtime `key`'s installer cannot install it on this computer, or "" (its optional `unavailable`)."""
+    rt = RUNTIMES.get(key)
+    if rt is None or not rt.installer:
+        return ""
+    try:
+        why = getattr(rt.installer_module(), "unavailable", None)
+        return why() if why else ""
+    except Exception:
+        return ""
+
+
+def hint(rt: Runtime) -> str:
+    """How to get `rt` working here: its hint, or why it cannot be installed on this computer."""
+    return unavailable(rt.key) or rt.hint
+
+
 def find(key: str) -> Path | None:
     """The program for runtime `key`, or None. Never raises: a broken finder counts as "not found"."""
     try:
@@ -288,5 +307,5 @@ def describe(tool) -> list[str]:
         if rt is None:
             continue
         p = find(k)
-        out.append(f"{rt.label} {rt.need}: {p if p else 'not found. ' + rt.hint}".strip())
+        out.append(f"{rt.label} {rt.need}: {p if p else 'not found. ' + hint(rt)}".strip())
     return out

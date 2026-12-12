@@ -1,5 +1,5 @@
 {
-  "_comment": "The depth environment the app installs (geom/depth_runtime.py): every version pinned, uv checked by SHA-256. Changing a pin is a deliberate edit: bump revision (installed environments then offer Update), and prove it with scripts/dev/depth_install_test.py on each OS. Sizes are measured estimates in MB, used for the disk check, the time estimate and the progress bar. Builds are tried in order; the first whose card and driver limits fit is chosen, otherwise the CPU build.",
+  "_comment": "The depth environment the app installs (geom/depth_runtime.py): every version pinned, uv checked by SHA-256. Changing a pin is a deliberate edit: bump revision (installed environments then offer Update), and prove it with scripts/dev/depth_install_test.py on each OS. Sizes are measured estimates in MB, used for the disk check, the time estimate and the progress bar. Builds are tried in order; the first whose card and driver limits fit is chosen, otherwise the CPU build. A build that lists machines installs only on those processors: PyTorch has made nothing for Intel Macs since 2.2.",
   "revision": 1,
   "python": "3.13",
   "python_full": "3.13.18",
@@ -69,6 +69,7 @@
       "about": "PyTorch for macOS. The depth models run on the CPU (Apple's GPU only on request: ATLAS_DEPTH_DEVICE=mps, untested).",
       "index": "",
       "platforms": ["darwin"],
+      "machines": ["arm64"],
       "gpu": false,
       "download": {"darwin": 130},
       "installed": {"darwin": 530}

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -95,11 +96,21 @@ def package_linux(ver: str, only: str | None) -> list[Path]:
     return made + ([package_appimage(ver)] if only in (None, "appimage") else [])
 
 
+def mac_arch() -> str:
+    """arm64 or x86_64: the build's, which is the running Python's (x86_64 under Rosetta)."""
+    machine = platform.machine().lower()
+    return "arm64" if machine in ("arm64", "aarch64") else machine
+
+
+def dmg_name(ver: str, arch: str) -> str:
+    return f"AtlasToolkit-{ver}-macos-{arch}.dmg"       # one per architecture (scripts/release_notes.py INSTALLERS)
+
+
 def package_macos(ver: str) -> list[Path]:
     app = DIST / "Atlas Toolkit.app"
     if not app.is_dir():
         sys.exit(f"no build at {app}: run scripts/build.py first")
-    target = OUT / f"AtlasToolkit-{ver}-macos-arm64.dmg"
+    target = OUT / dmg_name(ver, mac_arch())
     subprocess.run([sys.executable, "-m", "dmgbuild", "-s", str(ROOT / "packaging" / "macos" / "dmg_settings.py"), "-D", f"app={app}",
                     "Atlas Toolkit", str(target)], check=True)
     return [target]

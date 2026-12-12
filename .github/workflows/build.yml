@@ -126,8 +126,8 @@ jobs:
           path: |
             native/_deps
             native/build
-          key: native-${{ runner.os }}-${{ hashFiles('native/**') }}
-          restore-keys: native-${{ runner.os }}-
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/**') }}
+          restore-keys: native-${{ runner.os }}-${{ runner.arch }}-
       - name: Freeze as a folder, self-test --strict, audit, frozen checks
         run: .venv\Scripts\python scripts\build.py --skip-tests --onedir
       - name: The 3D view with no GPU, as Qt falls back to its bundled renderer
@@ -151,9 +151,19 @@ jobs:
           retention-days: 3
           compression-level: 0
 
+  # One .app and disk image per kind of Mac: numpy, SciPy, Rasterio and the rest ship one wheel per processor, so a
+  # universal build would mean fusing every one of them and twice the size. Intel runs on the last x86_64 image GitHub
+  # offers (until fall 2027); without PyTorch there, its depth step proves the app's refusal instead (docs/PLATFORMS.md).
   macos:
-    runs-on: macos-15
-    timeout-minutes: ${{ inputs.depth && 75 || 45 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+    name: macos (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.arch == 'x86_64' && 60 || inputs.depth && 75 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -164,22 +174,50 @@ jobs:
           path: |
             native/_deps
             native/build
-          key: native-${{ runner.os }}-${{ hashFiles('native/**') }}
-          restore-keys: native-${{ runner.os }}-
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/**') }}
+          restore-keys: native-${{ runner.os }}-${{ runner.arch }}-
       - name: Freeze the .app, self-test --strict, audit, frozen checks
         run: .venv/bin/python scripts/build.py --skip-tests
+      - name: Every file of the app has ${{ matrix.arch }} code (the runner is what it says)
+        run: .venv/bin/python scripts/audit_bundle.py "dist/Atlas Toolkit.app" --arch ${{ matrix.arch }}
       - name: The 3D view on Cocoa (soft, the runner has no GPU)
         run: .venv/bin/python scripts/check_frozen_gui.py --exe "dist/Atlas Toolkit.app/Contents/MacOS/Atlas Toolkit" --soft
       - name: The disk image
         run: .venv/bin/python scripts/package.py --skip-build
       - name: Mount, install, prove, uninstall (soft 3D view, the runner has no GPU)
         run: .venv/bin/python scripts/install_test.py dist/installers/*.dmg --soft-gl
-      - name: The depth environment, installed for real from the frozen app (releases)
+      - name: The depth environment, installed for real from the frozen app (releases; Intel proves the refusal)
         if: inputs.depth
         run: .venv/bin/python scripts/dev/depth_install_test.py --app "dist/Atlas Toolkit.app/Contents/MacOS/Atlas Toolkit"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installers-macos
+          name: installers-macos-${{ matrix.arch }}
           path: dist/installers/*
           retention-days: 3
           compression-level: 0
+
+  # The Intel disk image on an Apple silicon Mac. The install guide says it runs there, through Rosetta, more slowly and
+  # without the depth environment, whose refusal then points to the Apple silicon build: proved here, nothing assumed
+  macos-rosetta:
+    needs: macos
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --locked --all-extras
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-macos-x86_64
+          path: dist/installers
+      - name: An Apple silicon Mac whose Rosetta runs Intel code
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(arch -x86_64 /usr/bin/uname -m)" = x86_64
+      - name: Mount, install, prove, uninstall, all through Rosetta (soft 3D view, the runner has no GPU)
+        run: .venv/bin/python scripts/install_test.py dist/installers/*-macos-x86_64.dmg --soft-gl
+      - name: The depth environment is refused, naming Rosetta and the Apple silicon build
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/installers/*-macos-x86_64.dmg
+          .venv/bin/python scripts/dev/depth_install_test.py --app "$RUNNER_TEMP/dmg/Atlas Toolkit.app/Contents/MacOS/Atlas Toolkit"
+          hdiutil detach "$RUNNER_TEMP/dmg"

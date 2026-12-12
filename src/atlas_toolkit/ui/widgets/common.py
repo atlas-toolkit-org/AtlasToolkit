@@ -386,7 +386,8 @@ class RuntimeNotice(QFrame):
         super().__init__()
         self.setObjectName("warnBanner")
         self.runtime, self.settings = runtime, settings
-        text = QLabel(f"{runtime.label} {runtime.need} was not found. {runtime.hint}" if not compact else
+        from ...core import runtimes
+        text = QLabel(f"{runtime.label} {runtime.need} was not found. {runtimes.hint(runtime)}" if not compact else
                       f"{runtime.label} {runtime.need} was not found on this computer, so this step cannot run yet.")
         text.setWordWrap(True)
         locate = QPushButton(f"Locate {runtime.label}…" if not compact else "Locate…")

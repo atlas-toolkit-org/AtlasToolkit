@@ -45,12 +45,10 @@ jobs:
           pattern: installers-*
           path: installers
           merge-multiple: true
-      - name: Every installer is here, or there is no draft
+      - name: Every installer is here (the list in scripts/release_notes.py), or there is no draft
         run: |
-          version=${GITHUB_REF_NAME#v}
-          for name in "AtlasToolkit-$version-windows-x64-setup.exe" "atlas-toolkit_${version}_amd64.deb" \
-                      "atlas-toolkit-$version-1.x86_64.rpm" "AtlasToolkit-$version-linux-x86_64.AppImage" \
-                      "AtlasToolkit-$version-macos-arm64.dmg"; do
+          names=$(python3 scripts/release_notes.py --installers "$GITHUB_REF_NAME")
+          for name in $names; do
             test -f "installers/$name" || { echo "missing: $name"; exit 1; }
           done
           (cd installers && sha256sum -- * > SHA256SUMS.txt)

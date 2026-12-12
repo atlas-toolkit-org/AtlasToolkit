@@ -1,16 +1,22 @@
 # Installing Atlas Toolkit on macOS
 
-Needs macOS 15 or later on Apple Silicon (M1 or newer). Intel Macs are not supported.
+Needs macOS 15 or later, on Apple Silicon (M1 or newer) or, from 2.6.3, on an Intel Mac. There is one disk image for
+each: to see which Mac you have, open the Apple menu › **About This Mac**. **Chip: Apple M…** is Apple Silicon;
+**Processor: … Intel …** is an Intel Mac.
 
-**How far this has been tested:** every release is built and tested automatically on GitHub's Mac machines, and 2.3.1 was used by hand on a remote Mac mini M4 (macOS 15): it installs, the drawing tools render, the 3D preview draws, and the depth environment installs and runs Photo Hatching on the CPU. That Mac was used remotely, without its full GPU, so 3D drawing on a Mac's own GPU, Retina scaling and trackpad gestures have not been seen working yet. [docs/PLATFORMS.md](../PLATFORMS.md) lists what is proven.
+**How far this has been tested:** every release is built and tested automatically on GitHub's Mac machines, Apple Silicon and Intel, and 2.3.1 was used by hand on a remote Mac mini M4 (macOS 15): it installs, the drawing tools render, the 3D preview draws, and the depth environment installs and runs Photo Hatching on the CPU. That Mac was used remotely, without its full GPU, so 3D drawing on a Mac's own GPU, Retina scaling and trackpad gestures have not been seen working yet. Nobody has used the Intel version on a real Intel Mac yet. [docs/PLATFORMS.md](../PLATFORMS.md) lists what is proven.
 
 Download the disk image from [atlas-toolkit.org/download](https://atlas-toolkit.org/download/) or from the
 [latest release](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/latest) on GitHub. The current version is
-**2.6.2**:
+**2.6.3**:
 
-| File |
-|---|
-| [`AtlasToolkit-2.6.2-macos-arm64.dmg`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.2/AtlasToolkit-2.6.2-macos-arm64.dmg) |
+| Mac | File |
+|---|---|
+| Apple Silicon | [`AtlasToolkit-2.6.3-macos-arm64.dmg`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.3/AtlasToolkit-2.6.3-macos-arm64.dmg) |
+| Intel (from 2.6.3) | [`AtlasToolkit-2.6.3-macos-x86_64.dmg`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.3/AtlasToolkit-2.6.3-macos-x86_64.dmg) |
+
+Take the one for your Mac. An Intel Mac cannot run the Apple Silicon version. The Intel version does run on Apple
+Silicon, through Rosetta, but more slowly and without the depth environment.
 
 Later versions keep these names with a new number. Each release also lists `SHA256SUMS.txt`, the checksum of
 every file.
@@ -20,14 +26,14 @@ every file.
 Optional, but it proves the file arrived whole and unchanged. In Terminal, in the folder of the download, with `SHA256SUMS.txt` beside it:
 
 ```bash
-grep macos-arm64.dmg SHA256SUMS.txt | shasum -a 256 -c -
+grep macos-arm64.dmg SHA256SUMS.txt | shasum -a 256 -c -     # on an Intel Mac: macos-x86_64.dmg
 ```
 
 It prints `OK` when the file matches.
 
 ## Install
 
-1. Open `AtlasToolkit-2.6.2-macos-arm64.dmg`.
+1. Open the disk image (`AtlasToolkit-2.6.3-macos-arm64.dmg`, or `…-macos-x86_64.dmg` on an Intel Mac).
 2. Drag **Atlas Toolkit** onto **Applications**.
 3. Eject the disk image.
 
@@ -84,6 +90,8 @@ The app's **Setup › Components** page can remove the depth environment for you
 Most tools need nothing else. A few use programs Atlas Toolkit doesn't include: Melt needs Blender, and Photo Hatching's depth models need the depth environment. The app's **Setup › Components** page shows what it found and how to add the rest; the depth environment installs from there with one button (**Install…**), with no Python of your own, and shows the download size, disk space and time before it starts.
 
 Depth estimation runs on the CPU by default on a Mac, with all three depth models; their weights download at the first render. To try the Mac's GPU, start the app from a terminal with `ATLAS_DEPTH_DEVICE=mps`. That has not been tried on real hardware yet.
+
+**On an Intel Mac:** the depth environment cannot be installed. It runs on PyTorch, which has not been made for Intel Macs since 2024, and **Setup › Components** says so instead of offering Install. Photo Hatching still draws with depth, from a depth-map file you give it or a rough depth from the photo's tones. Melt works with Blender 4.2 up to 4.5 LTS, the last Blender made for Intel Macs (Blender 5 is for Apple Silicon only). Everything else is the same as on Apple Silicon, only slower on the heavier 3D tools.
 
 ## Troubleshooting
 

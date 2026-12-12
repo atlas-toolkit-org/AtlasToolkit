@@ -284,7 +284,7 @@ def run(t, args) -> int:
     lacking = runtimes.missing(t, values)
     if lacking:
         for rt in lacking:
-            print(f"{t.name} needs {rt.label} {rt.need}, which was not found. {rt.hint}"
+            print(f"{t.name} needs {rt.label} {rt.need}, which was not found. {runtimes.hint(rt)}"
                   + (f" Or set {rt.env} to the program." if rt.env else ""), file=sys.stderr)
         return 2
     paths = []

@@ -3,17 +3,19 @@
 audit_bundle.py - Would this build run on the systems it promises, and is everything in it? Reads the built folder or .app
 without starting anything, so a problem shows on the build machine and not on somebody else's.
 
-    python scripts/audit_bundle.py PATH [--report FILE]
+    python scripts/audit_bundle.py PATH [--report FILE] [--arch arm64|x86_64]
 
 Every OS: the four helpers, their notices, the app's LICENSE and the GPL source archive are there, the helpers can be
 executed, and libigl's copyleft and Triangle modules are not in the bundle.
 Linux: no file needs a glibc newer than the floor, helpers need no bundled C++ runtime, and the libraries Mesa needs from
-the system are not in the bundle. macOS: every file runs on Apple Silicon and on the minimum macOS, and the signature is
-valid. Standard library only; it uses objdump on Linux, and vtool, lipo and codesign on macOS.
+the system are not in the bundle. macOS: every file has code for the build's architecture (arm64 or x86_64: --arch,
+by default the running Python's) and runs on the minimum macOS, and the signature is valid. Standard library only; it
+uses objdump on Linux, and vtool, lipo and codesign on macOS.
 """
 from __future__ import annotations
 
 import argparse
+import platform
 import re
 import shutil
 import subprocess
@@ -35,6 +37,11 @@ MARKED_TOO_HIGH_UPSTREAM = ("/PySide6/", "/shiboken6/")
 
 def run(*args: str) -> str:
     return subprocess.run(args, capture_output=True, text=True, errors="replace").stdout
+
+
+def mac_arch() -> str:
+    machine = platform.machine().lower()
+    return "arm64" if machine in ("arm64", "aarch64") else "x86_64" if machine in ("x86_64", "amd64") else machine
 
 
 def version_tuple(text: str) -> tuple:
@@ -98,12 +105,15 @@ class Audit:
         libraries = sorted(p.name for p in elf if p.parent.name == "_internal" and p.name.startswith("lib"))
         self.say(f"system libraries bundled ({len(libraries)}): {' '.join(libraries)}")
 
-    def macos(self) -> None:
+    def macos(self, arch: str) -> None:
         macho = [p for p in self.files if p.open("rb").read(4) in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")]
-        highest, upstream = (0, 0), 0
+        highest, upstream, fat = (0, 0), 0, 0
+        kind = {"arm64": "Apple Silicon", "x86_64": "Intel"}.get(arch, arch)
         for path in macho:
-            if "arm64" not in run("lipo", "-archs", str(path)).split():
-                self.problem(f"has no Apple Silicon code: {self.rel(path)}")
+            archs = run("lipo", "-archs", str(path)).split()
+            fat += len(archs) > 1
+            if arch not in archs:
+                self.problem(f"has no {kind} ({arch}) code: {self.rel(path)}")
             match = re.search(r"minos\s+([0-9]+\.[0-9]+)", run("vtool", "-show-build", str(path)))
             if match:
                 found = version_tuple(match.group(1))
@@ -113,8 +123,9 @@ class Audit:
                         upstream += 1
                     else:
                         self.problem(f"needs macOS {match.group(1)}, above the floor: {self.rel(path)}")
-        self.say(f"Mach-O files: {len(macho)}; highest minimum macOS: {'.'.join(map(str, highest))}, "
-                 f"{upstream} of them PySide6 libraries marked above the floor upstream")
+        self.say(f"Mach-O files: {len(macho)}, all with {arch} code ({fat} carry other architectures too); highest "
+                 f"minimum macOS: {'.'.join(map(str, highest))}, {upstream} of them PySide6 libraries marked above the "
+                 f"floor upstream")
         if self.root.suffix == ".app":
             done = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(self.root)], capture_output=True, text=True)
             if done.returncode:
@@ -127,13 +138,15 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("path", type=Path)
     ap.add_argument("--report", type=Path)
+    ap.add_argument("--arch", default=mac_arch(), choices=("arm64", "x86_64"),
+                    help="macOS: the architecture every file must have (default: the running Python's)")
     a = ap.parse_args()
     if not a.path.is_dir():
         sys.exit(f"not a folder or an app: {a.path} (a one-file build cannot be audited: build with --onedir)")
     audit = Audit(a.path)
     audit.common(sys.platform == "win32")
     if sys.platform == "darwin":
-        audit.macos()
+        audit.macos(a.arch)
     elif sys.platform != "win32":
         audit.linux()
     audit.say(f"{'clean' if not audit.problems else str(len(audit.problems)) + ' problem(s)'}: {a.path.name}")

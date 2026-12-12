@@ -18,12 +18,16 @@ or changed. The chain, each step reported ok / FAIL:
   5. Photo Hatching on a generated photo with depth from the model: the drawing exists and is signed
   6. installing over itself swaps the environment (skipped by --no-reinstall)
   7. components remove depth --models: nothing left
+On an Intel Mac, where PyTorch makes nothing, it proves the refusal instead: components list and install say why, the
+install exits refused, nothing is downloaded, and a drawing that asks for the model's depth says why too. So it does for
+the Intel build on an Apple silicon Mac (through Rosetta), whose reason names the Apple silicon build instead.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import platform
 import re
 import shutil
 import struct
@@ -38,7 +42,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "src" / "atlas_toolkit" / "geom" / "depth_runtime.json").read_text(encoding="utf-8"))
 OS = "win32" if sys.platform == "win32" else "darwin" if sys.platform == "darwin" else "linux"
+INTEL_MAC = OS == "darwin" and platform.machine().lower() == "x86_64"     # no PyTorch: the app must refuse, clearly
+EXIT_REFUSED = 2                                                            # core/components.py
 results: list = []
+
+
+class _Done(Exception):
+    """The refusal path ran in place of the install chain."""
 
 
 def say(ok: bool, text: str) -> bool:
@@ -107,6 +117,34 @@ def wheel_exists(build: str) -> tuple[bool, str]:
     return bool(found), found[0] if found else f"no {want.pattern} on {b['index'] or 'PyPI'}"
 
 
+def refusal(app: list, source: bool) -> str:
+    """What the app's reason must name where it cannot have the depth environment, or "" where it can: an Intel Mac, or
+    the Intel build on an Apple silicon Mac, which runs through Rosetta (this script itself runs natively there)."""
+    if INTEL_MAC:
+        return "Intel Macs"
+    if OS == "darwin" and not source and platform.machine().lower() == "arm64":
+        archs = subprocess.run(["lipo", "-archs", app[0]], capture_output=True, text=True).stdout.split()
+        if archs == ["x86_64"]:
+            return "Rosetta"
+    return ""
+
+
+def refused(app: list, env: dict, work: Path, home: Path, why: str) -> None:
+    """No depth environment here, and every way in says why (naming `why`) without starting anything."""
+    print("--- 1. what this computer has", flush=True)
+    code, out = run([*app, "components", "list"], env, 120)
+    say(code == 0 and "not available here:" in out and why in out, "components list says why there is no depth environment")
+    print("--- 2. install is refused before anything is downloaded", flush=True)
+    code, out = run([*app, "components", "install", "depth", "--yes"], env, 300)
+    say(code == EXIT_REFUSED and "Not available here" in out and why in out, "the install is refused, with the reason")
+    runtime = home / "runtime"
+    say(not runtime.exists() or not any(runtime.iterdir()), f"nothing was downloaded into {runtime}")
+    print("--- 3. a drawing that asks for the model's depth says why", flush=True)
+    code, out = run([*app, "run", "dpt-hatching", photo(work / "sphere.png"), "--depth-source", "model",
+                     "--out-dir", work / "drawn"], env, 600)
+    say(code != 0 and why in out, "Photo Hatching names the reason")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     how = ap.add_mutually_exclusive_group(required=True)
@@ -131,6 +169,10 @@ def main() -> int:
     python = target / ("Scripts/python.exe" if OS == "win32" else "bin/python")
     model = LOCK["model"]["key"]
     try:
+        why = refusal(app, a.source)
+        if why:
+            refused(app, env, work, home, why)
+            raise _Done
         print("--- 1. what this computer has", flush=True)
         code, out = run([*app, "components", "list"], env, 120)
         say(code == 0 and "would install" in out, "components list names a build for this computer")
@@ -191,6 +233,8 @@ def main() -> int:
         left = [p for p in (target, target.with_name("ml-runtime-base"), target.with_name("ml-runtime.partial"))
                 if p.exists()]
         say(code == 0 and not left, f"nothing left{': ' + ', '.join(map(str, left)) if left else ''}")
+    except _Done:
+        pass
     except subprocess.TimeoutExpired as e:
         say(False, f"timed out: {e.cmd}")
     finally:

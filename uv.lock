@@ -1,9 +1,14 @@
 version = 1
 revision = 5
 requires-python = ">=3.12, <3.15"
+resolution-markers = [
+    "platform_machine != 'x86_64' or sys_platform != 'darwin'",
+    "platform_machine == 'x86_64' and sys_platform == 'darwin'",
+]
 required-markers = [
     "platform_machine == 'AMD64' and sys_platform == 'win32'",
     "platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 
@@ -42,7 +47,8 @@ dependencies = [
     { name = "numpy" },
     { name = "pillow" },
     { name = "pydelatin" },
-    { name = "pynanoinstantmeshes" },
+    { name = "pynanoinstantmeshes", version = "0.0.3", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'" },
+    { name = "pynanoinstantmeshes", version = "0.0.3+atlas.2", source = { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-3/pynanoinstantmeshes-0.0.3%2Batlas.2-cp312-abi3-macosx_15_0_x86_64.whl" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
     { name = "pyopengl" },
     { name = "pyqtgraph" },
     { name = "pyside6-essentials" },
@@ -80,7 +86,8 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.0" },
     { name = "pillow", specifier = ">=10" },
     { name = "pydelatin", specifier = "==0.4.0" },
-    { name = "pynanoinstantmeshes", specifier = "==0.0.3" },
+    { name = "pynanoinstantmeshes", marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'", specifier = "==0.0.3" },
+    { name = "pynanoinstantmeshes", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'", url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-3/pynanoinstantmeshes-0.0.3%2Batlas.2-cp312-abi3-macosx_15_0_x86_64.whl" },
     { name = "pyopengl", specifier = ">=3.1.7" },
     { name = "pyqtgraph", specifier = ">=0.13.7" },
     { name = "pyside6-essentials", specifier = ">=6.7" },
@@ -576,11 +583,25 @@ wheels = [
 name = "pynanoinstantmeshes"
 version = "0.0.3"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "platform_machine != 'x86_64' or sys_platform != 'darwin'",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/a9/9c/3c36e62a8a600f2ae993f7dfa61a6d3e1dc45cff41d3a77c70e40f8657ab/pynanoinstantmeshes-0.0.3.tar.gz", hash = "sha256:d827eba612753a4bad6e8f644b8cc6c195e47f4afc6936823c0be5c47bb3c23f", size = 4778460, upload-time = "2025-01-03T09:05:44.247Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/13/b5/6b6c735a4da554dafa19c0f5df2c5aad936d947b88d609e52eb3e9ce7c12/pynanoinstantmeshes-0.0.3-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:e5618369dcfe79c2955e1c53d2443f272557fca5c9e9c76a6e23799a543c327b", size = 916851, upload-time = "2025-01-03T09:05:27.232Z" },
     { url = "https://files.pythonhosted.org/packages/68/27/af32f622a4a9222694a1a0d2f7ae7aa3a7aac3982f59f4adab497f80db6b/pynanoinstantmeshes-0.0.3-cp312-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:bbdc75f30563284771487ff080073a766f5f8300b653036e02eb9e864a4975b4", size = 1079001, upload-time = "2025-01-03T09:05:29.594Z" },
     { url = "https://files.pythonhosted.org/packages/05/e0/73edbf710342cc2ef29253cebe33725a91cec25282aa8b5bff522ace730c/pynanoinstantmeshes-0.0.3-cp312-abi3-win_amd64.whl", hash = "sha256:b6792ee77a8bf1c86689157bb7ed1c9ce3d8f6d5e2a4dd94d792d60e9ca7a528", size = 1000819, upload-time = "2025-01-03T09:05:31.942Z" },
+]
+
+[[package]]
+name = "pynanoinstantmeshes"
+version = "0.0.3+atlas.2"
+source = { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-3/pynanoinstantmeshes-0.0.3%2Batlas.2-cp312-abi3-macosx_15_0_x86_64.whl" }
+resolution-markers = [
+    "platform_machine == 'x86_64' and sys_platform == 'darwin'",
+]
+wheels = [
+    { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-3/pynanoinstantmeshes-0.0.3%2Batlas.2-cp312-abi3-macosx_15_0_x86_64.whl", hash = "sha256:862e334c501b134e00235409aa798af1b0da09b25779914f8e86f42c85ff8230" },
 ]
 
 [[package]]

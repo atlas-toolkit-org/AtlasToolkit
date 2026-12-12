@@ -273,23 +273,29 @@ class DepthRuntimeTests(unittest.TestCase):
         self.assertEqual(self.server.choose_device(torch, "nonsense"), "cuda")
 
     def test_the_installer_fits_the_system(self):
-        """A Mac gets PyPI's PyTorch (no CUDA builds exist for it) and never a CUDA choice; Windows and Linux get the
-        CUDA builds and the CPU one. The command line is one command, the same in every shell."""
+        """An Apple Silicon Mac gets PyPI's PyTorch (no CUDA builds exist for it) and never a CUDA choice; an Intel Mac
+        gets none (PyTorch makes none for it) and is told why; Windows and Linux get the CUDA builds and the CPU one. The
+        command line is one command, the same in every shell."""
         from atlas_toolkit.core import gpu
         from atlas_toolkit.geom import depth_runtime as dr
         rt = get_runtime("depth")
-        for platform in ("darwin", "win32", "linux"):
-            with patch.object(sys, "platform", platform):
+        for platform, machine in (("darwin", "arm64"), ("darwin", "x86_64"), ("win32", "x86_64"), ("linux", "x86_64")):
+            with patch.object(sys, "platform", platform), patch.object(dr, "machine", return_value=machine), \
+                    patch.object(dr, "translated", return_value=False):
                 keys = [k for k, _, _ in dr.builds()]
                 chosen = dr.choose(gpu.GpuReport("apple" if platform == "darwin" else "none")).build
+                why = dr.unavailable()
                 command = setup_commands(rt)
             self.assertNotIn("pushd", command)
             self.assertIn("components install depth", command)
-            if platform == "darwin":
-                self.assertEqual((keys, chosen), (["mac"], "mac"))
+            if (platform, machine) == ("darwin", "arm64"):
+                self.assertEqual((keys, chosen, why), (["mac"], "mac", ""))
                 self.assertEqual(dr.lock()["builds"]["mac"]["index"], "")
+            elif platform == "darwin":
+                self.assertEqual(keys, [])
+                self.assertIn("Intel Macs", why)
             else:
-                self.assertEqual((keys, chosen), (["cu130", "cu126", "cpu"], "cpu"))
+                self.assertEqual((keys, chosen, why), (["cu130", "cu126", "cpu"], "cpu", ""))
 
 
 if __name__ == "__main__":
