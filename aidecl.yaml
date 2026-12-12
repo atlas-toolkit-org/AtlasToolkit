@@ -18,7 +18,8 @@ ai_usage:
     assistants, since the project's first code: Claude Code (Anthropic) did about 80% of the AI-written work and
     Codex (OpenAI) about 20%. A human author, sci.co.plot, designs the app and directs every change: specifies it,
     reviews it, tests it, revises it, and decides what ships. Every change runs the full automated test suite on
-    Windows, macOS and Linux before it is merged. No images, video, audio or voices were generated with AI.
+    Windows, macOS and Linux before it is merged. No image, video, audio or voice generator was used: the logo and
+    the interface icons are simple vector drawings that the coding assistants wrote as code.
 
   tools:
     - name: Claude Code
@@ -32,6 +33,7 @@ ai_usage:
         - reviewing and improving the tools Codex implemented
         - build, packaging and CI scripts
         - documentation, the in-app Guide and release notes
+        - the logo and interface icons, drawn as code
     - name: Codex
       vendor: OpenAI
       type: agent
@@ -39,6 +41,7 @@ ai_usage:
       purpose:
         - implementing some of the tools
         - contributions to the documentation
+        - the logo and interface icons, drawn as code
 
   activities:
     - code_generation
@@ -80,14 +83,20 @@ ai_usage:
     - name: Documentation, in-app Guide and release notes
       ai_involvement: drafted with AI assistants, then edited by the author
       tools_used: [Claude Code, Codex]
-    - name: Images and drawings
-      ai_involvement: none
+    - name: Logo and interface icons
+      ai_involvement: drawn as code (vector paths and Qt drawing) by the coding assistants to the author's direction
+      tools_used: [Claude Code, Codex]
+      notes: No image-generating model was used.
+    - name: Drawings, renders and screenshots
+      ai_involvement: none from generative AI
       notes: >-
-        Every picture in the repository and the app is a drawing or render made by Atlas Toolkit's own tools from 3D
-        models, photographs and terrain data, or a screenshot of the app. None was made by a generative AI model.
+        The other pictures in the repository and the app are drawings or renders made by Atlas Toolkit's own tools
+        from 3D models, photographs and terrain data, or screenshots of the app.
 
   generated_content:
     synthetic_data_percent: 0
+    artifacts:
+      - the logo and interface icons, vector drawings written as code
 
 data_handling:
   data_classification: public

@@ -609,11 +609,11 @@ and Codex (OpenAI) about 20%: the code, tests, build and CI scripts, and drafts 
 own estimate, about 80% of the code is AI-generated, 15% AI-assisted and 5% written by hand.
 
 sci.co.plot designs the app, specifies, reviews, tests and revises every change, and decides what ships. Every change
-runs the full test suite on Windows, macOS and Linux before it is merged, and the whole history is public. No images,
-video, audio or voices were made with generative AI: every picture is drawn by the app's own tools or is a screenshot
-of it. The full, self-reported declaration is [aidecl.yaml](aidecl.yaml), in the
-[AI declaration](https://ai-declaration.org/) format; sci.co.plot is responsible for the parts made with AI as for the
-rest.
+runs the full test suite on Windows, macOS and Linux before it is merged, and the whole history is public. No image,
+video, audio or voice generator was used: the logo and interface icons are simple vector drawings that the coding
+assistants wrote as code, and the other pictures are drawn by the app's own tools or are screenshots of it. The full,
+self-reported declaration is [aidecl.yaml](aidecl.yaml), in the [AI declaration](https://ai-declaration.org/) format;
+sci.co.plot is responsible for the parts made with AI as for the rest.
 
 ## Licence
 
