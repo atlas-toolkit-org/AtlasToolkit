@@ -25,7 +25,7 @@ They are set by the libraries the app is built on, not chosen. `[tool.uv] requir
 | glibc 2.34 | `PySide6-Essentials` 6.12 on x86-64 |
 | No Linux arm64 | `pynanoinstantmeshes` 0.0.3 and `embreex` have no wheel for it |
 | No depth environment on Intel Macs | PyTorch has made nothing for Intel Macs since 2.2 (the environment pins 2.14). The app says so in Setup, on the command line and in Photo Hatching, and the photo tools use a depth-map file or a rough depth instead |
-| Intel Macs need Atlas's own `pynanoinstantmeshes` wheel | Upstream publishes none for them, and PyPI's 0.0.3 source can't be built (it lacks files its bundled TBB needs). `wheels.yml` builds it from upstream's matching commit, proves the source equal to the sdist file for file, applies one fix (a lost wake-up that could leave a call waiting for ever) and attests it. It lives on the pre-release `wheels-2`, pinned by hash in `uv.lock` |
+| Intel Macs need Atlas's own `pynanoinstantmeshes` wheel | Upstream publishes none for them, and PyPI's 0.0.3 source can't be built (it lacks files its bundled TBB needs). `wheels.yml` builds it from upstream's matching commit, proves the source equal to the sdist file for file, applies one fix (a lost wake-up that could leave a call waiting for ever) and attests it. It lives on the pre-release `wheels-3`, pinned by hash in `uv.lock` |
 | Python 3.12 to 3.14, from source | `requires-python` in `pyproject.toml`. Builds are frozen on 3.14 |
 
 ## What has been proven

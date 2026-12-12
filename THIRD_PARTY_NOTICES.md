@@ -31,7 +31,7 @@ pinned sources. The app's About › Credits tab lists the same components.
 | manifold3d | Apache-2.0 |
 | Rasterio | BSD-3-Clause; bundles GDAL (MIT) and PROJ (MIT) |
 | libigl (Python bindings) | MPL-2.0 |
-| Instant Meshes (PyNanoInstantMeshes) | BSD-3-Clause; the Intel Mac wheel, `0.0.3+atlas.1`, is built by Atlas from upstream's source with one fix, `packaging/wheels/pynim-optimizer-wakeup.patch` (`wheels.yml`, release `wheels-2`) |
+| Instant Meshes (PyNanoInstantMeshes) | BSD-3-Clause; the Intel Mac wheel, `0.0.3+atlas.2`, is built by Atlas from upstream's source with one fix, `packaging/wheels/pynim-optimizer-wakeup.patch` (`wheels.yml`, release `wheels-3`) |
 | rtree, embreex, PyOpenGL, Pillow | MIT / Apache-2.0 / BSD-style / HPND |
 | Python itself (CPython), bundled as a shared library | PSF-2.0 |
 | PyInstaller's bootloader, which starts the app | GPL-2.0-or-later, with an exception for bundled programs |

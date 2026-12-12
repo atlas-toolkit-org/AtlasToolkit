@@ -112,15 +112,23 @@ TBB's `cmake_minimum_required`.
 Decimate 4/4) on a subdivided icosahedron come out with exactly the vertex and face counts of the Windows wheel, and the
 same both times with `deterministic=True`, on 3.12 and 3.14.
 
-**A call could wait for ever, so the wheel carries a fix (`wheels-2`, `0.0.3+atlas.1`).** Once, on a busy Intel
+**A call could wait for ever, so the wheel carries a fix (`wheels-3`, `0.0.3+atlas.2`).** Once, on a busy Intel
 runner, `test_mesh_developable` sat for its whole 900 s at "Optimizing orientation field" (the run before took 5 s).
 Instant Meshes' optimizer works in its own thread, which waits on a condition variable for a flag. The calling thread
 set that flag (and `mRunning` in `shutdown`) without the lock the waiting thread checks it under, then notified: if
 the worker had just found the flag clear and was about to wait, the notice was lost and both threads waited for each
-other. `packaging/wheels/pynim-optimizer-wakeup.patch` sets the flags under the lock. The hang could not be made to
-happen again: 27,000 calls on Windows and 6000 on each Intel wheel, with and without the patch, all finished, so the
-diagnosis rests on reading the code. Every build now runs `pynim.py stress`, which samples a hung process's threads
-before killing it. The PyPI wheels for the other platforms have the same code, unpatched; none has hung yet.
+other. `packaging/wheels/pynim-optimizer-wakeup.patch` sets the flags under the lock. Every build now runs
+`pynim.py stress`, 6000 calls in four processes at once, which samples a hung process's threads before killing it.
+27,000 calls on Windows never hung, but the stress did hang an Intel build without the patch, after 5493 calls: its
+main thread waited in `Optimizer::wait()` and the optimizer's in `Optimizer::run()`, both on the condition variable,
+just as the reading says. The PyPI wheels for the other platforms have the same code, unpatched; none has hung yet.
+
+**The first patched wheel was not patched.** `pynim.py source` removes the checkout's `.git`, and in CI the source
+sits in `build/qa/`, inside Atlas's checkout. There `git apply` took the patch's paths as Atlas's, printed "Skipped
+patch" for both files and exited 0, so `wheels-2` (`0.0.3+atlas.1`) is upstream's code unchanged; its release notes say
+so. `pynim.py` now runs git with `GIT_CEILING_DIRECTORIES` at the source's parent, so it is a plain patch tool there,
+and proves each patch in (afterwards it no longer applies, and its reverse does). `test_packaging` rebuilds that layout
+from the patch's own before-images. The patched build, a few bytes larger, is `wheels-3`.
 
 **The CI traps it would have hit.** The native cache key named only the OS, so an Apple Silicon tree restored on an Intel
 runner would have left arm64 objects that Ninja saw as up to date: arm64 helpers in an Intel app ("Bad CPU type"). Keys

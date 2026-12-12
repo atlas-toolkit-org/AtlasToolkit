@@ -17,8 +17,8 @@ GitHub's Intel Mac machines beside the Apple Silicon one. Nobody has run it on a
   now takes the same steps with sums that do not; results elsewhere are the same to within 1e-15.
 - For developers: PyNanoInstantMeshes publishes no Intel Mac wheel, and its PyPI source can't be built, so
   `wheels.yml` builds one from upstream's matching commit (proven equal to the sdist, file for file), checks it, attests
-  it and keeps it on the pre-release `wheels-2`, pinned by hash in `uv.lock`. It carries one fix of Atlas's
-  (`0.0.3+atlas.1`): Instant Meshes' optimizer thread could miss its wake-up and leave a call waiting for ever, which
+  it and keeps it on the pre-release `wheels-3`, pinned by hash in `uv.lock`. It carries one fix of Atlas's
+  (`0.0.3+atlas.2`): Instant Meshes' optimizer thread could miss its wake-up and leave a call waiting for ever, which
   once stopped a test run, so every build now makes 6000 calls, four processes at once, and fails if one hangs. CI
   runs the suite, the freeze, the gates and the install test on `macos-15-intel` too. The native helpers build each
   Mac architecture in its own tree (`native/build.py --arch`), the native cache names the processor, the bundle audit
