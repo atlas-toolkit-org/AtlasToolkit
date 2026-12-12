@@ -112,6 +112,16 @@ TBB's `cmake_minimum_required`.
 Decimate 4/4) on a subdivided icosahedron come out with exactly the vertex and face counts of the Windows wheel, and the
 same both times with `deterministic=True`, on 3.12 and 3.14.
 
+**A call could wait for ever, so the wheel carries a fix (`wheels-2`, `0.0.3+atlas.1`).** Once, on a busy Intel
+runner, `test_mesh_developable` sat for its whole 900 s at "Optimizing orientation field" (the run before took 5 s).
+Instant Meshes' optimizer works in its own thread, which waits on a condition variable for a flag. The calling thread
+set that flag (and `mRunning` in `shutdown`) without the lock the waiting thread checks it under, then notified: if
+the worker had just found the flag clear and was about to wait, the notice was lost and both threads waited for each
+other. `packaging/wheels/pynim-optimizer-wakeup.patch` sets the flags under the lock. The hang could not be made to
+happen again: 27,000 calls on Windows and 6000 on each Intel wheel, with and without the patch, all finished, so the
+diagnosis rests on reading the code. Every build now runs `pynim.py stress`, which samples a hung process's threads
+before killing it. The PyPI wheels for the other platforms have the same code, unpatched; none has hung yet.
+
 **The CI traps it would have hit.** The native cache key named only the OS, so an Apple Silicon tree restored on an Intel
 runner would have left arm64 objects that Ninja saw as up to date: arm64 helpers in an Intel app ("Bad CPU type"). Keys
 name the processor now, and the macOS presets name the architecture (`macos-arm64`, `macos-x86_64`), each with its own

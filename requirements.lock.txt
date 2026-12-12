@@ -353,8 +353,8 @@ pynanoinstantmeshes==0.0.3 ; platform_machine != 'x86_64' or sys_platform != 'da
     --hash=sha256:d827eba612753a4bad6e8f644b8cc6c195e47f4afc6936823c0be5c47bb3c23f \
     --hash=sha256:e5618369dcfe79c2955e1c53d2443f272557fca5c9e9c76a6e23799a543c327b
     # via atlas-toolkit
-pynanoinstantmeshes @ https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-1/pynanoinstantmeshes-0.0.3-cp312-abi3-macosx_15_0_x86_64.whl ; platform_machine == 'x86_64' and sys_platform == 'darwin' \
-    --hash=sha256:dd876ea0f566da21319b1132d19f9f5073253a19cdb28854f3a69443b19b5615
+pynanoinstantmeshes @ https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-2/pynanoinstantmeshes-0.0.3%2Batlas.1-cp312-abi3-macosx_15_0_x86_64.whl ; platform_machine == 'x86_64' and sys_platform == 'darwin' \
+    --hash=sha256:6d67072da1b7720b0c5099e8c96c7ab8924c6b4096e5b030a38334bd3d888d17
     # via atlas-toolkit
 pyopengl==3.1.10 \
     --hash=sha256:794a943daced39300879e4e47bd94525280685f42dbb5a998d336cfff151d74f \

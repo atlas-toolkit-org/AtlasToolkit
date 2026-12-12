@@ -163,6 +163,11 @@ class Scripts(unittest.TestCase):
         ours = [p for p in lock if p["source"].get("url") == source["url"]]
         self.assertEqual(len(ours), 1)
         self.assertRegex(ours[0]["wheels"][0]["hash"], r"^sha256:[0-9a-f]{64}$")
+        local = re.search(r'(?m)^LOCAL = "(atlas\.\d+)"',
+                          (ROOT / "packaging" / "wheels" / "pynim.py").read_text(encoding="utf-8"))[1]
+        self.assertEqual(ours[0]["version"].partition("+")[2], local,
+                         "the pinned wheel is the build of today's patches: publish wheels.yml's build as the next "
+                         "wheels-N and pin it (docs/BUILDING.md)")
         self.assertEqual(len([p for p in lock if "sdist" in p]), 1, "PyPI's sdist stays pinned: the source is proven against it")
         workflow = (ROOT / ".github" / "workflows" / "wheels.yml").read_text(encoding="utf-8")
         self.assertIn("runs-on: macos-15-intel", workflow)

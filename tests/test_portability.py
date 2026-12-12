@@ -125,13 +125,23 @@ class RepositoryTests(unittest.TestCase):
             self.assertTrue(line.startswith("i/lf"), line)
 
     def test_lock_files_agree(self):
-        """requirements.lock.txt is exported from uv.lock: `python scripts/setup_env.py --lock` refreshes both."""
-        locked = {p["name"]: p.get("version") for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
-        pins = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)", (ROOT / "requirements.lock.txt").read_text(encoding="utf-8"), re.M)
+        """requirements.lock.txt is exported from uv.lock: `python scripts/setup_env.py --lock` refreshes both. A
+        package can be locked twice: from PyPI, and from a URL on one platform (pyproject's [tool.uv.sources])."""
+        packages = [p for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
+                    if "editable" not in p["source"]]                                        # all but the app itself
+        text = (ROOT / "requirements.lock.txt").read_text(encoding="utf-8")
+        pins = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)", text, re.M)
+        urls = re.findall(r"^([A-Za-z0-9_.-]+) @ (\S+)", text, re.M)
         self.assertGreater(len(pins), 20)
+        def fold(name):
+            return re.sub(r"[-_.]+", "-", name).lower()
+        from_pypi = {(p["name"], p["version"]) for p in packages if "registry" in p["source"]}
         for name, version in pins:
-            self.assertEqual(locked.get(re.sub(r"[-_.]+", "-", name).lower()), version, name)
-        self.assertEqual(len(pins), len(locked) - 1, "uv.lock has packages the export lacks")   # all but the app itself
+            self.assertIn((fold(name), version), from_pypi, name)
+        from_urls = {(p["name"], p["source"]["url"]) for p in packages if "url" in p["source"]}
+        for name, url in urls:
+            self.assertIn((fold(name), url), from_urls, name)
+        self.assertEqual(len(pins) + len(urls), len(packages), "uv.lock has packages the export lacks")
 
 
 class TestModuleTests(unittest.TestCase):

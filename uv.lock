@@ -48,7 +48,7 @@ dependencies = [
     { name = "pillow" },
     { name = "pydelatin" },
     { name = "pynanoinstantmeshes", version = "0.0.3", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'" },
-    { name = "pynanoinstantmeshes", version = "0.0.3", source = { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-1/pynanoinstantmeshes-0.0.3-cp312-abi3-macosx_15_0_x86_64.whl" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
+    { name = "pynanoinstantmeshes", version = "0.0.3+atlas.1", source = { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-2/pynanoinstantmeshes-0.0.3%2Batlas.1-cp312-abi3-macosx_15_0_x86_64.whl" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
     { name = "pyopengl" },
     { name = "pyqtgraph" },
     { name = "pyside6-essentials" },
@@ -87,7 +87,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=10" },
     { name = "pydelatin", specifier = "==0.4.0" },
     { name = "pynanoinstantmeshes", marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'", specifier = "==0.0.3" },
-    { name = "pynanoinstantmeshes", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'", url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-1/pynanoinstantmeshes-0.0.3-cp312-abi3-macosx_15_0_x86_64.whl" },
+    { name = "pynanoinstantmeshes", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'", url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-2/pynanoinstantmeshes-0.0.3%2Batlas.1-cp312-abi3-macosx_15_0_x86_64.whl" },
     { name = "pyopengl", specifier = ">=3.1.7" },
     { name = "pyqtgraph", specifier = ">=0.13.7" },
     { name = "pyside6-essentials", specifier = ">=6.7" },
@@ -595,13 +595,13 @@ wheels = [
 
 [[package]]
 name = "pynanoinstantmeshes"
-version = "0.0.3"
-source = { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-1/pynanoinstantmeshes-0.0.3-cp312-abi3-macosx_15_0_x86_64.whl" }
+version = "0.0.3+atlas.1"
+source = { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-2/pynanoinstantmeshes-0.0.3%2Batlas.1-cp312-abi3-macosx_15_0_x86_64.whl" }
 resolution-markers = [
     "platform_machine == 'x86_64' and sys_platform == 'darwin'",
 ]
 wheels = [
-    { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-1/pynanoinstantmeshes-0.0.3-cp312-abi3-macosx_15_0_x86_64.whl", hash = "sha256:dd876ea0f566da21319b1132d19f9f5073253a19cdb28854f3a69443b19b5615" },
+    { url = "https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/wheels-2/pynanoinstantmeshes-0.0.3%2Batlas.1-cp312-abi3-macosx_15_0_x86_64.whl", hash = "sha256:6d67072da1b7720b0c5099e8c96c7ab8924c6b4096e5b030a38334bd3d888d17" },
 ]
 
 [[package]]
