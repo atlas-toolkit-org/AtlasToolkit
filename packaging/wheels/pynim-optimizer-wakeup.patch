@@ -1,0 +1,51 @@
+Optimizer hand-offs that cannot lose a wake-up (Atlas's fix for PyNanoInstantMeshes 0.0.3, BSD-3-Clause like the rest).
+
+remesh() drives Instant Meshes' Optimizer, which works in a thread of its own: the caller sets a flag (orientations,
+positions, or stop running), calls notify() and waits. The flag was set without the lock the worker reads it under. If
+the worker had just found the flag clear and was about to wait when the caller set it and notified, the notification
+was lost, and each thread then waited for the other for ever: remesh() hung with no error, at "Optimizing orientation
+field ..". Seen on GitHub's Intel Mac runner. Setting each flag under the lock, as wait() and the worker already read it,
+closes that window. Nothing else changes: the same flags, the same order, the same results.
+
+Applied by packaging/wheels/pynim.py source, after it has proven the checkout equal to the sdist uv.lock pins.
+
+diff --git a/native/im/include/field.h b/native/im/include/field.h
+index 76093c8..c90edfa 100644
+--- a/native/im/include/field.h
++++ b/native/im/include/field.h
+@@ -167,7 +167,14 @@ public:
+         notify();
+     }
+ 
+-    void shutdown() { mRunning = false; notify(); mThread.join(); }
++    void shutdown() {
++        {
++            std::lock_guard<ordered_lock> lock(mRes.mutex());
++            mRunning = false;
++        }
++        notify();
++        mThread.join();
++    }
+ 
+     bool active() { return mOptimizePositions | mOptimizeOrientations; }
+     inline void notify() { mCond.notify_all(); }
+diff --git a/native/im/src/field.cpp b/native/im/src/field.cpp
+index 9a207aa..e248777 100644
+--- a/native/im/src/field.cpp
++++ b/native/im/src/field.cpp
+@@ -1492,6 +1492,7 @@ void Optimizer::load(const Serializer &state) {
+ }
+ 
+ void Optimizer::optimizeOrientations(int level) {
++    std::lock_guard<ordered_lock> lock(mRes.mutex());
+     if (level >= 0) {
+         mLevel = level;
+         mHierarchical = false;
+@@ -1511,6 +1512,7 @@ void Optimizer::optimizeOrientations(int level) {
+ }
+ 
+ void Optimizer::optimizePositions(int level) {
++    std::lock_guard<ordered_lock> lock(mRes.mutex());
+     if (level >= 0) {
+         mLevel = level;
+         mHierarchical = false;

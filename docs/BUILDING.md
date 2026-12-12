@@ -111,12 +111,17 @@ Upstream publishes no Intel Mac wheel of `pynanoinstantmeshes`, and its PyPI sou
 dropped `native/ext/tbb/build/` from the sdist). `wheels.yml` builds one on `macos-15-intel`:
 
 1. `packaging/wheels/pynim.py source` checks out upstream's commit for 0.0.3 and proves it equal, file for file, to the
-   sdist that `uv.lock` pins (its hash checked); the only extra files are that TBB folder's.
+   sdist that `uv.lock` pins (its hash checked); the only extra files are that TBB folder's. Only then does it apply
+   Atlas's fixes, `packaging/wheels/*.patch`, each with its reason at its top, and label the version `0.0.3+atlas.N`
+   (`LOCAL` in `pynim.py`, bumped with every change to the patches). `pynim-optimizer-wakeup.patch` sets the
+   optimizer's flags under its lock: without it a call could, at random, wait for ever.
 2. It builds on Python 3.12 (the package wants numpy below 2 to build, which has no wheels past 3.12) with the build
    tools of its release, hash-checked from `packaging/wheels/build-constraints.txt`. The result is a stable-ABI wheel
    that loads on 3.12 to 3.14.
 3. `pynim.py inspect` checks it is x86_64 only, for macOS 15, and links only system libraries. `pynim.py smoke` runs
-   Atlas's own three calls on 3.12 and 3.14, twice each, and checks they come out the same both times.
+   Atlas's own three calls on 3.12 and 3.14, twice each, and checks they come out the same both times. `pynim.py
+   stress` makes 6000 of those calls, four processes at once, and fails if one hangs, after sampling where its threads
+   wait.
 4. The run attests the wheel's provenance.
 
 A person then publishes it, once, on a pre-release named `wheels-N`, and names it in `[tool.uv.sources]` in

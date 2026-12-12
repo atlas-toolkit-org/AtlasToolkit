@@ -4,15 +4,25 @@ packaging/wheels/pynim.py - The Intel Mac wheel of pynanoinstantmeshes, which up
 Apple Silicon runners only. .github/workflows/wheels.yml runs these steps on macos-15-intel; docs/BUILDING.md says how
 the wheel is published (the pre-release wheels-N) and pinned (pyproject.toml's [tool.uv.sources]).
 
-    python pynim.py source DIR           the source to build, in DIR/src, proven to be the 0.0.3 that uv.lock pins
+    python pynim.py source DIR           the source to build, in DIR/src: proven to be the 0.0.3 that uv.lock pins,
+                                         then Atlas's patches (packaging/wheels/*.patch) and the version 0.0.3+atlas.N
     python pynim.py inspect WHEEL        one x86_64 slice, macOS 15 at most, only system libraries; prints the sha256
     python pynim.py smoke                imports it and runs Atlas's own three calls, twice each (needs numpy)
+    python pynim.py stress               those calls thousands of times, several processes at once: no call may hang
 
 Why not the sdist itself: PyPI's 0.0.3 sdist cannot be built anywhere. Upstream's .gitignore drops every build/ folder,
 and with it native/ext/tbb/build/, which its bundled TBB's CMake reads; upstream built its wheels from git. So `source`
 checks out the upstream commit those wheels came from (git checks every object's hash), and proves it is the published
 0.0.3: every file of the sdist uv.lock pins (its sha256 checked against uv.lock) is byte for byte the same in the
 checkout, and the only files the checkout adds are that TBB folder's.
+
+Only then does it apply Atlas's patches, each a reviewed fix with its reason at its top (git apply refuses one that does
+not fit exactly), and label the version 0.0.3+atlas.N, so the wheel never passes for upstream's own. A new patch bumps N
+and is published as a new wheels-N.
+
+stress is the patches' proof: pynim-optimizer-wakeup.patch fixes a hang that stopped a test run on a busy Intel runner,
+at random. A loop that makes no progress is sampled (macOS's `sample`, so the report shows where each thread
+waits), and fails the run.
 
 source and inspect use the standard library and git (inspect also needs lipo, vtool and otool, so macOS).
 """
@@ -27,6 +37,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -40,6 +52,8 @@ UPSTREAM = "https://github.com/vork/PyNanoInstantMeshes.git"
 # one whose files match the sdist (the v0.0.3 tag is older, from September 2024)
 COMMIT = "9aaaf584973e6d6d960b04d69cac9bae32f54538"
 DROPPED_BY_THE_SDIST = "native/ext/tbb/build/"
+PATCHES = sorted(Path(__file__).resolve().parent.glob("*.patch"))
+LOCAL = "atlas.1"                       # 0.0.3+atlas.1: bump it with every change to PATCHES
 
 
 def sha256(path: Path) -> str:
@@ -107,7 +121,24 @@ def source(out: Path) -> int:
           f"{DROPPED_BY_THE_SDIST}" if not problems else "")
     for p in problems:
         print(f"PROBLEM {p}")
-    return 1 if problems else 0
+    return 1 if problems else patch(src)
+
+
+def patch(src: Path) -> int:
+    for p in PATCHES:
+        git("apply", "--check", "--verbose", str(p), cwd=src)
+        git("apply", str(p), cwd=src)
+        print(f"applied {p.name}")
+    meta = src / "pyproject.toml"
+    text = meta.read_text(encoding="utf-8")
+    version = re.search(r'^version = "([^"+]+)"$', text, re.M)
+    if not version:
+        print("PROBLEM no plain version line in pyproject.toml")
+        return 1
+    meta.write_text(text.replace(version.group(0), f'version = "{version.group(1)}+{LOCAL}"'), encoding="utf-8",
+                    newline="\n")
+    print(f"version {version.group(1)}+{LOCAL}")
+    return 0
 
 
 def run(*args: str) -> str:
@@ -172,23 +203,32 @@ def icosphere(subdivisions: int):
     return np.array(verts), np.array(f)
 
 
+def atlas_calls(counts=(300, 600, 400)) -> dict:
+    """The calls Atlas makes: flowrep3d/mesh.py, tools/mesh_developable/mesh_developable.py, tools/remesh_decimate."""
+    flowrep, developable, remesh = counts
+    return {
+        "FlowRep Sketch": dict(vertex_count=flowrep, rosy=4, posy=4, creaseAngle=30.0, align_to_boundaries=True,
+                               extrinsic=True, smooth_iter=2, deterministic=True),
+        "Developable Surfaces": dict(vertex_count=developable, rosy=6, posy=3, creaseAngle=45.0,
+                                     align_to_boundaries=True, extrinsic=True, deterministic=True),
+        "Remesh & Decimate": dict(vertex_count=remesh, rosy=4, posy=4, creaseAngle=-1.0, align_to_boundaries=False,
+                                  smooth_iter=2, deterministic=True),
+    }
+
+
+def sphere(subdivisions: int):
+    import numpy as np
+    v, f = icosphere(subdivisions)
+    return np.ascontiguousarray(v * 50, dtype=np.float32), np.ascontiguousarray(f, dtype=np.uint32)
+
+
 def smoke() -> int:
     import numpy as np
     import pynanoinstantmeshes as nim
     print(f"Python {platform.python_version()} on {platform.machine()}, numpy {np.__version__}, {nim.__file__}", flush=True)
-    v, f = icosphere(4)
-    v32, f32 = np.ascontiguousarray(v * 50, dtype=np.float32), np.ascontiguousarray(f, dtype=np.uint32)
-    # The calls Atlas makes: flowrep3d/mesh.py, tools/mesh_developable/mesh_developable.py, tools/remesh_decimate
-    calls = {
-        "FlowRep Sketch": dict(vertex_count=300, rosy=4, posy=4, creaseAngle=30.0, align_to_boundaries=True,
-                               extrinsic=True, smooth_iter=2, deterministic=True),
-        "Developable Surfaces": dict(vertex_count=600, rosy=6, posy=3, creaseAngle=45.0, align_to_boundaries=True,
-                                     extrinsic=True, deterministic=True),
-        "Remesh & Decimate": dict(vertex_count=400, rosy=4, posy=4, creaseAngle=-1.0, align_to_boundaries=False,
-                                  smooth_iter=2, deterministic=True),
-    }
+    v32, f32 = sphere(4)
     problems = []
-    for label, kw in calls.items():
+    for label, kw in atlas_calls().items():
         count = kw.pop("vertex_count")
         runs = [nim.remesh(v32, f32, count, **kw) for _ in range(2)]
         (a_v, a_f), (b_v, b_f) = [(np.asarray(x), np.asarray(y)) for x, y in runs]
@@ -206,6 +246,73 @@ def smoke() -> int:
     return 1 if problems else 0
 
 
+def loop(rounds: int) -> int:
+    """One stress process: Atlas's three calls on a small sphere, `rounds` times, a line on stderr after each round."""
+    import pynanoinstantmeshes as nim
+    v32, f32 = sphere(2)
+    calls = list(atlas_calls((60, 120, 80)).values())
+    for i in range(rounds):
+        for kw in calls:
+            kw = dict(kw)
+            nim.remesh(v32, f32, kw.pop("vertex_count"), **kw)
+        print(i + 1, file=sys.stderr, flush=True)
+    return 0
+
+
+def sample(pid: int) -> None:
+    """Where each thread of a stuck process waits (macOS); a best effort, never the reason a run fails."""
+    if sys.platform != "darwin":
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "sample.txt"
+        try:
+            subprocess.run(["sample", str(pid), "2", "-mayDie", "-file", str(report)], capture_output=True, timeout=90)
+            print(report.read_text(encoding="utf-8", errors="replace"), flush=True)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"(could not sample {pid}: {e})", flush=True)
+
+
+def stress(rounds: int, loops: int, stall: float) -> int:
+    import pynanoinstantmeshes as nim
+    print(f"{nim.__file__}: {loops} processes at once, {rounds} rounds of Atlas's three calls each "
+          f"({loops * rounds * 3} calls); a process with no round done in {stall:.0f} s has hung", flush=True)
+    started = time.monotonic()
+    procs = [subprocess.Popen([sys.executable, __file__, "loop", str(rounds)], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, text=True) for _ in range(loops)]
+    done = [[started, 0, []] for _ in procs]        # last progress, rounds done, other lines
+
+    def read(k):
+        for line in procs[k].stderr:
+            if line.strip().isdigit():
+                done[k][:2] = [time.monotonic(), int(line)]
+            else:
+                done[k][2].append(line)
+    for k in range(loops):
+        threading.Thread(target=read, args=(k,), daemon=True).start()
+    hung = None
+    while hung is None and any(p.poll() is None for p in procs):
+        time.sleep(1)
+        hung = next((k for k, p in enumerate(procs) if p.poll() is None and time.monotonic() - done[k][0] > stall), None)
+    if hung is not None:
+        print(f"HUNG: process {hung + 1} after {done[hung][1]} rounds, {time.monotonic() - started:.0f} s in; "
+              f"where its threads wait:", flush=True)
+        sample(procs[hung].pid)
+    for p in procs:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+    time.sleep(0.5)                                 # the readers' last lines
+    calls = sum(d[1] for d in done) * 3
+    failed = [k for k, p in enumerate(procs) if hung is None and p.returncode != 0]
+    for k in failed:
+        print(f"PROBLEM process {k + 1} exited {procs[k].returncode}:\n{''.join(done[k][2][-30:])}")
+    if hung is None and not failed:
+        print(f"{calls} calls in {time.monotonic() - started:.0f} s, none hung")
+    else:
+        print(f"PROBLEM {'a call hung' if hung is not None else 'a process failed'} ({calls} calls done)")
+    return 1 if hung is not None or failed else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="step", required=True)
@@ -214,11 +321,20 @@ def main() -> int:
     p.add_argument("wheel", type=Path)
     p.add_argument("--arch", default="x86_64")
     sub.add_parser("smoke")
+    p = sub.add_parser("stress")
+    p.add_argument("--rounds", type=int, default=500)
+    p.add_argument("--processes", type=int, default=4)
+    p.add_argument("--stall", type=float, default=60.0, help="seconds without a round done that count as a hang")
+    sub.add_parser("loop").add_argument("rounds", type=int)
     a = ap.parse_args()
     if a.step == "source":
         return source(a.dir)
     if a.step == "inspect":
         return inspect(a.wheel, a.arch)
+    if a.step == "stress":
+        return stress(a.rounds, a.processes, a.stall)
+    if a.step == "loop":
+        return loop(a.rounds)
     return smoke()
 
 

@@ -168,6 +168,25 @@ class Scripts(unittest.TestCase):
         self.assertIn("runs-on: macos-15-intel", workflow)
         self.assertIn("pynim.py source", workflow)
         self.assertIn("--require-hashes", workflow)
+        self.assertIn("pynim.py stress", workflow)
+
+    def test_atlas_patches_to_that_wheel_say_why_and_touch_only_upstream_code(self):
+        """Each fix is applied after the source is proven, and the version says the wheel is Atlas's build."""
+        folder = ROOT / "packaging" / "wheels"
+        patches = sorted(folder.glob("*.patch"))
+        self.assertTrue(patches)
+        for p in patches:
+            raw = p.read_bytes()
+            self.assertNotIn(b"\r", raw, f"{p.name}: git apply reads it against LF sources")
+            reason, _, diff = raw.decode("utf-8").partition("\ndiff --git ")
+            self.assertGreater(len(reason.split()), 30, f"{p.name} starts with what it fixes and why")
+            for path in re.findall(r"^\+\+\+ b/(\S+)$", diff, re.M):
+                self.assertTrue(path.startswith("native/im/"), f"{p.name} patches {path}")
+        script = (folder / "pynim.py").read_text(encoding="utf-8")
+        self.assertRegex(script, r'(?m)^LOCAL = "atlas\.\d+"')
+        self.assertIn("return 1 if problems else patch(src)", script,
+                      "patches go on only once the checkout is proven equal to the sdist")
+        self.assertIn("*.patch text eol=lf", (ROOT / ".gitattributes").read_text(encoding="utf-8"))
 
     def test_the_bundle_audit_checks_the_builds_architecture(self):
         audit = (SCRIPTS / "audit_bundle.py").read_text(encoding="utf-8")

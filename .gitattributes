@@ -21,3 +21,6 @@ Dockerfile text eol=lf
 
 # Run on Linux whatever the checkout: a CR would break the #! line.
 packaging/linux/AppRun text eol=lf
+
+# git apply reads these byte for byte against LF sources.
+*.patch text eol=lf
