@@ -97,13 +97,13 @@ waiting.
 | Runs | When | What |
 |---|---|---|
 | `ci.yml` | Each pull request to `main`, or by hand | Lint, then the suites on Linux, Windows, macOS (Apple Silicon and Intel) and on the oldest Python |
-| `build.yml` | Each pull request to `main`, by hand, or from `release.yml` | Freeze on all three OSes (both kinds of Mac), every gate, the installers, and the install test on clean systems |
+| `build.yml` | Each pull request to `main`, by hand, or from `release.yml` | Freeze on all three OSes (both kinds of Mac), every gate, the installers, and the install test on clean systems; the Intel disk image also on Apple Silicon, through Rosetta |
 | `cache.yml` | A push to `main` that changes `native/` or `uv.lock`, or by hand | Builds the native helpers to warm the cache every pull request restores, one per OS and processor |
-| `wheels.yml` | A pull request that changes it or `packaging/wheels/`, or by hand | Builds the Intel Mac wheel of `pynanoinstantmeshes` (below) |
+| `wheels.yml` | A pull request that changes it or `packaging/wheels/`, or by hand | Builds the Intel Mac wheel of `pynanoinstantmeshes`, and stresses the wheels the app ships (below) |
 | `release.yml` | A pushed version tag | All of `build.yml`, then a draft release with every installer |
 
-A pull request runs four macOS jobs at once (two suites, two freezes). GitHub's free plan runs five at a time, so a
-second pull request's Mac jobs may wait in the queue.
+A pull request runs four macOS jobs at once (two suites, two freezes), then a fifth (the Rosetta install test).
+GitHub's free plan runs five at a time, so a second pull request's Mac jobs may wait in the queue.
 
 ### Wheels Atlas builds itself
 
@@ -123,6 +123,9 @@ dropped `native/ext/tbb/build/` from the sdist). `wheels.yml` builds one on `mac
    stress` makes 6000 of those calls, four processes at once, and fails if one hangs, after sampling where its threads
    wait.
 4. The run attests the wheel's provenance.
+5. Its `shipped` jobs stress what the app ships, 30,000 calls each on Python 3.14: on Intel the pinned file itself (a new
+   build's bytes differ), and upstream's PyPI wheel on Linux, Windows and Apple Silicon. Those have the same optimizer
+   code without the patch, so a hang there is reported, not failed.
 
 A person then publishes it, once, on a pre-release named `wheels-N`, and names it in `[tool.uv.sources]` in
 `pyproject.toml` (then `python scripts/setup_env.py --lock`). A published file is never replaced, because `uv.lock`
