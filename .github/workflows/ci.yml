@@ -32,6 +32,8 @@ jobs:
         run: uv lock --check
       - name: Ruff
         run: uv run --locked --only-group dev ruff check .
+      - name: The AI declaration is valid (ai-declaration.org's schema)
+        run: uvx aidecl==0.3.0 --strict validate aidecl.yaml
 
   linux:
     runs-on: ubuntu-24.04

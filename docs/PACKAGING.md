@@ -7,7 +7,7 @@ How the installers are made and tested. For installing the app, see `docs/instal
 | Windows | Setup `.exe` | Inno Setup 6.7.3 | `packaging/windows/atlas_toolkit.iss` |
 | Linux | `.deb` and `.rpm` | nfpm 2.48.0 | `packaging/linux/nfpm.yaml` |
 | Linux | `.AppImage` | appimagetool 1.9.1, runtime 20251108 | `packaging/linux/AppRun`, `atlas-toolkit.desktop` |
-| macOS | `.dmg` | dmgbuild | `packaging/macos/dmg_settings.py` |
+| macOS | `.dmg`, one for Apple Silicon and one for Intel | dmgbuild | `packaging/macos/dmg_settings.py` |
 
 All of them package the output of `scripts/build.py`, after that output has passed every gate. Packaging never freezes anything of its own.
 
@@ -124,7 +124,7 @@ each and asking before anything leaves this computer. You review between them:
 | 1 | `python scripts/release.py check X.Y.Z` | Read-only: version, changelog entry, install guides, newer than the public release, the notes | write what it lists (the changelog entry first) |
 | 2 | `python scripts/release.py prepare X.Y.Z` | Sets `version.py`, dates the changelog heading, moves the install guides' file names to X.Y.Z; a `release/X.Y.Z` branch, a signed-off commit, the pull request | review the PR; CI runs; merge it |
 | 3 | `python scripts/release.py tag X.Y.Z` | Tags `main` (refused unless `main` is X.Y.Z) and pushes the tag over HTTPS | wait: `release.yml` builds the draft (below) |
-| 4 | `python scripts/release.py status X.Y.Z` | The release run, and the draft's five installers and checksums | download the draft and try it |
+| 4 | `python scripts/release.py status X.Y.Z` | The release run, and the draft's six installers and checksums | download the draft and try it |
 | 4b | `python scripts/release.py notes X.Y.Z` | Only when the changelog changed after the tag: the draft's notes again from `main`'s changelog | |
 | 5 | `python scripts/release.py publish X.Y.Z` | Publishes the draft as the latest release; fills the server's `public/X.Y.Z/` from it (every checksum verified before the version goes live on /download/); merges the website's `release/X.Y.Z` branch (its changes for this release, made ahead), or else updates its roadmap caption, lists any version its pages still name, clears /download/'s cached GitHub answer, then pushes the website's `main` and deploys `site/` (tar over ssh) | check atlas-toolkit.org |
 | 6 | `python scripts/release.py prune` | Once the new version is checked on the live site: lists the server's `public/` (versions, live or not, sizes) and, after asking, removes the versions older than the newest two live ones (the one served and its rollback; `--keep N` changes that, and a version named after `prune` stays too). A folder newer than those, an upload still going in, stays. Only `public/`: early access (`releases/`) is retired from the website's manage interface, never by hand, and preset packs keep their rollback there | nothing: GitHub keeps every release |
@@ -150,7 +150,7 @@ git push origin v2.0.0
 
 1. **Checks the tag.** It must match `version.py`, the version must have a `CHANGELOG.md` entry, and the commit must be on `main`. A mistyped tag stops here, before the long work starts.
 2. **Runs all of `build.yml`:** the freeze, every gate and the install tests on all three OSes, plus the depth environment's real install on each (below). It takes a little longer than a pull request's run. The test suites themselves ran on the version's pull request.
-3. **Makes a draft release** with all five installers, `SHA256SUMS.txt`, the changelog entry and links to the install guides (`scripts/release_notes.py`). If any installer is missing, there is no draft.
+3. **Makes a draft release** with all six installers (two disk images for macOS, Apple Silicon and Intel), `SHA256SUMS.txt`, the changelog entry and links to the install guides (`scripts/release_notes.py`). If any installer is missing, there is no draft.
 
 It never publishes. A draft is visible only to people who can write to the repository, and it doesn't expire as CI artifacts do.
 The tag itself is public as soon as it is pushed, like the source it points to.

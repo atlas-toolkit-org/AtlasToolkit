@@ -557,7 +557,8 @@ device the models run on. **Check** proves it again later, and **Remove** delete
 | An older NVIDIA card (Maxwell, Pascal, Volta), or a newer one with driver 528 to 579 (RTX 50: 580 needed) | CUDA 12.6 |
 | An NVIDIA card with no working driver | CPU, with a link to NVIDIA's drivers and **Detect again** |
 | No NVIDIA card (AMD, Intel graphics) | CPU: works everywhere, 10 to 30 times slower per drawing |
-| A Mac | PyTorch for macOS, on the CPU (`ATLAS_DEPTH_DEVICE=mps` tries Apple's GPU, untested) |
+| A Mac with Apple Silicon | PyTorch for macOS, on the CPU (`ATLAS_DEPTH_DEVICE=mps` tries Apple's GPU, untested) |
+| An Intel Mac | None: PyTorch has not been made for Intel Macs since 2024, so **Setup › Components** says so instead of offering Install. Photo Hatching still draws from a depth-map file or a rough depth from the photo's tones |
 
 The card is found with `nvidia-smi`. Without it, Windows' list of display adapters or Linux's PCI devices still tell a
 card with a missing driver from no card at all. After installing, PyTorch itself must see the GPU, list its

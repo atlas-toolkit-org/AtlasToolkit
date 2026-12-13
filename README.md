@@ -115,8 +115,8 @@ are the heads of the Venus de Milo and Michelangelo's David, a photograph of a b
 
 ### Draw from 3D
 
-Each tool gives a model its own line language and writes an SVG sized for your paper, with hidden lines removed. Aim
-the camera live and the drawing follows that view. A drawing with several pens (outlines, hatching, hidden lines)
+Each tool renders a 3D model in its own line style and writes an SVG sized for your paper, with hidden lines removed.
+Aim the camera live and the drawing follows that view. A drawing with several pens (outlines, hatching, hidden lines)
 is saved as a layer, a group or a file per pen, or on one pen: see [Save pens as](docs/TOOLS.md#pens-how-a-drawing-with-several-pens-is-saved).
 
 #### Lines and contours
@@ -208,7 +208,7 @@ surfaces for drawing, and share one way of sizing the result on the plate.
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/readme/image-to-mesh.webp" alt="A photograph raised into relief and drawn in contours" width="100%">
+<img src="docs/images/readme/image-to-mesh.webp" alt="A photograph raised into relief and drawn with Plotter Vision" width="100%">
 
 **[Image to Mesh](docs/IMAGE_TO_MESH.md)**<br>
 Photos, illustrations and heightmaps become smooth, faceted or terraced relief. Choose a channel, adjust tone and levels,
@@ -226,8 +226,8 @@ scaling, masks and adaptive detail. No GIS software needed.
 
 ### Transform and sculpt
 
-Thirty-six tools transform a model and return real geometry as STL, OBJ or PLY, in the model's own units. Many can also
-save a sequence of stages, which the drawing tools frame alike for a series of plates.
+Thirty-six tools transform a model and return real geometry as STL, OBJ or PLY, in the model's own units. Some tools can
+also save a sequence of stages, which the drawing tools frame alike for a series of plates.
 
 #### Prepare and cut
 
