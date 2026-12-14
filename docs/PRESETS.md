@@ -369,10 +369,10 @@ licence (`pack.json` `licence`, with the full text in `media/`).
 | Essentials | 20 | Exactly 3 per tool, each clearly unlike the others | Paid |
 | Complete | 30 | 5 or more per tool (3 for utility tools), Essentials included | Paid |
 
-- **Where to get them:** the tiers are described at [atlas-toolkit.org/presets](https://atlas-toolkit.org/presets/).
-  The Basic pack is a free download there. Essentials and Complete are sold on [Ko-fi](https://ko-fi.com/atlas_toolkit)
-  with 12 months of new versions, through a personal download link. After that, the last version of the 12 months stays
-  yours.
+- **Where to get them:** the tiers are described at
+  [atlas-toolkit.org/support/presets](https://atlas-toolkit.org/support/presets/). The Basic pack is a free download
+  there. Essentials and Complete are sold on [Ko-fi](https://ko-fi.com/atlas_toolkit) with 12 months of new versions,
+  through a personal download link. After that, the last version of the 12 months stays yours.
 - **Paid packs' licence** (Essentials, Complete: `LicenseRef-Atlas-Presets-1.0`, full text in the pack's `LICENCE.md`):
   - For one person, on their own computers. Use the presets for personal and commercial work. Drawings, prints and
     models made with them are yours, and you may sell them.

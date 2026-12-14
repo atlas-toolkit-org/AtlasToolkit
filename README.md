@@ -65,7 +65,7 @@ statues, animals, skulls, masks and shapes, all free to use. It is one half of t
 the other keeps your own models, images, DEMs and drawings at hand, with previews, tags and search.
 
 The app ships no presets: every tool starts from its defaults. The free
-[Basic preset pack](https://atlas-toolkit.org/presets/) gives each tool a tuned starting point; drop the file on the
+[Basic preset pack](https://atlas-toolkit.org/support/presets/) gives each tool a tuned starting point; drop the file on the
 window to install it.
 
 <details>

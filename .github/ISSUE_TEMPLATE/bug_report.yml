@@ -7,7 +7,7 @@ body:
       value: |
         Thank you for reporting it. Please check the [open issues](https://github.com/atlas-toolkit-org/AtlasToolkit/issues) first.
         A security problem goes to the Security tab instead (see [SECURITY.md](https://github.com/atlas-toolkit-org/AtlasToolkit/blob/main/SECURITY.md)),
-        and a question about an order, a pass or a preset pack to the [contact page](https://atlas-toolkit.org/contact.html?topic=order).
+        and a question about an order, a pass or a preset pack to the [contact page](https://atlas-toolkit.org/contact/?topic=order).
   - type: textarea
     id: what
     attributes:
