@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.4 (unreleased)
+## 2.6.4 (2026-12-16)
 
 - **Get preset packs, Get the Basic pack and the empty preset list's link open the new presets page**,
   atlas-toolkit.org/support/presets/, after the site's redesign (the old address still redirects there). The README,
