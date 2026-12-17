@@ -74,9 +74,10 @@ class ProjectGuiTests(unittest.TestCase):
         self.fail("timed out")
 
     def settle(self, ms=0.6):
-        """Let the debounced checks run (settings, the unsaved mark)."""
+        """Let the debounced checks run (settings, the unsaved mark). Every change, a late page update too, restarts the
+        unsaved check, so on a busy machine it can still be due after the fixed time: wait until it has run."""
         t0 = time.monotonic()
-        while time.monotonic() - t0 < ms:
+        while (took := time.monotonic() - t0) < ms or (self.session.check_timer.isActive() and took < 30):
             self.app.processEvents()
             time.sleep(0.02)
 

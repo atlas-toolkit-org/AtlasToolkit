@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.4 (2026-12-16)
+
+- **Get preset packs, Get the Basic pack and the empty preset list's link open the new presets page**,
+  atlas-toolkit.org/support/presets/, after the site's redesign (the old address still redirects there). The README,
+  `docs/PRESETS.md`, `docs/TOOLS.md` and the issue forms' contact links follow the new addresses too.
+
 ## 2.6.3 (2026-12-12)
 
 **Atlas on Intel Macs.** A disk image for Intel Macs with macOS 15 or later (2018 to 2020 models), built and tested on
