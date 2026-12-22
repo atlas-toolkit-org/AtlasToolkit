@@ -7,8 +7,8 @@ run it, and everything it saves stays in its folder. A copy with an `AtlasToolki
 OS) now says what can go wrong with it, and keeps more of its data inside. Installed copies work as before.
 
 - **The portable ZIP,** `AtlasToolkit-<version>-windows-x64-portable.zip`, is the same app as the installer's. Read its
-  `READ ME FIRST.txt` or the [install guide](docs/install/windows.md#portable-version) first: moving the folder can stop the depth
-  environment, and updating means deleting everything except `AtlasToolkit-data`.
+  `READ ME FIRST.txt` or the Windows install guide first: moving the folder can stop the depth environment,
+  and updating means deleting everything except `AtlasToolkit-data`.
 - **A moved copy says what the move broke,** once: the depth environment, Blender or a folder you chose. It says nothing
   when all is well.
 - **On Windows, a depth environment that moved with its folder works again by itself.** It named its own Python by the
