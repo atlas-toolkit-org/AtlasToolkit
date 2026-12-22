@@ -7,10 +7,14 @@ Windows 10 or 11, 64-bit. Nothing is installed.
 START
 
 1. Extract the whole ZIP first (right-click it > Extract All). Atlas does not start
-   from inside the ZIP window.
+   from inside the ZIP window, and in WinRAR or 7-Zip it would forget everything.
 2. Put the folder somewhere you can write to, with a short path, such as C:\Apps or
    a USB drive. Not in C:\Program Files.
 3. Run "Atlas Toolkit.exe". Keep every file beside it: the program needs them all.
+
+It has no Start Menu entry, does not open project files by double-click, and is not on
+the PATH: the installer does those. An installed Atlas and this copy keep
+separate settings; Setup > Storage > Export takes them from one to the other.
 
 Atlas is not signed yet, so Windows may say "Windows protected your PC". Choose
 More info, then Run anyway. Some companies block unsigned programs altogether.

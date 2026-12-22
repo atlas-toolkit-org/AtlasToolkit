@@ -480,8 +480,9 @@ def _folder_checks(p: Plan) -> list[Check]:
 def _portable_check(p: Plan) -> list[Check]:
     if portable_root() is None:
         return []
-    from ..core.portable import MOVE_WARNING
-    return [Check("warn", "Portable copy", f"{MOVE_WARNING} It adds about {gb(p.sizes()['installed'])} to the folder, and "
+    from ..core.portable import MOVE_WARNING, in_onedrive
+    sync = " This copy is in OneDrive, which would upload all of it: move the folder out first." if in_onedrive(portable_root()) else ""
+    return [Check("warn", "Portable copy", f"{MOVE_WARNING}{sync} It adds about {gb(p.sizes()['installed'])} to the folder, and "
                                            f"each depth model about {gb(lock()['model']['download'])}.")]
 
 

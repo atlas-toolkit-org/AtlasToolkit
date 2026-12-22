@@ -54,6 +54,13 @@ class Copy(unittest.TestCase):
             finally:
                 paths._base.cache_clear()
 
+    @contextlib.contextmanager
+    def built(self):
+        """As the built app sees it, with the temporary folder somewhere else: these copies stand for real ones."""
+        with mock.patch.object(portable, "frozen", return_value=True), \
+                mock.patch.object(portable.tempfile, "gettempdir", return_value=str(self.tmp / "temporary")):
+            yield
+
     def copy(self, name: str = "app") -> Path:
         home = self.tmp / name
         (home / paths.PORTABLE_DIR).mkdir(parents=True)
@@ -109,7 +116,7 @@ class Warnings(Copy):
         (home / "_internal" / "lib" / "__pycache__").mkdir()
         self.assertEqual(portable.compare(home), (0, 0))
         self.assertEqual(portable.mixed(home), "")
-        with self.running(home), mock.patch.object(portable, "frozen", return_value=True):
+        with self.running(home), self.built():
             self.assertEqual(portable.notices(), [])
 
     def test_mixed_missing_and_changed_files(self):
@@ -122,7 +129,7 @@ class Warnings(Copy):
         (home / "_internal" / "python.dll").unlink()
         (home / "Atlas Toolkit.exe").write_bytes(b"another version")
         self.assertEqual(portable.compare(home), (2, 1))
-        with self.running(home), mock.patch.object(portable, "frozen", return_value=True):
+        with self.running(home), self.built():
             self.assertEqual([n.kind for n in portable.notices()], ["mixed"])
 
     def test_a_copy_without_the_list_is_not_judged(self):
@@ -135,6 +142,56 @@ class Warnings(Copy):
             found = portable.notices()
         self.assertEqual([n.kind for n in found], ["unsaved"])
         self.assertIn("will be lost", found[0].text)
+
+    def test_a_copy_started_from_inside_an_archive_program(self):
+        """WinRAR and 7-Zip unpack to the temporary folder and delete it after: nothing saved there lasts."""
+        home = self.copy()
+        with self.running(home), mock.patch.object(portable, "frozen", return_value=True):
+            with mock.patch.object(portable.tempfile, "gettempdir", return_value=str(self.tmp)):
+                found = portable.notices()
+            self.assertEqual([n.kind for n in found], ["unsaved"])
+            self.assertIn("extract the whole ZIP", found[0].text)
+            with mock.patch.object(portable.tempfile, "gettempdir", return_value=str(self.tmp / "ap")):
+                self.assertEqual(portable.notices(), [], "a folder whose name only starts the same")
+
+    def test_a_copy_from_the_zip_without_its_data_folder(self):
+        home = self.copy()
+        self.listed(home)
+        (home / paths.PORTABLE_DIR).rmdir()
+        with self.running(home):
+            self.assertFalse(portable.concerned(), "not a built app")
+            with mock.patch.object(portable, "frozen", return_value=True):
+                self.assertTrue(portable.concerned())
+                self.assertEqual([n.kind for n in portable.notices()], ["no data"])
+                with mock.patch.dict(os.environ, {paths.HOME_ENV: str(self.tmp / "other")}):
+                    self.assertFalse(portable.concerned(), "tests and frozen checks chose their folder")
+                (home / portable.FILES_LIST).unlink()
+                self.assertFalse(portable.concerned(), "an installed copy has no list")
+                self.assertEqual(portable.notices(), [])
+
+    def test_a_copy_in_onedrive_is_told_once_per_place(self):
+        home = self.copy("OneDrive/Desktop/app")
+        with self.running(home), mock.patch.dict(os.environ, {"OneDrive": str(self.tmp / "OneDrive")}):
+            self.assertEqual([n.kind for n in portable.notices()], ["synced"])
+            self.assertEqual(portable.notices(), [], "said once")
+        with self.running(self.copy("elsewhere")), mock.patch.dict(os.environ, {"OneDrive": str(self.tmp / "OneDrive")}):
+            self.assertEqual(portable.notices(), [])
+
+    def test_the_update_strip_says_how_to_update_a_portable_copy(self):
+        from types import SimpleNamespace
+
+        from PySide6.QtWidgets import QApplication
+
+        from atlas_toolkit.ui.theme import Theme
+        from atlas_toolkit.ui.updates import UpdateBar
+        app = QApplication.instance() or QApplication([])
+        bar = UpdateBar(SimpleNamespace(theme=Theme("dark"), settings=Settings()))
+        bar._show("available", "99.0.0")
+        self.assertNotIn(paths.PORTABLE_DIR, bar.text.text(), "an installed copy updates with the installer")
+        with self.running(self.copy()):
+            bar._show("available", "99.0.0")
+        self.assertIn(portable.how_to_update(), bar.text.text())
+        self.assertIsNotNone(app)
 
     def test_moves_are_said_once_and_only_when_something_broke(self):
         home, settings = self.copy(), Settings()
@@ -295,6 +352,9 @@ class DepthEnvironment(Copy):
             self.skipTest("no depth environment on this computer")
         with self.running(self.copy()):
             c = titles()["Portable copy"]
+            self.assertNotIn("OneDrive", c.text)
+            with mock.patch.dict(os.environ, {"OneDrive": str(self.tmp)}):
+                self.assertIn("is in OneDrive", titles()["Portable copy"].text)
         self.assertEqual(c.level, "warn", "a warning, never a refusal")
         for word in ("move", "letter", "install it again", "GB"):
             self.assertIn(word, c.text)
@@ -361,19 +421,24 @@ class Zip(Copy):
         text = (ROOT / "packaging" / "windows" / "portable" / "READ ME FIRST.txt").read_text(encoding="utf-8")
         text.encode("ascii")                                              # reads the same in any old editor
         for words in ("Extract the whole ZIP first", "depth environment", "another letter", "DO NOT SHARE",
-                      f"EXCEPT {paths.PORTABLE_DIR}", "does not mean traceless", "not signed", "OneDrive"):
+                      f"EXCEPT {paths.PORTABLE_DIR}", "does not mean traceless", "not signed", "OneDrive",
+                      "WinRAR", "separate settings"):
             self.assertIn(words, text)
 
-    def test_on_trial_it_cannot_hold_a_release_back(self):
-        """Until it is a release file (release_notes.INSTALLERS), release runs neither build, test nor collect it."""
-        if any("portable" in n for n in script("release_notes").installer_names("9.9.9")):
-            self.skipTest("the portable ZIP is a release file now")
+    def test_it_is_a_release_file_built_tested_and_collected(self):
         flows = ROOT / ".github" / "workflows"
         build = (flows / "build.yml").read_text(encoding="utf-8")
+        self.assertIn(self.package.portable_name("9.9.9"), script("release_notes").installer_names("9.9.9"))
         self.assertIn("pattern: installers-*", (flows / "release.yml").read_text(encoding="utf-8"))
-        self.assertIn("name: portable-windows", build)
-        self.assertRegex(build, r"portable-windows:\n    needs: windows\n    if: \$\{\{ !inputs\.depth \}\}")
+        self.assertEqual(build.count("name: installers-portable-windows"), 2, "uploaded by one job, tested by another")
+        self.assertNotIn("!inputs.depth", build, "a release run makes and tests it too")
         self.assertLess(build.index("name: installers-windows"), build.index("--portable"), "the installer is safe first")
+
+    def test_the_guide_says_what_a_portable_copy_needs(self):
+        text = (ROOT / "docs" / "install" / "windows.md").read_text(encoding="utf-8")
+        for words in (self.package.portable_name(__version__), "extract", "WinRAR", "OneDrive", "depth environment",
+                      f"except `{paths.PORTABLE_DIR}`", "Don't share", "separate settings", "not signed"):
+            self.assertIn(words, text)
 
 
 class Strip(Copy):
@@ -394,7 +459,7 @@ class Strip(Copy):
     def test_each_notice_shows_and_closes(self):
         bar = self.bar()
         self.assertTrue(bar.isHidden())
-        for kind in ("unsaved", "mixed", "moved"):
+        for kind in ("unsaved", "no data", "mixed", "synced", "moved"):
             bar.show_notices([portable.Notice(kind, "because <this>")])
             self.assertFalse(bar.isHidden(), kind)
             self.assertIn("because &lt;this&gt;", bar.text.text())
@@ -424,7 +489,7 @@ class Strip(Copy):
 
     def test_what_setup_says_about_it(self):
         text = " ".join(portable.advice())
-        for word in ("move", "depth environment", "update", "share"):
+        for word in ("move", "depth environment", "update", "OneDrive", "share"):
             self.assertIn(word, text)
 
 

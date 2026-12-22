@@ -5,7 +5,7 @@ package.py - Make the installers for this OS from a folder build, into dist/inst
     python scripts/package.py                build first (scripts/build.py, tests skipped), then package
     python scripts/package.py --skip-build   package what scripts/build.py already made
     python scripts/package.py --only deb     just one format
-    python scripts/package.py --portable     Windows: only the portable ZIP, into dist/portable (not a release file yet)
+    python scripts/package.py --portable     Windows: only the portable ZIP, into dist/portable
 
 Windows: an Inno Setup installer, from `scripts/build.py --onedir`. Linux: deb and rpm with nfpm and an AppImage with
 appimagetool, in packaging/linux/Dockerfile. macOS: a DMG with dmgbuild. `python scripts/doctor.py` says what is missing, and
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 OUT = DIST / "installers"
-PORTABLE_OUT = DIST / "portable"            # apart from the installers: release.yml collects those, and only those
+PORTABLE_OUT = DIST / "portable"            # apart from the installers: CI uploads and tests each on its own
 PORTABLE_TEXTS = ROOT / "packaging" / "windows" / "portable"
 DATA_DIR = "AtlasToolkit-data"              # core/paths.PORTABLE_DIR: somebody's settings, history and preset packs
 FILES_LIST = "_internal/portable-files.txt"  # core/portable.FILES_LIST: the app compares it with what it finds
