@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.6.5 (unreleased)
+## 2.6.5 (2026-12-22)
 
 **A portable version for Windows, and portable copies look after themselves.** The new ZIP needs no installing: extract it,
 run it, and everything it saves stays in its folder. A copy with an `AtlasToolkit-data` folder beside it (portable mode, on every
