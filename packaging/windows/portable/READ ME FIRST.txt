@@ -1,0 +1,60 @@
+ATLAS TOOLKIT, PORTABLE VERSION FOR WINDOWS
+===========================================
+
+Windows 10 or 11, 64-bit. Nothing is installed.
+
+
+START
+
+1. Extract the whole ZIP first (right-click it > Extract All). Atlas does not start
+   from inside the ZIP window.
+2. Put the folder somewhere you can write to, with a short path, such as C:\Apps or
+   a USB drive. Not in C:\Program Files.
+3. Run "Atlas Toolkit.exe". Keep every file beside it: the program needs them all.
+
+Atlas is not signed yet, so Windows may say "Windows protected your PC". Choose
+More info, then Run anyway. Some companies block unsigned programs altogether.
+
+
+YOUR DATA
+
+Settings, presets, history and caches are in the AtlasToolkit-data folder, beside
+the program. Do not delete or rename it: without it Atlas uses your Windows profile
+instead, and starts with empty settings.
+
+DO NOT SHARE YOUR COPY. AtlasToolkit-data holds your history, the paths of your
+files, your presets and any preset packs you bought. To give Atlas to somebody else,
+send them the original ZIP.
+
+
+MOVING THE FOLDER
+
+Close Atlas first. These may stop working after a move, on another computer, or when
+a USB drive gets another letter:
+
+- The depth environment (Photo Hatching). Atlas repairs it when it can. If it does
+  not start, install it again from Setup > Components.
+- Blender, and folders you chose yourself, if they are not at the same place there.
+- Library files and projects that point to files on another drive. Locate them again.
+
+Do not unplug a USB drive while Atlas is open. Avoid folders that OneDrive, Dropbox
+or a similar service keeps in sync: they can lock files while Atlas is using them.
+
+
+UPDATING
+
+1. Close Atlas.
+2. Delete everything in this folder EXCEPT AtlasToolkit-data.
+3. Extract the new version into the same place.
+
+Do not extract over the old version without step 2: that mixes files of two versions.
+
+
+REMOVING
+
+Close Atlas and delete the folder. "Portable" does not mean traceless: Windows and
+the graphics driver keep records of their own about programs that ran.
+
+
+Free software under GPL-3.0-or-later: see LICENSE and THIRD_PARTY_NOTICES.md.
+https://atlas-toolkit.org

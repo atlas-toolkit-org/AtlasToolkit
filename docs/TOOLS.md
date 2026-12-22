@@ -592,7 +592,7 @@ per-user folder):
 ```
 
 Each model's weights (about 1.3 GB) download once, into the Hugging Face cache (`~/.cache/huggingface`, or
-`HF_HOME`), the first time a run uses that model. The installer can fetch the default model in advance. During the
+`HF_HOME`; in a portable copy, `AtlasToolkit-data/models`), the first time a run uses that model. The installer can fetch the default model in advance. During the
 download, the status bar shows how much has arrived, the speed and the time left. The log says where the model goes,
 and when it is done that it will not download again. Cancel stops the download and deletes the partial file, so the
 next run starts it again. If it fails, the message says how far it got and what to check (the connection, a proxy,
@@ -1044,6 +1044,13 @@ Preview files, depth maps and workflow intermediates (`workflows/` in the cache 
 | macOS | `~/Library/Application Support/AtlasToolkit` | `~/Library/Caches/AtlasToolkit` |
 
 A folder named `AtlasToolkit-data` next to the program, the `.app` or the AppImage keeps everything there instead (portable mode).
+In a portable copy:
+
+- **Moving it:** close Atlas and move the whole folder. The depth environment, Blender, and folders or files on other
+  drives may need setting up again. Atlas says so when it finds something missing, and on Windows it repairs the depth
+  environment when it can.
+- **Sharing it:** don't. `AtlasToolkit-data` holds your history, file paths, presets and preset packs.
+- **Keep it out of folders that sync** (OneDrive, Dropbox), and don't unplug its drive while Atlas is open.
 
 ## Building from source
 

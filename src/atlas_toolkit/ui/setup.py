@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFil
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
                                QTabWidget, QVBoxLayout, QWidget)
 
+from ..core import portable as portable_copy
 from ..core import prefs, runtimes, updates
 from ..core.tool import CATEGORIES
 from ..core.paths import PORTABLE_DIR, cache_dir, config_dir, program_inside, reveal
@@ -779,9 +780,15 @@ class SetupDialog(QDialog):
             path, _ = QFileDialog.getOpenFileName(self, f"Locate {rt.label}", "", rt.file_filter)
         if path:
             self.ctx.settings.set(rt.setting, program_inside(str(path)))
-            self.ctx.settings.save()
+            self._save_settings()
             self._refresh_runtime(key)
             self.ctx.refresh_runtimes()
+
+    def _save_settings(self) -> None:
+        try:
+            self.ctx.settings.save()
+        except OSError as e:
+            self.ctx.toast(f"Could not save the settings: {e.strerror or e}", "danger")
 
     def _open_url(self, url: str) -> None:
         from ..core.paths import open_url
@@ -796,6 +803,9 @@ class SetupDialog(QDialog):
                 "Per user, in your profile. Put a folder named "
                 f"<b>{PORTABLE_DIR}</b> next to the app to keep everything there instead (portable mode).")
         cl.addWidget(hint(mode))
+        if portable():
+            self.portable_advice = hint("".join(f"<br>· {line}" for line in portable_copy.advice()).removeprefix("<br>"))
+            cl.addWidget(self.portable_advice)
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(8)
@@ -1000,7 +1010,7 @@ class SetupDialog(QDialog):
             self.ctx.toast(f"Could not clear the history: {e}", "danger")
             return False
         self.ctx.settings.set("recent", [])
-        self.ctx.settings.save()
+        self._save_settings()
         self.ctx.history_changed.emit()
         self.ctx.toast("History cleared.", "success")
         return True
@@ -1049,7 +1059,7 @@ class SetupDialog(QDialog):
         if not self._confirm("Set every option of the Setup window back to its default?", ask):
             return False
         prefs.reset(self.ctx.settings)
-        self.ctx.settings.save()
+        self._save_settings()
         self.ctx.toast("Options reset.", "success")
         self._reopen()
         return True

@@ -44,7 +44,7 @@ from ..core import guide as guide_pages
 from ..core import runtimes, tool_help
 from .keys import shown
 from ..core.paths import (PORTABLE_DIR, app_home, cache_dir, config_dir, display_path, frozen,  # noqa: F401 (re-exported)
-                          ml_runtime_dir, resource)
+                          ml_runtime_dir, portable_root, resource)
 from ..version import APP_NAME, COPYRIGHT, HOMEPAGE, LICENSE_ID, SOURCE_URL, SUPPORT_URL, __version__
 from .theme import icon, label_font, logo_icon, make_logo, mono, sans
 from .widgets.common import badge, hairline, hint, label, repolish
@@ -289,7 +289,7 @@ def releases(text: str) -> list[tuple[str, str, str]]:
 
 
 def portable() -> bool:
-    return (app_home() / PORTABLE_DIR).is_dir()
+    return portable_root() is not None
 
 
 def diagnostics(ctx) -> str:

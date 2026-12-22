@@ -97,7 +97,10 @@ def record(settings, version: str | None, now: float | None = None) -> None:
     settings.set("update_last", now if now is not None else time.time())
     if version:
         settings.set("update_latest", version)
-    settings.save()
+    try:
+        settings.save()
+    except OSError:                                         # a read-only folder: this session still knows
+        pass
 
 
 def offer(settings, local: str = __version__) -> str | None:
