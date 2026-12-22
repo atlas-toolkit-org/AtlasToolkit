@@ -360,6 +360,17 @@ class DepthEnvironment(Copy):
             self.assertIn(word, c.text)
         self.assertNotIn("Portable copy", titles())
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows' path limit")
+    def test_a_folder_too_deep_for_it_says_where_to_move(self):
+        """Extract All suggests one inside Downloads that is."""
+        def refusal():
+            checks = dr.plan(report=gpu.GpuReport("none"), online=False, target=self.tmp / ("d" * 60) / "ml-runtime").checks
+            return next(c.text for c in checks if c.level == "fail" and "too long" in c.text)
+        with mock.patch.object(dr, "_long_paths", return_value=False):
+            self.assertIn("(portable mode)", refusal())
+            with self.running(self.copy()):
+                self.assertIn("move its whole folder", refusal())
+
     def test_an_environment_that_does_not_start_names_the_move(self):
         with mock.patch.object(depth, "_CLIENT", None), mock.patch.object(depth, "runtime_python", return_value=Path("p")), \
                 mock.patch.object(depth, "DepthClient", side_effect=depth.DepthError("did not start")):
@@ -422,7 +433,7 @@ class Zip(Copy):
         text.encode("ascii")                                              # reads the same in any old editor
         for words in ("Extract the whole ZIP first", "depth environment", "another letter", "DO NOT SHARE",
                       f"EXCEPT {paths.PORTABLE_DIR}", "does not mean traceless", "not signed", "OneDrive",
-                      "WinRAR", "separate settings"):
+                      "WinRAR", "separate settings", "too long"):
             self.assertIn(words, text)
 
     def test_it_is_a_release_file_built_tested_and_collected(self):

@@ -176,7 +176,7 @@ jobs:
         run: uv run --no-project --python 3.12 python scripts\install_test.py (Get-Item portable\*.zip).FullName
       - name: The depth environment follows a portable copy that moves (releases)
         if: inputs.depth
-        run: uv run --no-project --python 3.12 python scripts\dev\depth_install_test.py --portable (Get-Item portable\*.zip).FullName
+        run: uv run --no-project --python 3.12 python scripts\dev\depth_install_test.py --portable (Get-Item portable\*.zip).FullName --out C:\dt
 
   # One .app and disk image per kind of Mac: numpy, SciPy, Rasterio and the rest ship one wheel per processor, so a
   # universal build would mean fusing every one of them and twice the size. Intel runs on the last x86_64 image GitHub

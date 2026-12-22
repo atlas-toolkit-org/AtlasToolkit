@@ -472,8 +472,10 @@ def _folder_checks(p: Plan) -> list[Check]:
     except OSError as e:
         out.append(Check("fail", "Folder", f"Cannot write in {show(probe_at)}: {e.strerror or e}."))
     if sys.platform == "win32" and len(str(p.folders.partial)) + WIN_PATH_BUDGET > 259 and not _long_paths():
-        out.append(Check("fail", "Folder", "The folder's path is too long for Windows' 260-character limit. Turn on long "
-                                           "paths in Windows, or use a shorter folder (portable mode) for the app."))
+        shorter = ("Close Atlas, move its whole folder somewhere shorter, such as C:\\Apps, and start it there; or turn on "
+                   "long paths in Windows." if portable_root() is not None else
+                   "Turn on long paths in Windows, or use a shorter folder (portable mode) for the app.")
+        out.append(Check("fail", "Folder", f"The folder's path is too long for Windows' 260-character limit. {shorter}"))
     return out
 
 

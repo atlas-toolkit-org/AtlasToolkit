@@ -141,7 +141,7 @@ so CI proves the CPU build and the "no NVIDIA card" path on all three OSes.
 
 ```bat
 python scripts\dev\depth_install_test.py --app "dist\Atlas Toolkit\atlas-toolkit.exe" --gpu --no-reinstall
-python scripts\dev\depth_install_test.py --portable dist\portable\AtlasToolkit-X.Y.Z-windows-x64-portable.zip --gpu
+python scripts\dev\depth_install_test.py --portable dist\portable\AtlasToolkit-X.Y.Z-windows-x64-portable.zip --gpu --out C:\dt
 ```
 
 Also do it on Linux (in WSL, CUDA comes through Windows' driver) when the pins change.

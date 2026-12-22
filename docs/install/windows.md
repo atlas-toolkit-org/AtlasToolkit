@@ -94,7 +94,7 @@ Choose the installer unless you have a reason not to. An installed Atlas and a p
 
 ### Start it
 
-1. Right-click the ZIP, choose **Extract All** and extract it to a folder with a short path that you can write to, such as `C:\Apps`. Not `C:\Program Files`, and not a folder that syncs, such as OneDrive (on many computers the Desktop and Documents are in it).
+1. Right-click the ZIP, choose **Extract All** and change the suggested folder to a short one that you can write to, such as `C:\Apps`: the folder Windows suggests inside Downloads is too long for the depth environment. Not `C:\Program Files`, and not a folder that syncs, such as OneDrive (on many computers the Desktop and Documents are in it).
 2. Run `Atlas Toolkit.exe` in the extracted folder, with every other file left beside it. Don't start it from inside the ZIP, WinRAR or 7-Zip: they use a temporary folder, and your settings go with it.
 
 It is not signed yet either, so Windows may say "Windows protected your PC": choose **More info**, then **Run anyway**.

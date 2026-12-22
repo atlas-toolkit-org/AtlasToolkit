@@ -21,7 +21,7 @@ or changed. The chain, each step reported ok / FAIL:
   7. components remove depth --models: nothing left
 With --portable the ZIP is extracted into the temporary folder and used as people use it, with no ATLAS_TOOLKIT_HOME: steps
 1, 3, 4 and 5, then the folder moves, and the model and a drawing of another photo must work from the new place. The
-environment and the models must be inside AtlasToolkit-data.
+environment and the models must be inside AtlasToolkit-data. Give it a short --out: a temporary folder is too deep.
 On an Intel Mac, where PyTorch makes nothing, it proves the refusal instead: components list and install say why, the
 install exits refused, nothing is downloaded, and a drawing that asks for the model's depth says why too. So it does for
 the Intel build on an Apple silicon Mac (through Rosetta), whose reason names the Apple silicon build instead.
@@ -153,8 +153,8 @@ def refused(app: list, env: dict, work: Path, home: Path, why: str) -> None:
 def portable(package: Path, build: str, gpu: bool, work: Path) -> None:
     """The one thing only a portable copy does to its depth environment: carry it to another place."""
     with zipfile.ZipFile(package) as z:
-        z.extractall(work / "first place")
-    folder, model = work / "first place" / "Atlas Toolkit", LOCK["model"]["key"]
+        z.extractall(work / "a")         # short names: Windows' path limit leaves the app's folder 64 characters
+    folder, model = work / "a" / "Atlas Toolkit", LOCK["model"]["key"]
     (folder / "AtlasToolkit-data" / "models").mkdir()        # its own models, whatever this computer's shared cache holds
     drop = ("ATLAS_TOOLKIT_ML_PYTHON", "ATLAS_TOOLKIT_HOME", "VIRTUAL_ENV", "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE")
     env = {k: v for k, v in os.environ.items() if k not in drop}
@@ -180,8 +180,8 @@ def portable(package: Path, build: str, gpu: bool, work: Path) -> None:
     say(any((data / "models").rglob("models--*")), "the model is inside AtlasToolkit-data")
 
     print("--- the folder moves", flush=True)
-    (work / "first place").rename(work / "another place")
-    folder = work / "another place" / "Atlas Toolkit"
+    (work / "a").rename(work / "moved")
+    folder = work / "moved" / "Atlas Toolkit"
     works("after the move", "after", 600)
 
 
