@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # scripts/release.py and these notes all read this list, so a new installer is added here and nowhere else.
 INSTALLERS = (
     ("Windows 10 or 11, x64", "AtlasToolkit-{v}-windows-x64-setup.exe", "docs/install/windows.md"),
+    ("Windows 10 or 11, x64, portable (no installer)", "AtlasToolkit-{v}-windows-x64-portable.zip", "docs/install/windows.md"),
     ("Ubuntu or Debian", "atlas-toolkit_{v}_amd64.deb", "docs/install/linux.md"),
     ("Fedora or RHEL", "atlas-toolkit-{v}-1.x86_64.rpm", "docs/install/linux.md"),
     ("Any Linux x86-64, glibc 2.34+", "AtlasToolkit-{v}-linux-x86_64.AppImage", "docs/install/linux.md"),
@@ -76,7 +77,7 @@ def notes(tag: str) -> str:
 
 ## Known limitations
 
-- **Unsigned installers:** they are not signed by a trusted certificate yet, so Windows may show a SmartScreen warning and macOS asks for **Open Anyway** the first time. The install guides show each step.
+- **Unsigned packages:** they are not signed by a trusted certificate yet, so Windows may show a SmartScreen warning and macOS asks for **Open Anyway** the first time. The install guides show each step.
 - **macOS is a preview:** tested automatically and used by hand on a remote Apple Silicon Mac, but not yet seen drawing on a Mac's own GPU. The Intel Mac build is tested automatically only, and has no depth environment: PyTorch makes none for Intel Macs. Linux and Windows on arm64 are not supported. {document("docs/PLATFORMS.md", tag)} says how far each system has been tested.
 - **Optional extras:** Melt and a few Remesh methods need Blender 4.2 or later, and Photo Hatching needs its depth environment, a separate download that Setup › Components installs.
 """

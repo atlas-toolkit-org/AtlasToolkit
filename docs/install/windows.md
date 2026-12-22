@@ -4,11 +4,12 @@ Needs Windows 10 or 11, 64-bit. No administrator rights unless you install for a
 
 Download the installer from [atlas-toolkit.org/download](https://atlas-toolkit.org/download/) or from the
 [latest release](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/latest) on GitHub. The current version is
-**2.6.4**:
+**2.6.5**:
 
 | File |
 |---|
-| [`AtlasToolkit-2.6.4-windows-x64-setup.exe`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.4/AtlasToolkit-2.6.4-windows-x64-setup.exe) |
+| [`AtlasToolkit-2.6.5-windows-x64-setup.exe`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.5/AtlasToolkit-2.6.5-windows-x64-setup.exe) |
+| [`AtlasToolkit-2.6.5-windows-x64-portable.zip`](https://github.com/atlas-toolkit-org/AtlasToolkit/releases/download/v2.6.5/AtlasToolkit-2.6.5-windows-x64-portable.zip): no installer, see [Portable version](#portable-version) |
 
 Later versions keep these names with a new number. Each release also lists `SHA256SUMS.txt`, the checksum of
 every file.
@@ -18,14 +19,14 @@ every file.
 Optional, but it proves the file arrived whole and unchanged. In PowerShell, in the folder of the download:
 
 ```powershell
-(Get-FileHash .\AtlasToolkit-2.6.4-windows-x64-setup.exe -Algorithm SHA256).Hash
+(Get-FileHash .\AtlasToolkit-2.6.5-windows-x64-setup.exe -Algorithm SHA256).Hash
 ```
 
 The result must match the line for that file in `SHA256SUMS.txt` (PowerShell prints it in capitals; the letters are the same).
 
 ## Install
 
-1. Run `AtlasToolkit-2.6.4-windows-x64-setup.exe`.
+1. Run `AtlasToolkit-2.6.5-windows-x64-setup.exe`.
 
    The installer is not signed yet, so Windows may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Choose who it is for:
@@ -73,18 +74,47 @@ The app's **Setup › Components** page can remove the depth environment for you
 ## Unattended install
 
 ```bat
-AtlasToolkit-2.6.4-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /TASKS=association,path
+AtlasToolkit-2.6.5-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /TASKS=association,path
 ```
 
 Use `/ALLUSERS` instead of `/CURRENTUSER` from an elevated prompt. To remove it, run `unins000.exe /VERYSILENT` in the install folder.
 
-## Portable use
+## Portable version
 
-If a folder named `AtlasToolkit-data` sits next to the program, the app keeps everything there and leaves the profile folders alone. This suits the single `Atlas Toolkit.exe` from `scripts/build.py` on a USB drive. Don't use it inside `C:\Program Files`, which ordinary users can't write to.
+The portable ZIP is the same app without an installer. It keeps its settings beside the program, so it can live on a USB drive or on a computer where you can't install anything.
 
-- **Moving the folder can stop the depth environment,** and so can another drive letter. If it does not start, install it again from **Setup › Components**. Blender, and folders on other drives, may need locating again.
-- **Don't share `AtlasToolkit-data`:** it holds your history, file paths, presets and preset packs.
-- **Close Atlas before you move the folder or unplug the drive,** and keep it out of folders that sync, such as OneDrive.
+| | Installer | Portable ZIP |
+|---|---|---|
+| Start Menu entry, opening projects by double-click, PATH | Yes | No |
+| Settings, presets, history | In your Windows profile | In `AtlasToolkit-data`, beside the program |
+| Updating | Run the new installer | Replace the program files yourself |
+| Moving to another folder or drive | No need | Works, but see the depth environment below |
+
+Choose the installer unless you have a reason not to. An installed Atlas and a portable one keep separate settings; **Setup › Storage › Export…** takes them from one to the other.
+
+### Start it
+
+1. Right-click the ZIP, choose **Extract All** and change the suggested folder to a short one that you can write to, such as `C:\Apps`: the folder Windows suggests inside Downloads is too long for the depth environment. Not `C:\Program Files`, and not a folder that syncs, such as OneDrive (on many computers the Desktop and Documents are in it).
+2. Run `Atlas Toolkit.exe` in the extracted folder, with every other file left beside it. Don't start it from inside the ZIP, WinRAR or 7-Zip: they use a temporary folder, and your settings go with it.
+
+It is not signed yet either, so Windows may say "Windows protected your PC": choose **More info**, then **Run anyway**.
+
+### Take care of these
+
+- **Moving the folder can stop the depth environment** (Photo Hatching), and so can another drive letter. Atlas repairs it when it can. If it does not start, install it again from **Setup › Components**. It adds 1 to 4 GB to the folder, and each depth model about 1.4 GB more.
+- **Blender, and folders or Library files on other drives,** may need locating again after a move or on another computer.
+- **Don't share your copy.** `AtlasToolkit-data` holds your history, file paths, presets and preset packs. Give people the original ZIP.
+- **Close Atlas before you move the folder or unplug the drive.**
+
+Atlas says so at the start when it can't save, when files of two versions are mixed, when `AtlasToolkit-data` is missing and when a move broke something.
+
+### Update or remove it
+
+To update, close Atlas, delete everything in its folder except `AtlasToolkit-data`, then extract the new version into the same place. Extracting over the old files mixes two versions.
+
+To remove it, delete the folder. Windows and the graphics driver keep records of their own about programs that ran, so portable does not mean traceless.
+
+Any other copy turns portable the same way: put a folder named `AtlasToolkit-data` next to the program.
 
 ## Other programs
 

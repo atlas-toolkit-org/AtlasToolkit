@@ -4,7 +4,7 @@ Where Atlas Toolkit runs, what sets each limit, and how much of it has really be
 
 | Platform | Needs | Installer | Status |
 |---|---|---|---|
-| Windows | Windows 10 or 11, x64 | Setup `.exe` | **Full support.** Automated, and used by hand with a real GPU |
+| Windows | Windows 10 or 11, x64 | Setup `.exe`, portable `.zip` | **Full support.** Automated, and used by hand with a real GPU |
 | Linux | x86-64, glibc 2.34 or later, X11 or Wayland | `.deb`, `.rpm`, `.AppImage` | **Full support.** Automated on clean systems with software OpenGL; not yet tried on a real Linux desktop |
 | macOS | macOS 15 or later, Apple Silicon | `.dmg` | **Automated, and used by hand on a remote Mac.** A local GPU not yet proven; see below |
 | macOS | macOS 15 or later, Intel (x86-64) | `.dmg` | **Automated only** (from 2.6.3), never run on a real Intel Mac. No depth environment; see below |
@@ -40,7 +40,7 @@ The install test checks the following:
 
 | | Automated | By hand | Still unproven |
 |---|---|---|---|
-| **Windows** | `windows-2025`, with no GPU, so through Qt's software renderer | Windows 11 on an NVIDIA GPU: the app, its tools and the 3D views. The installer has been compiled but not run by hand | Other GPU makers |
+| **Windows** | `windows-2025`, with no GPU, so through Qt's software renderer | Windows 11 on an NVIDIA GPU: the app, its tools and the 3D views. The installer has been compiled but not run by hand. The portable ZIP (2.6.5): run by hand from a folder that moved and from a USB drive whose letter changed, with the CUDA 13.0 depth environment in it | Other GPU makers |
 | **Linux** | Clean Ubuntu 22.04, 24.04, 26.04, Debian 12, Fedora 45, Rocky 9. X11 under Xvfb everywhere, Wayland under headless Weston where the distribution has it. Mesa's software OpenGL | Not yet | A real desktop session, its menus and file associations, real GPU drivers (NVIDIA's proprietary one especially) |
 | **macOS** | `macos-15` (Apple Silicon) and `macos-15-intel`: the whole suite, Cocoa start, workers, helpers, minimum-version and architecture audit, signature, disk image cycle, command-line link. On Intel, the depth step proves the app's refusal. The Intel `.dmg` is also installed and tested on `macos-15` through Rosetta: `self-test --strict`, the 3D view, the install cycle, and a depth refusal that points to the Apple Silicon disk image | 2.3.1 on a remote Mac mini M4 (Scaleway, macOS 15, 16 GB), with the GPU not fully available: the `.dmg` installs, the app runs, the drawing tools render and the 3D preview draws. The depth environment installs from the app, and Photo Hatching runs on the CPU with all three models, whose weights downloaded completely at the first render | A local GPU drawing (Metal), Retina scaling, trackpad gestures, Gatekeeper on a downloaded file, Finder and Dock behaviour, GPU depth estimation (MPS). **Intel:** anything on a real Intel Mac, its Intel or AMD graphics and its speed |
 
@@ -65,7 +65,7 @@ Intel Mac support has an end the project does not choose:
 
 **The depth environment's installer** (Setup › Components › Install…) is proven as follows:
 
-- **CI, every release, all three OSes, on the frozen app:** the real CPU install, a model run, Photo Hatching with model depth, a reinstall and Remove (`scripts/dev/depth_install_test.py`). The runners have no GPU, so this also proves the "no NVIDIA card" path.
+- **CI, every release, all three OSes, on the frozen app:** the real CPU install, a model run, Photo Hatching with model depth, a reinstall and Remove (`scripts/dev/depth_install_test.py`). On Windows also in a portable copy whose folder then moves. The runners have no GPU, so this also proves the "no NVIDIA card" path.
 - **By hand:** the CUDA 13.0 build on Windows 11 with an RTX 5070 Laptop GPU (driver 595), detected, installed and proven on the GPU.
 - **By hand on a Mac:** the CPU install on a remote Mac mini M4 (macOS 15), with Photo Hatching run on all three models; their weights downloaded completely at the first render.
 - **Not yet proven:** the CUDA 12.6 build on a real older card, a Linux desktop with NVIDIA's driver, and GPU depth on a Mac (MPS).

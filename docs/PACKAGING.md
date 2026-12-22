@@ -5,6 +5,7 @@ How the installers are made and tested. For installing the app, see `docs/instal
 | OS | Format | Tool | Recipe |
 |---|---|---|---|
 | Windows | Setup `.exe` | Inno Setup 6.7.3 | `packaging/windows/atlas_toolkit.iss` |
+| Windows | Portable `.zip` | Python's `zipfile` | `packaging/windows/portable/` |
 | Linux | `.deb` and `.rpm` | nfpm 2.48.0 | `packaging/linux/nfpm.yaml` |
 | Linux | `.AppImage` | appimagetool 1.9.1, runtime 20251108 | `packaging/linux/AppRun`, `atlas-toolkit.desktop` |
 | macOS | `.dmg`, one for Apple Silicon and one for Intel | dmgbuild | `packaging/macos/dmg_settings.py` |
@@ -33,7 +34,7 @@ docker run --rm -v "$PWD:/src" -w /src atlas-linux-build sh -c "uv sync --locked
 
 Use a clone inside the Linux file system, never a mount of a Windows folder, because `.venv`, the helpers and the line endings all differ per OS. `--only deb`, `rpm` or `appimage` makes one format. `python scripts/doctor.py` reports what is missing.
 
-## The portable ZIP (on trial)
+## The portable ZIP
 
 ```bat
 .venv\Scripts\python scripts\package.py --skip-build --portable
@@ -51,17 +52,13 @@ nothing else: without `--portable`, `package.py` makes what it always made. The 
 It is written under another name, read back, and only then renamed. Both packages refuse a build folder with an
 `AtlasToolkit-data` in it: that is somebody's settings, history and preset packs.
 
-**It is not a release file yet, and it cannot hold a release back.** In `build.yml` it is made after the installer is
-uploaded, as the artifact `portable-windows`, which `release.yml` does not collect. The job `portable-windows` tests it on a
-clean runner. Release runs (`depth: true`) skip both. `test_portable` checks all of this.
+**It is a release file since 2.6.5.** In `build.yml` it is made after the installer is uploaded, as the artifact
+`installers-portable-windows`, and the job `portable-windows` tests it on a clean runner. In a release run that job also
+installs the depth environment in it for real, moves the folder and draws again. To take it out of a release, remove its line
+from `INSTALLERS` in `scripts/release_notes.py`: a release needs every file listed there.
 
-**To make it a release file,** once CI has been green for a while and a person has tried it:
-
-1. Try it from a USB drive whose letter changes, with the depth environment on an NVIDIA card. CI has neither.
-2. Add it to `INSTALLERS` in `scripts/release_notes.py`, write it to `dist/installers`, upload it as `installers-…`, and
-   take the `!inputs.depth` conditions away.
-3. Write it up in `docs/install/windows.md`, `README.md` and `docs/PLATFORMS.md`, and add it to the website's list of files as
-   an optional one.
+What it warns its user about is in `core/portable.py`, `READ ME FIRST.txt` and `docs/install/windows.md`; a new warning goes in
+all three. The website lists it only once its own list of files has it, and ignores it until then.
 
 ## What every installer must do
 
@@ -108,7 +105,7 @@ In CI, `.github/workflows/build.yml` runs it on every pull request:
 |---|---|
 | Ubuntu 22.04, 24.04 and 26.04, Debian 12 | The deb and the AppImage |
 | Fedora 45, Rocky 9 | The rpm and the AppImage |
-| `windows-2025` | The installer. The runner has no GPU, so the 3D view check also proves Qt's software renderer |
+| `windows-2025` | The installer, and the portable ZIP on a runner of its own. The runner has no GPU, so the 3D view check also proves Qt's software renderer |
 | `macos-15` | The Apple Silicon DMG. The 3D view check is soft, because the runner has no GPU |
 | `macos-15-intel` | The Intel DMG, the same way. With `depth: true` it proves the app refuses the depth environment there |
 
@@ -144,6 +141,7 @@ so CI proves the CPU build and the "no NVIDIA card" path on all three OSes.
 
 ```bat
 python scripts\dev\depth_install_test.py --app "dist\Atlas Toolkit\atlas-toolkit.exe" --gpu --no-reinstall
+python scripts\dev\depth_install_test.py --portable dist\portable\AtlasToolkit-X.Y.Z-windows-x64-portable.zip --gpu --out C:\dt
 ```
 
 Also do it on Linux (in WSL, CUDA comes through Windows' driver) when the pins change.
@@ -158,7 +156,7 @@ each and asking before anything leaves this computer. You review between them:
 | 1 | `python scripts/release.py check X.Y.Z` | Read-only: version, changelog entry, install guides, newer than the public release, the notes | write what it lists (the changelog entry first) |
 | 2 | `python scripts/release.py prepare X.Y.Z` | Sets `version.py`, dates the changelog heading, moves the install guides' file names to X.Y.Z; a `release/X.Y.Z` branch, a signed-off commit, the pull request | review the PR; CI runs; merge it |
 | 3 | `python scripts/release.py tag X.Y.Z` | Tags `main` (refused unless `main` is X.Y.Z) and pushes the tag over HTTPS | wait: `release.yml` builds the draft (below) |
-| 4 | `python scripts/release.py status X.Y.Z` | The release run, and the draft's six installers and checksums | download the draft and try it |
+| 4 | `python scripts/release.py status X.Y.Z` | The release run, and the draft's seven packages and checksums | download the draft and try it |
 | 4b | `python scripts/release.py notes X.Y.Z` | Only when the changelog changed after the tag: the draft's notes again from `main`'s changelog | |
 | 5 | `python scripts/release.py publish X.Y.Z` | Publishes the draft as the latest release; fills the server's `public/X.Y.Z/` from it (every checksum verified before the version goes live on /download/); merges the website's `release/X.Y.Z` branch (its changes for this release, made ahead), or else updates its roadmap caption, lists any version its pages still name, clears /download/'s cached GitHub answer, then pushes the website's `main` and deploys `site/` (tar over ssh) | check atlas-toolkit.org |
 | 6 | `python scripts/release.py prune` | Once the new version is checked on the live site: lists the server's `public/` (versions, live or not, sizes) and, after asking, removes the versions older than the newest two live ones (the one served and its rollback; `--keep N` changes that, and a version named after `prune` stays too). A folder newer than those, an upload still going in, stays. Only `public/`: early access (`releases/`) is retired from the website's manage interface, never by hand, and preset packs keep their rollback there | nothing: GitHub keeps every release |
@@ -184,7 +182,7 @@ git push origin v2.0.0
 
 1. **Checks the tag.** It must match `version.py`, the version must have a `CHANGELOG.md` entry, and the commit must be on `main`. A mistyped tag stops here, before the long work starts.
 2. **Runs all of `build.yml`:** the freeze, every gate and the install tests on all three OSes, plus the depth environment's real install on each (below). It takes a little longer than a pull request's run. The test suites themselves ran on the version's pull request.
-3. **Makes a draft release** with all six installers (two disk images for macOS, Apple Silicon and Intel), `SHA256SUMS.txt`, the changelog entry and links to the install guides (`scripts/release_notes.py`). If any installer is missing, there is no draft.
+3. **Makes a draft release** with all seven packages (for Windows the installer and the portable ZIP, for macOS two disk images), `SHA256SUMS.txt`, the changelog entry and links to the install guides (`scripts/release_notes.py`). If any installer is missing, there is no draft.
 
 It never publishes. A draft is visible only to people who can write to the repository, and it doesn't expire as CI artifacts do.
 The tag itself is public as soon as it is pushed, like the source it points to.

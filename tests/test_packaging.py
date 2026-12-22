@@ -120,7 +120,7 @@ class Scripts(unittest.TestCase):
         installer (the Intel Mac DMG, in 2.6.3) cannot be left out of one of them."""
         names = script("release_notes").installer_names("9.9.9")
         self.assertEqual(len(names), len(set(names)))
-        for wanted in ("AtlasToolkit-9.9.9-windows-x64-setup.exe", "atlas-toolkit_9.9.9_amd64.deb",
+        for wanted in ("AtlasToolkit-9.9.9-windows-x64-setup.exe", "AtlasToolkit-9.9.9-windows-x64-portable.zip", "atlas-toolkit_9.9.9_amd64.deb",
                        "atlas-toolkit-9.9.9-1.x86_64.rpm", "AtlasToolkit-9.9.9-linux-x86_64.AppImage",
                        "AtlasToolkit-9.9.9-macos-arm64.dmg", "AtlasToolkit-9.9.9-macos-x86_64.dmg"):
             self.assertIn(wanted, names)

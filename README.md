@@ -47,7 +47,7 @@ the same packages from source, see [Building](docs/BUILDING.md) and [Packaging](
 
 | System | Package | Guide |
 |---|---|---|
-| **Windows** 10 or 11, 64-bit | Setup `.exe` | [Install on Windows](docs/install/windows.md) |
+| **Windows** 10 or 11, 64-bit | Setup `.exe`, or a portable `.zip` that needs no installing | [Install on Windows](docs/install/windows.md) |
 | **Linux** x86-64, glibc 2.34 or later | `.deb`, `.rpm` or `.AppImage` | [Install on Linux](docs/install/linux.md) |
 | **macOS** 15 or later, Apple Silicon or Intel (preview) | `.dmg` | [Install on macOS](docs/install/macos.md) |
 

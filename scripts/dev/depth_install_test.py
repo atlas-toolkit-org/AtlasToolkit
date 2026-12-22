@@ -7,6 +7,7 @@ Standard library only, so any Python can drive a frozen app with it.
 
     python scripts/dev/depth_install_test.py --app "dist/Atlas Toolkit/atlas-toolkit.exe"    the built app's command line
     python scripts/dev/depth_install_test.py --source                                        python -m atlas_toolkit
+    python scripts/dev/depth_install_test.py --portable AtlasToolkit-X.Y.Z-windows-x64-portable.zip     Windows, below
         [--build auto|cu130|cu126|cpu|mac] [--gpu] [--no-reinstall] [--out DIR] [--keep]
 
 Everything happens in a temporary profile (ATLAS_TOOLKIT_HOME, HF_HOME): nothing of this computer's own setup is used
@@ -18,6 +19,9 @@ or changed. The chain, each step reported ok / FAIL:
   5. Photo Hatching on a generated photo with depth from the model: the drawing exists and is signed
   6. installing over itself swaps the environment (skipped by --no-reinstall)
   7. components remove depth --models: nothing left
+With --portable the ZIP is extracted into the temporary folder and used as people use it, with no ATLAS_TOOLKIT_HOME: steps
+1, 3, 4 and 5, then the folder moves, and the model and a drawing of another photo must work from the new place. The
+environment and the models must be inside AtlasToolkit-data. Give it a short --out: a temporary folder is too deep.
 On an Intel Mac, where PyTorch makes nothing, it proves the refusal instead: components list and install say why, the
 install exits refused, nothing is downloaded, and a drawing that asks for the model's depth says why too. So it does for
 the Intel build on an Apple silicon Mac (through Rosetta), whose reason names the Apple silicon build instead.
@@ -36,6 +40,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -48,7 +53,7 @@ results: list = []
 
 
 class _Done(Exception):
-    """The refusal path ran in place of the install chain."""
+    """Another path (the refusal, a portable copy) ran in place of the install chain."""
 
 
 def say(ok: bool, text: str) -> bool:
@@ -145,11 +150,47 @@ def refused(app: list, env: dict, work: Path, home: Path, why: str) -> None:
     say(code != 0 and why in out, "Photo Hatching names the reason")
 
 
+def portable(package: Path, build: str, gpu: bool, work: Path) -> None:
+    """The one thing only a portable copy does to its depth environment: carry it to another place."""
+    with zipfile.ZipFile(package) as z:
+        z.extractall(work / "a")         # short names: Windows' path limit leaves the app's folder 64 characters
+    folder, model = work / "a" / "Atlas Toolkit", LOCK["model"]["key"]
+    (folder / "AtlasToolkit-data" / "models").mkdir()        # its own models, whatever this computer's shared cache holds
+    drop = ("ATLAS_TOOLKIT_ML_PYTHON", "ATLAS_TOOLKIT_HOME", "VIRTUAL_ENV", "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE")
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update(PYTHONUTF8="1", PYINSTALLER_SUPPRESS_SPLASH_SCREEN="1", QT_QPA_PLATFORM="offscreen")
+
+    def works(place: str, picture: str, width: int) -> None:
+        app = folder / "atlas-toolkit.exe"
+        code, out = run([app, "components", "check", "depth", "--model", model], env, 3600)
+        say(code == 0 and "works" in out, f"the model runs {place}")
+        if gpu:
+            say(bool(re.search(r"device NVIDIA|runs on NVIDIA", out)), "on the NVIDIA GPU")
+        # another photo each time: depth is kept per photo, and a kept one would hide an environment that does not start
+        code, _ = run([app, "run", "dpt-hatching", photo(work / f"{picture}.png", width), "--depth-source", "model", "--model", model,
+                       "--out-dir", work / "drawn"], env, 1800)
+        say(code == 0 and (work / "drawn" / f"{picture}_photohatch.svg").is_file(), f"Photo Hatching draws {place}")
+
+    print("--- a portable copy: install", flush=True)
+    code, out = run([folder / "atlas-toolkit.exe", "components", "install", "depth", "--build", build, "--yes"], env, 5400)
+    data = folder / "AtlasToolkit-data"
+    say(code == 0 and (data / "runtime" / "ml-runtime" / "Scripts" / "python.exe").is_file(), "installed inside AtlasToolkit-data")
+    say("Portable copy" in out and "move" in out, "it warned about moving the folder")
+    works("where it was installed", "before", 640)
+    say(any((data / "models").rglob("models--*")), "the model is inside AtlasToolkit-data")
+
+    print("--- the folder moves", flush=True)
+    (work / "a").rename(work / "moved")
+    folder = work / "moved" / "Atlas Toolkit"
+    works("after the move", "after", 600)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     how = ap.add_mutually_exclusive_group(required=True)
     how.add_argument("--app", type=Path, help="the app's command-line program (atlas-toolkit.exe, the AppImage, …)")
     how.add_argument("--source", action="store_true", help="run from this checkout (python -m atlas_toolkit)")
+    how.add_argument("--portable", type=Path, metavar="ZIP", help="Windows: the portable ZIP, whose folder then moves")
     ap.add_argument("--build", default="auto")
     ap.add_argument("--gpu", action="store_true", help="require the model to run on an NVIDIA GPU (CUDA)")
     ap.add_argument("--no-reinstall", action="store_true", help="skip installing over itself (saves a second download)")
@@ -169,6 +210,9 @@ def main() -> int:
     python = target / ("Scripts/python.exe" if OS == "win32" else "bin/python")
     model = LOCK["model"]["key"]
     try:
+        if a.portable:
+            portable(a.portable.resolve(), a.build, a.gpu, work)
+            raise _Done
         why = refusal(app, a.source)
         if why:
             refused(app, env, work, home, why)

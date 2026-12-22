@@ -1050,6 +1050,8 @@ In a portable copy:
   drives may need setting up again. Atlas says so when it finds something missing, and on Windows it repairs the depth
   environment when it can.
 - **Sharing it:** don't. `AtlasToolkit-data` holds your history, file paths, presets and preset packs.
+- **Updating it:** delete everything except `AtlasToolkit-data`, then put the new version there. On Windows the portable
+  ZIP has its own [guide](install/windows.md#portable-version).
 - **Keep it out of folders that sync** (OneDrive, Dropbox), and don't unplug its drive while Atlas is open.
 
 ## Building from source

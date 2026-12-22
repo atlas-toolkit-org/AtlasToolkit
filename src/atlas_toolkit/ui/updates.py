@@ -19,6 +19,8 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 from shiboken6 import isValid
 
 from ..core import updates
+from ..core.paths import portable_root
+from ..core.portable import how_to_update
 from ..version import APP_NAME, __version__
 from .widgets.common import apply_icon, icon_button
 
@@ -85,7 +87,10 @@ class UpdateBar(QFrame):
             self.text.setText(f"<b>Hear about new versions?</b> {APP_NAME} can ask atlas-toolkit.org for the latest "
                               "version number once a day. It sends nothing about you or your files.")
         elif mode == "available":
-            self.text.setText(f"<b>{APP_NAME} {version} is out.</b> You have {__version__}.")
+            text = f"<b>{APP_NAME} {version} is out.</b> You have {__version__}."
+            if portable_root() is not None:      # neither the installer nor extracting over it updates a portable copy
+                text += f" {how_to_update()}"
+            self.text.setText(text)
         for key, b in self.buttons.items():
             b.setVisible(key in (("yes", "no") if mode == "ask" else ("download", "notes", "skip")))
         self.btn_close.setVisible(mode == "available")

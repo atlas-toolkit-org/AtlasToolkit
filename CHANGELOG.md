@@ -1,10 +1,14 @@
 # Changelog
 
-## 2.6.5 (unreleased)
+## 2.6.5 (2026-12-22)
 
-**Portable copies look after themselves.** A copy with an `AtlasToolkit-data` folder beside it (portable mode, on every
+**A portable version for Windows, and portable copies look after themselves.** The new ZIP needs no installing: extract it,
+run it, and everything it saves stays in its folder. A copy with an `AtlasToolkit-data` folder beside it (portable mode, on every
 OS) now says what can go wrong with it, and keeps more of its data inside. Installed copies work as before.
 
+- **The portable ZIP,** `AtlasToolkit-<version>-windows-x64-portable.zip`, is the same app as the installer's. Read its
+  `READ ME FIRST.txt` or the Windows install guide first: moving the folder can stop the depth environment,
+  and updating means deleting everything except `AtlasToolkit-data`.
 - **A moved copy says what the move broke,** once: the depth environment, Blender or a folder you chose. It says nothing
   when all is well.
 - **On Windows, a depth environment that moved with its folder works again by itself.** It named its own Python by the
@@ -17,12 +21,15 @@ OS) now says what can go wrong with it, and keeps more of its data inside. Insta
   that failed with an error there no longer do.
 - **Atlas no longer freezes on Windows when it saves into a protected folder** (such as one in Program Files). Python kept
   trying two thousand million file names there; now the refusal comes back at once. This one is for installed copies too.
+- **It also says when it runs from a temporary folder** (started from inside WinRAR or 7-Zip), when its `AtlasToolkit-data`
+  folder is missing, and when it is in OneDrive, which locks files and would upload the depth environment. The notice about a new
+  version says how to update a portable copy.
 - **Setup › Storage** says how to move and update a portable copy, and why not to share its data folder. Qt's cache of
   compiled shaders no longer goes into the profile.
 - **Packaging refuses a build folder that holds `AtlasToolkit-data`.** A portable copy that had run there would have put its
   owner's history and presets into the installer.
-- For developers: `scripts/package.py --portable` makes a portable ZIP for Windows from the installer's folder, on trial
-  and not a release file yet. CI proves it in a job of its own, which release runs leave out (`docs/PACKAGING.md`).
+- For developers: `scripts/package.py --portable` makes the ZIP from the installer's folder. CI proves it in a job of its own
+  and, for releases, moves a copy that holds a real depth environment (`docs/PACKAGING.md`).
 
 ## 2.6.4 (2026-12-16)
 

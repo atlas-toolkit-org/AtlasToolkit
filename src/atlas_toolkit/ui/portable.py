@@ -1,6 +1,6 @@
 """
 The strip a portable copy shows under the top bar when something needs saying (core/portable.py decides what): it cannot
-save, its files are mixed, or a move broke something. An installed copy never shows it.
+save, its data folder is gone, its files are mixed, it is in OneDrive, or a move broke something. An installed copy never shows it.
 
 The checks run on a worker thread after the window is up, so a slow USB drive never delays the start; the answer comes
 back through a signal. Closing the strip hides it until the next start; what a move broke is said once per move.
@@ -15,7 +15,6 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 from shiboken6 import isValid
 
 from ..core import portable
-from ..core.paths import portable_root
 from .widgets.common import apply_icon, icon_button
 
 START_DELAY_MS = 1200
@@ -49,7 +48,7 @@ class PortableBar(QFrame):
         apply_icon(self.btn_close, theme)
 
     def start(self, delay_ms: int = START_DELAY_MS) -> None:
-        if portable_root() is not None:
+        if portable.concerned():
             QTimer.singleShot(delay_ms, lambda: isValid(self) and self.check())
 
     def check(self) -> None:

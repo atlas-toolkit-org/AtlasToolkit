@@ -150,15 +150,12 @@ jobs:
           path: dist/installers/*
           retention-days: 3
           compression-level: 0
-      # The portable ZIP is on trial (docs/PACKAGING.md): made after the installer is safe, under a name release.yml does
-      # not collect, and never in a release run, so it can fail without holding a release back.
+      # A release file of its own (docs/PACKAGING.md), made after the installer is uploaded
       - name: The portable ZIP, of the same folder
-        if: ${{ !inputs.depth }}
         run: .venv\Scripts\python scripts\package.py --skip-build --portable
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !inputs.depth }}
         with:
-          name: portable-windows
+          name: installers-portable-windows
           path: dist/portable/*.zip
           retention-days: 3
           compression-level: 0
@@ -166,18 +163,20 @@ jobs:
   # On a clean runner that never held the installer, like the Linux packages: extract, prove, update, move.
   portable-windows:
     needs: windows
-    if: ${{ !inputs.depth }}
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.depth && 60 || 30 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: portable-windows
+          name: installers-portable-windows
           path: portable
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - name: Extract, prove, update, move
         run: uv run --no-project --python 3.12 python scripts\install_test.py (Get-Item portable\*.zip).FullName
+      - name: The depth environment follows a portable copy that moves (releases)
+        if: inputs.depth
+        run: uv run --no-project --python 3.12 python scripts\dev\depth_install_test.py --portable (Get-Item portable\*.zip).FullName --out C:\dt
 
   # One .app and disk image per kind of Mac: numpy, SciPy, Rasterio and the rest ship one wheel per processor, so a
   # universal build would mean fusing every one of them and twice the size. Intel runs on the last x86_64 image GitHub

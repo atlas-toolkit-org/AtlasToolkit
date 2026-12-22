@@ -2,12 +2,15 @@
 What a portable copy (paths.portable_root) should tell the person who uses it. No Qt: the strip under the top bar
 (ui/portable.py) shows it, and the tests read it.
 
-    not saved   the data folder cannot be written: settings, presets and history would be lost without a word
+    not saved   the data folder cannot be written, or the whole copy sits in a temporary folder (started from inside
+                WinRAR or 7-Zip): settings, presets and history would be lost without a word
+    no data     a copy from the portable ZIP without its data folder: it uses the Windows profile, with other settings
     mixed       program files are missing, changed or left from another version (a ZIP extracted over an old copy, a
                 half-finished extraction, an antivirus). Only copies from the portable ZIP carry the list to compare with
+    synced      the copy is in a folder OneDrive keeps in sync, where files get locked: said once per place
     moved       the folder is somewhere else than last time: what that broke, and nothing when it broke nothing
 
-An installed copy has no portable root, so none of this runs there. No check may stop the app from starting: whatever
+An installed copy has no portable root and no list of files, so none of this runs there. No check may stop the app from starting: whatever
 goes wrong in one is taken as "nothing to say".
 """
 from __future__ import annotations
@@ -19,7 +22,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .paths import PORTABLE_DIR, app_home, frozen, portable_root
+from .paths import HOME_ENV, PORTABLE_DIR, app_home, frozen, portable_root
 
 STATE = "portable.json"                          # in the data folder: where this copy was the last time it ran
 FILES_LIST = "_internal/portable-files.txt"      # written by scripts/package.py: the version, then "size<tab>name" lines
@@ -27,6 +30,7 @@ PROGRAM_SUFFIXES = (".exe", ".dll", ".pyd")      # the files whose mixing breaks
 CHOSEN_FOLDERS = {"workflow_dir": "the workflows folder", "catalogue_dir": "the model catalogue's folder (Setup › Storage)",
                   "default_out_dir": "the output folder (Setup › Outputs)"}
 
+ONEDRIVE = ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")       # what Windows sets to the synced folders
 UPDATE_STEPS = (f"close Atlas, delete everything in its folder except {PORTABLE_DIR}, then extract the new version "
                 "there")
 MOVE_WARNING = ("This copy is portable. If you move its folder, or its drive gets another letter, the depth environment may "
@@ -37,7 +41,7 @@ MOVED_HINT = ("This is a portable copy of Atlas. If its folder was moved, or its
 
 @dataclass(frozen=True)
 class Notice:
-    kind: str            # "unsaved", "mixed" or "moved"
+    kind: str            # "unsaved", "no data", "mixed", "synced" or "moved"
     text: str            # its first sentence says what is wrong: the strip shows it in bold
 
 
@@ -45,9 +49,12 @@ def notices(settings=None) -> list[Notice]:
     """Everything worth saying now, the most serious first. May read a few hundred file sizes: call it off the UI thread."""
     root = portable_root()
     if root is None:
-        return []
+        checks = (("no data", no_data),)
+    else:                                        # "synced" before "moved", which notes the new place
+        checks = (("unsaved", lambda: temporary(root) or unsaved(root)), ("mixed", mixed), ("synced", lambda: synced(root)),
+                  ("moved", lambda: moved(root, settings)))
     found = []
-    for kind, check in (("unsaved", lambda: unsaved(root)), ("mixed", mixed), ("moved", lambda: moved(root, settings))):
+    for kind, check in checks:
         try:
             text = check()
         except Exception:                        # a check that fails has nothing to say: never in the way of the app
@@ -55,6 +62,11 @@ def notices(settings=None) -> list[Notice]:
         if text:
             found.append(Notice(kind, text))
     return found
+
+
+def concerned() -> bool:
+    """Is this a copy that may have something to say: a portable one, or one from the ZIP that lost its data folder?"""
+    return portable_root() is not None or _without_data()
 
 
 # ----------------------------------------------------------------------------- can it save?
@@ -65,6 +77,46 @@ def unsaved(root: Path) -> str:
     except OSError:
         return ("Atlas cannot save in its folder, so settings, presets and history will be lost when you close it. Move "
                 "the whole folder somewhere you can write to (not Program Files or a read-only drive).")
+
+
+def _inside(path: Path, folder) -> bool:
+    """Is `path` in `folder`? Real paths: Windows' TEMP often comes as a short name (JOHNSM~1)."""
+    if not folder:
+        return False
+    real = [os.path.normcase(os.path.realpath(p)) for p in (path, folder)]
+    return real[0] == real[1] or real[0].startswith(real[1].rstrip(os.sep) + os.sep)
+
+
+def temporary(root: Path) -> str:
+    """Started from inside an archive program's window, which unpacks to the temporary folder and deletes it after."""
+    if not frozen() or not _inside(root, tempfile.gettempdir()):
+        return ""
+    return ("Atlas is running from a temporary folder, so settings, presets and history will be lost. Close it, extract "
+            "the whole ZIP into a folder of your own, and start it from there.")
+
+
+# ----------------------------------------------------------------------------- where its data goes
+def _without_data() -> bool:
+    return (frozen() and not os.environ.get(HOME_ENV) and (app_home() / FILES_LIST).is_file()
+            and not (app_home() / PORTABLE_DIR).exists())
+
+
+def no_data() -> str:
+    if not _without_data():
+        return ""
+    return (f"The {PORTABLE_DIR} folder is missing, so Atlas uses the settings in your Windows profile. Close Atlas and put "
+            "the folder back beside the program; if it is gone, make an empty one with that name to start again.")
+
+
+def in_onedrive(root: Path) -> bool:
+    return any(_inside(root, os.environ.get(k)) for k in ONEDRIVE)
+
+
+def synced(root: Path) -> str:
+    if not in_onedrive(root) or _read_state(root).get("folder") == str(root.parent):
+        return ""
+    return ("This copy of Atlas is in OneDrive, which can lock its files while they are in use and uploads all of them. "
+            "Close Atlas and move the whole folder somewhere that does not sync, such as C:\\Apps.")
 
 
 # ----------------------------------------------------------------------------- one version, whole?
@@ -158,12 +210,16 @@ def affected(settings=None) -> list[str]:
     return out
 
 
-# ----------------------------------------------------------------------------- Setup › Storage
+# ----------------------------------------------------------------------------- Setup › Storage, the update strip
+def how_to_update() -> str:
+    return (f"To update, {UPDATE_STEPS}." if sys.platform == "win32" else
+            f"To update, replace the app and keep {PORTABLE_DIR} beside it.")
+
+
 def advice() -> list[str]:
     """What Setup › Storage always says about a portable copy."""
-    lines = [f"To move it, close Atlas and move the whole folder with {PORTABLE_DIR} in it.",
-             "After a move the depth environment, Blender and folders or files on other drives may need setting up again.",
-             f"To update, {UPDATE_STEPS}." if sys.platform == "win32" else
-             f"To update, replace the app and keep {PORTABLE_DIR} beside it.",
-             f"Do not share {PORTABLE_DIR}: it holds your history, file paths and preset packs."]
-    return lines
+    return [f"To move it, close Atlas and move the whole folder with {PORTABLE_DIR} in it.",
+            "After a move the depth environment, Blender and folders or files on other drives may need setting up again.",
+            how_to_update(),
+            "Keep it out of folders that sync, such as OneDrive, and do not unplug its drive while Atlas is open.",
+            f"Do not share {PORTABLE_DIR}: it holds your history, file paths and preset packs."]
