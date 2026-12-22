@@ -109,7 +109,10 @@ class UpdateBar(QFrame):
     def skip(self) -> None:
         if self.version:
             self.ctx.settings.set("update_skip", self.version)
-            self.ctx.settings.save()
+            try:
+                self.ctx.settings.save()
+            except OSError:                   # a read-only folder: skipped until Atlas closes
+                pass
         self.dismiss()
 
     def pref_changed(self) -> None:

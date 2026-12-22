@@ -36,6 +36,7 @@ from .theme import icon, label_font, logo_icon, make_logo, mono, sans
 from .theme.qss import stylesheet
 from .tool_page import ToolPage
 from .toolbar import ToolBar
+from .portable import PortableBar
 from .updates import UpdateBar
 from .welcome import WelcomeDialog
 from .workflow import WorkflowPage
@@ -168,6 +169,8 @@ class MainWindow(QMainWindow):
         self.updatebar = UpdateBar(self.ctx)          # new versions: asks once, then tells (ui/updates.py)
         self.ctx.check_updates = self.updatebar.check_now
         lay.addWidget(self.updatebar)
+        self.portablebar = PortableBar(self.ctx, lambda: self.show_setup("components"))    # only a portable copy shows it
+        lay.addWidget(self.portablebar)
         self.toolbar = ToolBar(self.ctx, root)
         self.toolbar.open_tool.connect(self.open_tool)
         self.toolbar.move_to_side.connect(lambda: self.ctx.set_pref("tool_nav", "side"))
@@ -817,6 +820,7 @@ class MainWindow(QMainWindow):
         self.toolbar.retheme(theme)
         apply_icon(self.btn_side, theme)
         self.updatebar.retheme(theme)
+        self.portablebar.retheme(theme)
         apply_icon(self.btn_theme, theme, "sun" if theme.dark else "moon")
         apply_icon(self.btn_art, theme, "blueprint" if self.ctx.art == "blueprint" else "paper")
         apply_icon(self.btn_setup, theme)

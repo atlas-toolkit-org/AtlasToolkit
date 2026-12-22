@@ -40,7 +40,7 @@ from ..core import gpu as gpus
 from ..core import procs
 from ..core.download import CA_FILES, open_url  # noqa: F401 - CA_FILES re-exported
 from ..core.download import contexts as _contexts  # noqa: F401
-from ..core.paths import cache_dir, display_path, ml_runtime_dir, resource, venv_python
+from ..core.paths import cache_dir, display_path, ml_runtime_dir, portable_root, resource, venv_python
 
 LOCK_PATH = Path(__file__).with_name("depth_runtime.json")
 STAMP = "atlas-runtime.json"
@@ -200,6 +200,39 @@ def status() -> dict:
     return {"python": found, "ours": ours, "stamp": s if ours else None, "folder": f.target,
             "update": bool(ours and s.get("revision", 0) < lock()["revision"]),
             "busy": f.partial.exists()}
+
+
+def relocate(target: Path | None = None) -> str:
+    """After a portable copy moved: an environment names its base Python by absolute path in pyvenv.cfg, so it does not
+    start from the new place. "" when there is nothing to do (or it is not ours), "repaired" when the path now names the
+    base Python that moved along with it, "broken" when only installing again helps. The path is all that changes."""
+    f = folders(target)
+    if stamp(f.target) is None:              # none, or made by hand: never touched
+        return ""
+    config = f.target / "pyvenv.cfg"
+    try:
+        text = config.read_text(encoding="utf-8")
+        line = re.search(r"(?m)^home[ \t]*=[ \t]*(.*?)[ \t]*$", text)
+        home = Path(line[1])
+        parts = home.parts
+        # the same place below our own base folder, which moved too (the name comes from the pinned Python's version)
+        own = f.base.joinpath(*parts[parts.index(f.base.name) + 1:]) if f.base.name in parts else None
+    except (OSError, ValueError, TypeError):
+        return "broken"
+    program = f.python_exe.name
+    if own is not None and (own / program).is_file():
+        if os.path.normcase(own) == os.path.normcase(home):
+            return "" if venv_python(f.target).exists() else "broken"
+        if sys.platform != "win32":          # there the environment's python is a link to the old place as well
+            return "" if venv_python(f.target).exists() else "broken"
+        pending = config.with_name("pyvenv.cfg.tmp")
+        try:
+            pending.write_text(text[:line.start(1)] + str(own) + text[line.end(1):], encoding="utf-8")
+            os.replace(pending, config)
+        except OSError:
+            return "broken"
+        return "repaired"
+    return "" if (home / program).is_file() and venv_python(f.target).exists() else "broken"
 
 
 def tidy(f: Folders | None = None) -> None:
@@ -383,7 +416,7 @@ def plan(build: str = "auto", with_model: bool = False, report: gpus.GpuReport |
             raise ValueError(f"no build {build!r} here; choose from {', '.join(k for k, _, _ in builds())}")
         choice = Choice(build, f"Chosen by hand (the detected choice was {lock()['builds'][choice.build]['label']}).")
     p = Plan(choice.build, choice, report, folders(target), with_model, recommended=choose(report).build)
-    p.checks = [_gpu_check(report, choice), _disk_check(p), *_folder_checks(p), *_conflicts(p, settings)]
+    p.checks = [_gpu_check(report, choice), _disk_check(p), *_folder_checks(p), *_portable_check(p), *_conflicts(p, settings)]
     if online:
         p.checks.append(_internet_check(p))
     s = stamp(p.folders.target)
@@ -442,6 +475,14 @@ def _folder_checks(p: Plan) -> list[Check]:
         out.append(Check("fail", "Folder", "The folder's path is too long for Windows' 260-character limit. Turn on long "
                                            "paths in Windows, or use a shorter folder (portable mode) for the app."))
     return out
+
+
+def _portable_check(p: Plan) -> list[Check]:
+    if portable_root() is None:
+        return []
+    from ..core.portable import MOVE_WARNING
+    return [Check("warn", "Portable copy", f"{MOVE_WARNING} It adds about {gb(p.sizes()['installed'])} to the folder, and "
+                                           f"each depth model about {gb(lock()['model']['download'])}.")]
 
 
 def _conflicts(p: Plan, settings) -> list[Check]:
@@ -1051,7 +1092,24 @@ def server_models() -> dict:
     return dict(mod.MODELS)
 
 
+def portable_models() -> Path | None:
+    """The Hugging Face folder (HF_HOME) of a portable copy, inside its data folder; None to use the usual one: not a
+    portable copy, a place the user chose, or models that an earlier version already put in the shared cache."""
+    root = portable_root()
+    if root is None or any(os.environ.get(k) for k in ("HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE")):
+        return None
+    own = root / "models"
+    if not own.is_dir() and _models_in(_shared_hub()):
+        return None
+    return own
+
+
 def hf_hub_dir() -> Path:
+    own = portable_models()
+    return own / "hub" if own else _shared_hub()
+
+
+def _shared_hub() -> Path:
     if os.environ.get("HF_HUB_CACHE"):
         return Path(os.environ["HF_HUB_CACHE"])
     home = Path(os.environ.get("HF_HOME") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "huggingface")
@@ -1059,7 +1117,10 @@ def hf_hub_dir() -> Path:
 
 
 def model_folders() -> list[Path]:
-    hub = hf_hub_dir()
+    return _models_in(hf_hub_dir())
+
+
+def _models_in(hub: Path) -> list[Path]:
     return [hub / ("models--" + v[0].replace("/", "--")) for v in server_models().values()
             if (hub / ("models--" + v[0].replace("/", "--"))).exists()]
 

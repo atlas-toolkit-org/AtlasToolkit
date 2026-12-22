@@ -6,7 +6,7 @@ because it runs where nothing else is installed. It changes the machine it runs 
 
     python3 scripts/install_test.py PACKAGE (--container | --throwaway) [--out DIR] [--soft-gl]
 
-PACKAGE is a .deb, .rpm, .AppImage, .dmg or Windows setup .exe. The same chain everywhere:
+PACKAGE is a .deb, .rpm, .AppImage, .dmg, Windows setup .exe or Windows portable .zip. The same chain everywhere:
   1. install it the way a user would, and find the menu entry, file type and icon
   2. --version, and on Linux every library the bundle lacks is one the package's dependencies brought
   3. self-test --strict, with no display in a container: the command line works on a server
@@ -14,6 +14,10 @@ PACKAGE is a .deb, .rpm, .AppImage, .dmg or Windows setup .exe. The same chain e
   5. a job stuck forever, then the window killed hard: nothing it started survives
   6. notices and the GPL source are there; installing over itself still runs
   7. uninstall: nothing left, and the user's own settings untouched
+
+The portable ZIP has no uninstaller and keeps its data beside it, so there the last steps are its own: nothing goes into the
+profile folders, an update keeps the data, a move is survived, files of another version are noticed, and a folder that cannot
+be written does not stop the app.
 
 --container: a throwaway container with no desktop. The virtual display and software OpenGL go in after step 3, so that they
 cannot hide a dependency the package forgot to declare. Give this script a Python that brings nothing with it, for the same
@@ -33,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -149,6 +154,78 @@ class Windows:
         left += [str(self.shortcut)] if self.shortcut.exists() else []
         left += [".atlasflow association"] if self._association() else []
         return left + (["PATH entry"] if self._on_path() else [])
+
+
+class Portable:
+    """The portable ZIP, extracted into a folder with spaces in its name, as people have. Nothing is installed."""
+    DATA = "AtlasToolkit-data"
+
+    def __init__(self, package: Path, out: Path):
+        self.package, self.place = package, out / "portable apps"
+        self.folder = self.place / "Atlas Toolkit"
+
+    def prepare(self) -> None:
+        self.place.mkdir(parents=True, exist_ok=True)
+
+    def _extract(self) -> None:
+        with zipfile.ZipFile(self.package) as z:
+            z.extractall(self.place)
+
+    def install(self) -> Path:
+        self._extract()
+        return self.folder / APP_FILE
+
+    def install_again(self) -> None:         # the update READ ME FIRST.txt describes
+        for item in self.folder.iterdir():
+            if item.name != self.DATA:
+                shutil.rmtree(item) if item.is_dir() else item.unlink()
+        self._extract()
+
+    def missing_integration(self) -> list:
+        return [n for n in ("atlas-toolkit.exe", "READ ME FIRST.txt", "LICENSE", "THIRD_PARTY_NOTICES.md",
+                            "_internal/portable-files.txt", f"{self.DATA}/README.txt") if not (self.folder / n).is_file()]
+
+    def finish(self, exe: Path, work: Path, home: Path) -> list:
+        """The checks only a portable copy has, in place of uninstalling."""
+        env, data, results = profile_env(home), self.folder / self.DATA, []
+        sample = work / "sample.svg"
+        sample.write_text(SAMPLE_SVG, encoding="utf-8")
+
+        def runs(program: Path, report: Path) -> tuple:
+            done = subprocess.run([str(program), "self-test", "--tools", "svg-overlap-cleaner", "--report", str(report)],
+                                  capture_output=True, env=env, timeout=300)
+            return done.returncode, report.read_text(encoding="utf-8") if report.exists() else ""
+
+        strays = files_in(home)
+        results.append(say(not strays, f"nothing in the profile folders{f': {strays[0]}' if strays else ''}"))
+        settings = data / "app.json"
+        results.append(say(settings.is_file(), f"the settings are in {self.DATA}, and an update kept them"))
+
+        moved = self.place.with_name("moved elsewhere")
+        self.place.rename(moved)
+        self.place, self.folder = moved, moved / self.folder.name
+        exe, data = self.folder / exe.name, self.folder / self.DATA
+        code, text = runs(exe, work / "moved.txt")
+        results.append(say(code == 0 and "ok      portable files" in text, "it runs after its folder moved"))
+
+        planted = self.folder / "_internal" / "left-by-an-older-version.dll"
+        planted.write_bytes(b"old")
+        code, text = runs(exe, work / "mixed.txt")
+        planted.unlink()
+        results.append(say(code != 0 and "from another version" in text, "a file of another version is noticed"))
+
+        everyone = "*S-1-1-0"
+        subprocess.run(["icacls", str(data), "/deny", f"{everyone}:(OI)(CI)(WD,AD)"], check=True, capture_output=True)
+        try:
+            code, text = runs(exe, work / "read-only.txt")
+            shot = work / "read-only.png"
+            started = subprocess.run([str(exe), "--page", "home", "--snapshot", str(shot)], capture_output=True, env=env,
+                                     timeout=120)
+        finally:
+            subprocess.run(["icacls", str(data), "/remove:d", everyone, "/T"], check=True, capture_output=True)
+        results.append(say("cannot save" in text, "a folder that cannot be written is noticed"))
+        results.append(say(started.returncode == 0 and shot.is_file(), "and the app still opens there"))
+        return results
 
 
 class Package:
@@ -461,7 +538,8 @@ def files_in(folder: Path) -> list:
 
 # ------------------------------------------------------------------------------------------------- the chain
 def chain(package: Path, out: Path, container: bool, soft_gl: bool) -> int:
-    kinds = {".deb": Deb, ".rpm": Rpm, ".exe": Windows, ".dmg": Dmg, ".AppImage": lambda p: AppImage(p, out)}
+    kinds = {".deb": Deb, ".rpm": Rpm, ".exe": Windows, ".dmg": Dmg, ".AppImage": lambda p: AppImage(p, out),
+             ".zip": lambda p: Portable(p, out)}
     if package.suffix not in kinds:
         sys.exit(f"cannot install {package.name}")
     installer = kinds[package.suffix](package)
@@ -540,6 +618,12 @@ def chain(package: Path, out: Path, container: bool, soft_gl: bool) -> int:
     results.append(say(again.returncode == 0, "it still runs"))
     if WINDOWS:     # the folder holds what one version needs: nothing of an older one may stay mixed in
         results.append(say(not stale.exists(), "an older version's files do not stay behind"))
+
+    if isinstance(installer, Portable):
+        print("--- as a portable copy", flush=True)
+        results += installer.finish(exe, out, home)
+        print(f"\n{sum(results)} of {len(results)} passed", flush=True)
+        return 0 if all(results) else 1
 
     profile = files_in(home)
     results.append(say(bool(profile), f"the app keeps its settings in the profile folders: {len(profile)} files"))

@@ -75,6 +75,7 @@ class Runtime:
 #   default_model() -> the model Check runs (or None)
 #   Optional: unavailable() -> why this computer cannot install it at all, or "" (no build for its OS or processor, as
 #   the depth environment on an Intel Mac); then plan() refuses with that reason, and every place below says it
+#   Optional: relocate() -> "", "repaired" or "broken": what it installed, after a portable copy moved (core/portable.py)
 INSTALLER_API = ("builds", "plan", "install", "check", "remove", "status", "tidy", "detect", "default_model")
 
 RUNTIMES: dict[str, Runtime] = {
@@ -180,7 +181,8 @@ RUNTIMES: dict[str, Runtime] = {
                f"<code>{PYTHON_FILE}</code> (or set <code>ATLAS_TOOLKIT_ML_PYTHON</code>)."),
         commands="atlas-toolkit components install depth",
         notes=("<b>Model weights download on first use</b>: about 1.3 GB per model, once, into the Hugging Face "
-               "cache (<code>~/.cache/huggingface</code>, or <code>HF_HOME</code>). The first drawing with a model "
+               "cache (<code>~/.cache/huggingface</code>, or <code>HF_HOME</code>); a portable copy keeps them in its "
+               "own data folder. The first drawing with a model "
                "needs an internet connection and takes a few minutes, with its progress in the status bar (quick "
                "previews use the rough depth until then); after that the models load from disk, offline.",
                "Depths are cached by image, model and detail, so changing hatching settings never re-runs the "

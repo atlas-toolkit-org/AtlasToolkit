@@ -33,6 +33,36 @@ docker run --rm -v "$PWD:/src" -w /src atlas-linux-build sh -c "uv sync --locked
 
 Use a clone inside the Linux file system, never a mount of a Windows folder, because `.venv`, the helpers and the line endings all differ per OS. `--only deb`, `rpm` or `appimage` makes one format. `python scripts/doctor.py` reports what is missing.
 
+## The portable ZIP (on trial)
+
+```bat
+.venv\Scripts\python scripts\package.py --skip-build --portable
+```
+
+This makes `dist\portable\AtlasToolkit-<version>-windows-x64-portable.zip` from the folder the installer packages, and
+nothing else: without `--portable`, `package.py` makes what it always made. The ZIP holds one folder, `Atlas Toolkit`, with:
+
+- the app, `LICENSE` and `THIRD_PARTY_NOTICES.md`;
+- `READ ME FIRST.txt`, with everything the app cannot say itself (`packaging/windows/portable/`);
+- `AtlasToolkit-data/README.txt`: that folder is what turns portable mode on (`core/paths.portable_root`);
+- `_internal/portable-files.txt`, the version and the size of every program file. The app compares it with what it finds, so
+  a ZIP extracted over an old copy, or a file an antivirus took, is said at the start and fails `self-test`.
+
+It is written under another name, read back, and only then renamed. Both packages refuse a build folder with an
+`AtlasToolkit-data` in it: that is somebody's settings, history and preset packs.
+
+**It is not a release file yet, and it cannot hold a release back.** In `build.yml` it is made after the installer is
+uploaded, as the artifact `portable-windows`, which `release.yml` does not collect. The job `portable-windows` tests it on a
+clean runner. Release runs (`depth: true`) skip both. `test_portable` checks all of this.
+
+**To make it a release file,** once CI has been green for a while and a person has tried it:
+
+1. Try it from a USB drive whose letter changes, with the depth environment on an NVIDIA card. CI has neither.
+2. Add it to `INSTALLERS` in `scripts/release_notes.py`, write it to `dist/installers`, upload it as `installers-…`, and
+   take the `!inputs.depth` conditions away.
+3. Write it up in `docs/install/windows.md`, `README.md` and `docs/PLATFORMS.md`, and add it to the website's list of files as
+   an optional one.
+
 ## What every installer must do
 
 - Install without touching anything outside its own places, and start from the system's menu.
@@ -53,6 +83,10 @@ Use a clone inside the Linux file system, never a mount of a Windows folder, bec
 5. Start a job stuck forever, kill the window hard, and check that the worker and its child both end.
 6. Find the notices and the GPL source, and install over itself. On Windows a planted stale file must be gone afterwards.
 7. Uninstall, then check that nothing is left and that the profile folders are untouched.
+
+The portable ZIP has other last steps: nothing goes into the profile folders, an update keeps the data, the app runs after
+its folder moved, a file of another version is noticed, and a data folder that can't be written is noticed and does not stop
+the app.
 
 It installs and removes software, so it asks to be told that this is fine: `--container`, `--throwaway`, or a CI runner.
 

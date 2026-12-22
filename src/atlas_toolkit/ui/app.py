@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ..core import prefs
 from ..core.history import History
-from ..core.paths import data_dir
+from ..core.paths import data_dir, portable_root
 from ..core.registry import registry
 from ..core.settings import AppSettings
 from ..version import APP_ID, APP_NAME, __version__
@@ -208,6 +208,8 @@ def run_app(argv: list) -> int:
         os.environ["ATLAS_TOOLKIT_NO_UPDATE_CHECK"] = "1"
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     if QApplication.instance() is None:
+        if portable_root() is not None:          # Qt would keep compiled shaders in the Windows, macOS or Linux profile
+            QApplication.setAttribute(Qt.AA_DisableShaderDiskCache)
         # every 3D view shares one set of GL resources: pyqtgraph compiles a shader once for the whole app, so a
         # view in a window of its own (a tool's viewer, the Library's Stand upright) must see what the others made
         QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
@@ -286,6 +288,8 @@ def run_app(argv: list) -> int:
         last = ctx.settings.get("last_project")
         if last and Path(last).is_file():
             QTimer.singleShot(0, lambda: win.session.open(last, ask=False))
+    if not args.snapshot:                # a screenshot shows the app, never the strip
+        win.portablebar.start()
     if not args.snapshot:                # a session the last run left unsaved (it did not close properly)
         QTimer.singleShot(WELCOME_DELAY_MS + 250, win.session.find_recovery)
 

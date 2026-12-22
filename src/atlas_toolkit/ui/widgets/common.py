@@ -435,7 +435,10 @@ class RuntimeNotice(QFrame):
         """Remember the program (through the app's own settings object, which the shell saves too)."""
         from ...core.paths import program_inside
         self.settings.set(self.runtime.setting, program_inside(str(path)))
-        self.settings.save()
+        try:
+            self.settings.save()
+        except OSError:                       # a read-only folder: located until Atlas closes
+            pass
         self.changed.emit()
 
     def open_url(self) -> None:

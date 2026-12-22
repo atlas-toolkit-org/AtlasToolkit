@@ -39,6 +39,14 @@ def resource(*parts: str) -> Path:
     return Path(__file__).resolve().parents[1].joinpath(*parts)
 
 
+def portable_root() -> Path | None:
+    """The data folder beside the app when this copy is portable, else None. ATLAS_TOOLKIT_HOME is not portable mode: it
+    names a folder for tests and frozen checks, which must not meet what a real portable copy does (core/portable.py).
+    Decided once, with every other folder: one made while the app runs counts from the next start."""
+    root = app_home() / PORTABLE_DIR
+    return root if not os.environ.get(HOME_ENV) and _base("config") == root else None
+
+
 @lru_cache(maxsize=None)
 def _base(kind: str) -> Path:
     chosen = os.environ.get(HOME_ENV)
@@ -124,8 +132,8 @@ def catalogue_dir() -> Path:
     write their outputs next to their inputs. In portable mode it stays inside the portable folder. Not created here;
     Setup › Storage can choose another (the `catalogue_dir` option)."""
     chosen = os.environ.get(HOME_ENV)
-    portable = Path(chosen) if chosen else app_home() / PORTABLE_DIR
-    if chosen or portable.is_dir():
+    portable = Path(chosen) if chosen else portable_root()
+    if portable:
         return portable / "catalogue"
     return documents_dir() / "Atlas Toolkit" / "Catalogue"
 

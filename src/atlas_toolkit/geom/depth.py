@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import procs
-from ..core.paths import app_home, cache_dir, frozen, ml_runtime_dir, resource, venv_python
+from ..core.paths import app_home, cache_dir, frozen, ml_runtime_dir, portable_root, resource, venv_python
 
 ENV_PYTHON = "ATLAS_TOOLKIT_ML_PYTHON"
 MODELS = [   # key, label (kept in step with ml/depth_server.py)
@@ -151,8 +151,11 @@ def download_env() -> dict:
     """How models download: plain HTTPS, not Hugging Face's Xet transfer. Xet gathers chunks out of sight and writes
     the file in bursts (a minute or more with nothing to show), while plain downloads grow the file as the bytes
     arrive, so the progress bar is honest, and an interrupted one resumes from its partial file. A user's own
-    HF_HUB_DISABLE_XET wins."""
-    return {} if "HF_HUB_DISABLE_XET" in os.environ else {"HF_HUB_DISABLE_XET": "1"}
+    HF_HUB_DISABLE_XET wins. In a portable copy, also where: its own data folder (depth_runtime.portable_models)."""
+    from .depth_runtime import portable_models
+    env = {} if "HF_HUB_DISABLE_XET" in os.environ else {"HF_HUB_DISABLE_XET": "1"}
+    own = portable_models()
+    return dict(env, HF_HOME=str(own)) if own else env
 
 
 def runtime_candidates() -> list[Path]:
@@ -179,8 +182,13 @@ def runtime_candidates() -> list[Path]:
 
 
 def runtime_python() -> Path | None:
-    """The first GPU runtime Python that exists (see runtime_candidates)."""
-    return next((c for c in runtime_candidates() if c.exists()), None)
+    """The first GPU runtime Python that exists (see runtime_candidates). A portable copy's own one is first made to fit
+    the place the folder is in now (depth_runtime.relocate)."""
+    found = next((c for c in runtime_candidates() if c.exists()), None)
+    if found is not None and portable_root() is not None and found == venv_python(ml_runtime_dir()):
+        from .depth_runtime import relocate
+        relocate()
+    return found
 
 
 def server_script() -> Path:
@@ -326,7 +334,13 @@ def client() -> DepthClient:
             raise DepthError(f"{why} Set Depth from to a depth-map file or Rough." if why else
                              "The GPU runtime for depth models is not installed. Set it up as Setup › Components "
                              "explains, or set Depth from to a depth-map file or Rough.")
-        _CLIENT = DepthClient(py)
+        try:
+            _CLIENT = DepthClient(py)
+        except DepthError as e:
+            if portable_root() is None:
+                raise
+            from ..core.portable import MOVED_HINT
+            raise DepthError(f"{e}\n\n{MOVED_HINT}") from None
     return _CLIENT
 
 

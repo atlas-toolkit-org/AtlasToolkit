@@ -36,6 +36,7 @@ src/atlas_toolkit/
     library.py     the Library's My assets: the user's own files referenced where they are (library.json), their
                    kind (a TIFF with a CRS is a DEM), search, missing/offline status, relinking, the picture cache
     paths.py       per-platform folders, portable mode, reveal/open files
+    portable.py    what a portable copy should say: it cannot save, its files are mixed, or a move broke something
     errors.py      ToolError: an expected problem the user can fix (message, hint, a tool to open): no traceback
     guide.py       the About window's Guide: one Markdown page per top tab in help/guide/ (front matter, a small
                    safe Markdown subset turned into themed HTML when a page is shown)
@@ -175,7 +176,7 @@ runtime the tool says how to install it, and depth files or the rough depth stil
 Platform differences stay behind `sys.platform` checks in a few places, and `tests/test_portability.py` catches on Windows what would break elsewhere. `docs/dev/multi-os-port.md` has the evidence behind each of these.
 
 - **Child processes** go through `core/procs.py`. A frozen Linux app sets `LD_LIBRARY_PATH` for itself, and a child must not inherit it. A worker leads its own process group on POSIX, and a job object does that job on Windows, so Cancel and a crash both leave nothing running.
-- **Folders** come from `core/paths.py`: each OS's profile folders, or portable mode. A `.app` and an AppImage count as one file, so nothing portable may live inside them.
+- **Folders** come from `core/paths.py`: each OS's profile folders, or portable mode. A `.app` and an AppImage count as one file, so nothing portable may live inside them. `paths.portable_root()` is the one test for "is this a portable copy?". It is None under `ATLAS_TOOLKIT_HOME`, so tests and frozen checks never meet what only a real one does: the notices (`core/portable.py`, shown by `ui/portable.py`), the depth models inside its folder, and the repair of a depth environment that moved (`depth_runtime.relocate`).
 - **OpenGL** is the trap. PyOpenGL works out its library by itself and can end up with a different one from Qt's, so `_match_opengl_to_qt` in `ui/app.py` runs before anything imports it. On Linux it picks EGL or GLX to match Qt's platform, and on Windows it follows Qt to its software renderer when there is no usable driver. Every 3D canvas mixes in `GuardedGL` (`ui/widgets/gl_guard.py`), so a driver that can't draw gets a message in place of the view and not an error for every frame.
 - **Desktop conventions:** `ui/keys.py` writes shortcuts the Mac way there, `ui/widgets/gl_nav.py` adds trackpad gestures, and `FileOpener` in `ui/app.py` takes macOS's file-open events.
 

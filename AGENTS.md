@@ -104,6 +104,11 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
 - **Keep `docs/PLATFORMS.md` true.** It says what has really been proven on each OS, no more: for macOS, exactly what
   was tried by hand (a remote Mac, without the full GPU), the rest unproven until someone runs
   `docs/dev/macos-verification.md` on a Mac used locally.
+- **A portable copy is one with `AtlasToolkit-data` beside it, and `paths.portable_root()` is the only test for it** (None under
+  `ATLAS_TOOLKIT_HOME`, so tests and frozen checks never meet it). What it warns about is in `core/portable.py`; an installed
+  copy meets none of it, and no check there may stop the app. The Windows ZIP (`package.py --portable`) is on trial: it must
+  not hold a release back (`docs/PACKAGING.md`), and a new warning for users goes in its `READ ME FIRST.txt` too.
+  Tests: `tests/test_portable.py`.
 - **Child processes start through `core/procs.py`** (`spawn`, `finish`), and web pages and files open through
   `paths.open_url`, never `QDesktopServices`. A child then gets a clean environment and dies with its job on every OS
   (`test_portability` checks, `test_procs` proves it). A new helper uses `runtimes.find_helper` and `check_helper`.
@@ -138,6 +143,7 @@ One PySide6 app for pen-plotter tools, in its own repository. `README.md` is the
 .venv\Scripts\python scripts\build.py            :: or --onedir, --skip-tests, --skip-native, --no-splash
 .venv\Scripts\python native\build.py             :: C++ helpers only: --only stripes,remesh  --check  --no-fetch
 .venv\Scripts\python scripts\package.py          :: the installers into dist\installers, only when asked (docs/PACKAGING.md)
+.venv\Scripts\python scripts\package.py --skip-build --portable   :: the portable ZIP (on trial) into dist\portable, only when asked
 python scripts\release.py check|prepare|tag|status|publish X.Y.Z   :: a public release, step by step (docs/PACKAGING.md); each step only when asked
 python scripts\install_test.py <package> --container   :: installs it for real, so containers and CI only: proves it, removes it
 .venv\Scripts\python scripts\new_tool.py <folder> --kind svg|mesh|mesh2svg

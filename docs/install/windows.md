@@ -82,6 +82,10 @@ Use `/ALLUSERS` instead of `/CURRENTUSER` from an elevated prompt. To remove it,
 
 If a folder named `AtlasToolkit-data` sits next to the program, the app keeps everything there and leaves the profile folders alone. This suits the single `Atlas Toolkit.exe` from `scripts/build.py` on a USB drive. Don't use it inside `C:\Program Files`, which ordinary users can't write to.
 
+- **Moving the folder can stop the depth environment,** and so can another drive letter. If it does not start, install it again from **Setup › Components**. Blender, and folders on other drives, may need locating again.
+- **Don't share `AtlasToolkit-data`:** it holds your history, file paths, presets and preset packs.
+- **Close Atlas before you move the folder or unplug the drive,** and keep it out of folders that sync, such as OneDrive.
+
 ## Other programs
 
 Most tools need nothing else. A few use programs Atlas Toolkit doesn't include: Melt needs Blender, and Photo Hatching's depth models need the depth environment. The app's **Setup › Components** page shows what it found and how to add the rest; the depth environment installs from there with one button (**Install…**), with no Python of your own, and shows the download size, disk space and time before it starts.

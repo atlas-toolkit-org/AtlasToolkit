@@ -151,6 +151,12 @@ def run_all(keep: bool = False, tools: list | None = None, report: str | None = 
         f"{'frozen' if getattr(sys, 'frozen', False) else 'source'} · {len(reg.tools)} tools")
     for b in reg.broken:
         say(f"BROKEN  {b.name}: {b.error.splitlines()[0]}")
+    from . import portable
+    if portable.portable_root() is not None:       # a portable copy: whole, one version, and able to save
+        for name, wrong in (("portable files", portable.mixed()),
+                            ("portable data", portable.unsaved(portable.portable_root()))):
+            failures += bool(wrong)
+            say(f"{'FAIL  ' if wrong else 'ok    '}  {name:<24}           {wrong or 'fine'}")
     from .runtimes import HELPERS, missing
     if strict:
         for stem, ok, msg in check_helpers():

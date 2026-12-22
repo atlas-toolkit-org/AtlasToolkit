@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.6.5 (unreleased)
+
+**Portable copies look after themselves.** A copy with an `AtlasToolkit-data` folder beside it (portable mode, on every
+OS) now says what can go wrong with it, and keeps more of its data inside. Installed copies work as before.
+
+- **A moved copy says what the move broke,** once: the depth environment, Blender or a folder you chose. It says nothing
+  when all is well.
+- **On Windows, a depth environment that moved with its folder works again by itself.** It named its own Python by the
+  old path, so it did not start. When it can't be repaired, Atlas says to install it again.
+- **Installing the depth environment in a portable copy warns first** that a move, or another drive letter, may stop it,
+  and how much it adds to the folder.
+- **Depth models stay in the portable folder** (`AtlasToolkit-data/models`), not in the user profile. Models already in the
+  shared cache are still used, with no new download, and `HF_HOME` or `HF_HUB_CACHE` still win.
+- **A folder Atlas can't write to is said at the start,** as settings, presets and history would be lost. A few actions
+  that failed with an error there no longer do.
+- **Atlas no longer freezes on Windows when it saves into a protected folder** (such as one in Program Files). Python kept
+  trying two thousand million file names there; now the refusal comes back at once. This one is for installed copies too.
+- **Setup › Storage** says how to move and update a portable copy, and why not to share its data folder. Qt's cache of
+  compiled shaders no longer goes into the profile.
+- **Packaging refuses a build folder that holds `AtlasToolkit-data`.** A portable copy that had run there would have put its
+  owner's history and presets into the installer.
+- For developers: `scripts/package.py --portable` makes a portable ZIP for Windows from the installer's folder, on trial
+  and not a release file yet. CI proves it in a job of its own, which release runs leave out (`docs/PACKAGING.md`).
+
 ## 2.6.4 (2026-12-16)
 
 - **Get preset packs, Get the Basic pack and the empty preset list's link open the new presets page**,
